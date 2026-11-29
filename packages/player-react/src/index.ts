@@ -1,4 +1,4 @@
-export const VERSION = '0.2.3';
+export const VERSION = '0.3.0';
 
 export { NoticeQueue } from './NoticeQueue.js';
 export type { NoticeQueueProps } from './NoticeQueue.js';

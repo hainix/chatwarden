@@ -2,16 +2,16 @@
 
 Updated 2026-11-29. The full roadmap and the reasoning behind it: [design/2026-11-09-product-scope.md](design/2026-11-09-product-scope.md).
 
-## 0.3.0: built, not yet published (branch `post-game-reports`)
+## 0.3.0: released (2026-11-29, tag `v0.3.0`, PRs #49, #50 and the release PR)
 
 A minor release, additive: nothing in it breaks a 0.2.3 input. Reports after the game, evidence snapshots and three removal signal kinds. Design: [design/2026-11-29-post-game-reports.md](design/2026-11-29-post-game-reports.md); plan: [plans/2026-11-29-post-game-reports.md](plans/2026-11-29-post-game-reports.md).
 
 - **What 0.3.0 is.** `cw.evidence.snapshot(roomId)` copies a room's chat at a moment that matters and returns an id; `cw.reports.submitAfter(input)` files a report once the room is gone (each side a raw identity or a subject id kept from `cw.rooms.subjectAt`; the excerpt from the snapshot, else the live buffer); `StoredReport.filedAfter` carries the room time to staff, and the hub says "Filed after the game, {date}". Three built-in signal kinds, `vote_removed`, `removal_vote_failed` and `host_removed`, join `flood_triggered`.
 - **New settings.** `reporting.afterWindowMs` (default 7 days, 1 hour to 30 days) and `retention.snapshotsMs` (default 7 days, 0 or more). A new refusal, `too_late`, for `submitAfter` only.
 - **Additive.** Every new `Store` method is optional (`insertEvidenceSnapshot`, `loadEvidenceSnapshot`, `purgeEvidenceSnapshots`). SQLite migration 29 (one-way: back up the database file) is the one migration of the release: block 1 `kit_evidence_snapshots`, block 2 `kit_reports.filed_after`. The privacy export gains `sections.snapshots`, and an erase replaces a person's lines in a snapshot as in a report.
-- **Peer floors.** Not done yet: 0.3.0 falls outside every `^0.2.x` peer range, so every range is set to `^0.3.0` by hand before `npm run version` (see RELEASING.md, "Each release" step 1 and "When a peer floor must rise"). The changeset is in `.changeset/`.
+- **Peer floors.** Reset, as 0.2.0 did: every `@chatwarden/*` peer range, optional ones included, was set to `^0.3.0` by hand before `npm run version`, so the fixed group stayed a minor. `scripts/manifests.test.ts` holds the floor (`RAISED` is empty again).
 - **Verified.** The tests were written first and seen red (the snapshot contract suite for both stores, the core snapshot, after-report and removal-kind tests, the migration test and the hub test). The hub line was looked at in a real Chromium at desktop and 360 px, light and dark, in the Simple and Detailed views.
-- **Still the maintainer's.** The version run with the peer floors, the tag, the push, the publish and the site deploy; a native-speaker read of the new Spanish and Portuguese hub line (a machine draft).
+- **Still the maintainer's.** A native-speaker read of the new Spanish and Portuguese hub line (a machine draft).
 
 ## 0.2.3: published (2026-11-18, all ten packages on npm, tag `v0.2.3`, PR #47)
 
