@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import type { PlayerReporting, ReportDetailResult, ReportRefusal, ReportResult } from '@chatwarden/core';
+import type { PlayerReporting, ReportDetailResult, ReportResult } from '@chatwarden/core';
 import { NOTE_MAX } from './constants.js';
 import { PlayerError } from './client.js';
 import { Dialog } from './Dialog.js';
@@ -61,21 +61,22 @@ export interface ReportDialogProps extends PlayerUiProps, DialogHostProps {
    * a plain button, or Enter in a text field of yours, sends the report.
    */
   extra?: ReactNode;
+  /**
+   * The reason chosen when the dialog opens: an id from `reporting.reasons` (the reasons the studio has switched on). Anything else is
+   * ignored and the select starts on its placeholder. It is read once, on open: the player's own choice is never moved by a later
+   * value. A reason that asks for a note opens the note, as choosing it does. `onReasonChange` is not called for it.
+   */
+  defaultReason?: string;
+  /**
+   * Called when the player changes the reason in the select, with its id, or `null` when they go back to none. Not called for
+   * `defaultReason`.
+   */
+  onReasonChange?: (id: string | null) => void;
 }
 
-// One plain message for each refusal a player's report can get. `too_late` is only `cw.reports.submitAfter`'s (your server's call, never a player's), so it has none. Anything else (a refusal a newer kit adds) gets the last one.
-const REFUSED_TEXT: Readonly<Record<Exclude<ReportRefusal, 'too_late'>, PlayerText>> = {
-  duplicate: 'player.report.refused.duplicate',
-  rate: 'player.report.refused.rate',
-  self: 'player.report.refused.self',
-  not_player: 'player.report.refused.not_player',
-  off: 'player.report.refused.off',
-  suspended: 'player.report.refused.suspended',
-  reason_required: 'player.report.refused.reason_required',
-  reason_unknown: 'player.report.refused.reason_unknown',
-  entity_invalid: 'player.report.refused.entity_invalid',
-};
-
+// A refusal is worded by its code: `player.report.refused.${code}`, so the nine the kit gives a player have their text in the catalogue and a
+// host may add a key for a code of its own (or a newer kit's). `too_late` is only `cw.reports.submitAfter`'s (your server's call, never
+// a player's), so it has no key. A code with no key in the active catalogue gets `player.report.refused.unknown`.
 /** How much of the reported message is quoted on the screen. */
 const LINE_MAX = 280;
 
@@ -100,7 +101,7 @@ const quoted = (line: string | undefined): string => {
  * Every refusal the kit can give has its own plain message. Render it when the player chooses to report, and unmount it in `onClose`.
  */
 export function ReportDialog(props: ReportDialogProps) {
-  const { onSubmit, onClose, targetName, line, theme, className, container, returnFocusTo, extra } = props;
+  const { onSubmit, onClose, targetName, line, theme, className, container, returnFocusTo, extra, defaultReason, onReasonChange } = props;
   const ui = useUi(props);
   const { t } = ui;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -114,10 +115,15 @@ export function ReportDialog(props: ReportDialogProps) {
   const noteHintId = useId();
   const reasonHintId = useId();
   const missingId = useId();
-  const [reason, setReason] = useState('');
+  // `defaultReason` is read once, on open, and only when it is a reason in the list (`reporting` is read below, with the same rules).
+  const [preset] = useState(() => {
+    const list = readReporting(props.reporting)?.reasons ?? [];
+    return list.find((r) => typeof defaultReason === 'string' && r.id === defaultReason);
+  });
+  const [reason, setReason] = useState(preset?.id ?? '');
   const [note, setNote] = useState('');
   // The note is shown once it was asked for (the "Add a note" button, or a reason that asks for one) and then stays.
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(preset?.asksNote === true);
   const [focusNote, setFocusNote] = useState(false);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -202,9 +208,15 @@ export function ReportDialog(props: ReportDialogProps) {
   const shownThanks = ownThanks !== '' ? ownThanks : thanks;
   const resources = taken && sentItem?.showResources === true ? read.resources : [];
   const remaining = taken && typeof result.remaining === 'number' && Number.isFinite(result.remaining) && result.remaining >= 0 ? result.remaining : null;
-  const refusedKey = (r: unknown): PlayerText => {
+  // The text for the code, or the generic line when neither the active catalogue nor English has a key for it (`t` gives the key back).
+  const refusedText = (r: unknown): string => {
     const refused = (r as { refused?: unknown }).refused;
-    return typeof refused === 'string' && Object.hasOwn(REFUSED_TEXT, refused) ? REFUSED_TEXT[refused as keyof typeof REFUSED_TEXT] : 'player.report.refused.unknown';
+    if (typeof refused === 'string' && refused !== '') {
+      const key = `player.report.refused.${refused}`;
+      const own = t(key as PlayerText);
+      if (own !== key) return own;
+    }
+    return t('player.report.refused.unknown');
   };
   const option = (r: { id: string; label: string }) => (
     <option key={r.id} value={r.id}>
@@ -269,6 +281,7 @@ export function ReportDialog(props: ReportDialogProps) {
                     const id = e.target.value;
                     setReason(id);
                     setMissing(false);
+                    onReasonChange?.(id === '' ? null : id);
                     if (read.reasons.find((r) => r.id === id)?.asksNote === true) setNoteOpen(true);
                   }}
                 >
@@ -336,7 +349,7 @@ export function ReportDialog(props: ReportDialogProps) {
           <>
             {!taken && (
               <p className="cw-error" role="alert">
-                {t(refusedKey(refusal))}
+                {refusedText(refusal)}
               </p>
             )}
             <div className="cw-actions">
