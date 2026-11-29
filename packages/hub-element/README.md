@@ -12,7 +12,7 @@ On your server you already mount the kit's staff routes at `/admin` (see `@chatw
 add the script and the element:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.2/dist/hub-element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.3/dist/hub-element.js"></script>
 <chatwarden-hub base-url="/admin"></chatwarden-hub>
 ```
 

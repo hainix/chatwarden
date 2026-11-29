@@ -40,14 +40,14 @@ describe('the quick start', () => {
   it('comes first, and is the script tag from the npm CDN plus the element, and nothing more', () => {
     expect(readme.indexOf('\n## ')).toBe(readme.indexOf('\n## Quick start\n'));
     expect(html.trim().split('\n')).toEqual([
-      '<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.2/dist/hub-element.js"></script>',
+      '<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.3/dist/hub-element.js"></script>',
       '<chatwarden-hub base-url="/admin"></chatwarden-hub>',
     ]);
   });
 
   it('the CDN version is a range the published package satisfies, and the file it names is the one the package ships', () => {
     const manifest = JSON.parse(readFileSync(join(root, 'packages', 'hub-element', 'package.json'), 'utf8')) as { version: string; files: string[] };
-    expect(manifest.version.startsWith('0.2.')).toBe(true);
+    expect(manifest.version.startsWith('0.3.')).toBe(true);
     expect(manifest.files).toContain('dist/hub-element.js');
     expect(VERSION).toBe(manifest.version);
   });

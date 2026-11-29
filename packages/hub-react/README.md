@@ -332,7 +332,7 @@ No React build, no framework: `@chatwarden/hub-element` is the same hub as `<cha
 It is the way for a plain HTML page, Vue, Svelte or a server-rendered admin page, and it reads the page's cookies like `<Hub>` does.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.2/dist/hub-element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.3/dist/hub-element.js"></script>
 <chatwarden-hub base-url="/admin"></chatwarden-hub>
 ```
 

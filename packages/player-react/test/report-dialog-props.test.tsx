@@ -193,9 +193,9 @@ describe('docs', () => {
     const readme = read('packages', 'player-react', 'README.md');
     for (const word of ['defaultReason', 'onReasonChange', 'player.report.refused.']) expect(readme).toContain(word);
   });
-  it('the changeset names them', () => {
-    const changeset = read('.changeset', 'report-dialog-props.md');
-    expect(changeset).toContain('"@chatwarden/player-react": minor');
-    for (const word of ['defaultReason', 'onReasonChange', 'player.report.refused.']) expect(changeset).toContain(word);
+  it('the 0.3.0 changelog names them', () => {
+    const log = read('packages', 'player-react', 'CHANGELOG.md');
+    const notes = log.slice(log.indexOf('## 0.3.0'), log.indexOf('## 0.2.3'));
+    for (const word of ['defaultReason', 'onReasonChange', 'player.report.refused.']) expect(notes).toContain(word);
   });
 });
