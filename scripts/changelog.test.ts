@@ -7,6 +7,14 @@ import { describe, expect, it } from 'vitest';
 // the same text in all ten, naming every Store method that is new.
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+/**
+ * The changesets still waiting for a version run (the release in progress): not "consumed", so not left behind. 0.3.0 has one. `npm run version` consumes it, and the entry can go then (an entry for a file that is
+ * not there is harmless).
+ */
+const PENDING_CHANGESETS = ['reports-after-the-game.md'];
+/** The files in `.changeset` that no version run has consumed yet and that are not waiting for the next one. */
+const leftBehind = (): string[] => readdirSync(join(root, '.changeset')).filter((f) => !PENDING_CHANGESETS.includes(f)).sort();
 const dirs = readdirSync(join(root, 'packages'), { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .map((d) => d.name);
@@ -405,7 +413,7 @@ describe('the 0.1.12 notes (the Discord bot, Coop and EOS), in all ten CHANGELOG
     expect(s.split("The share client's note rules now match the term-corpus service's").length - 1).toBe(1);
   });
   it('no consumed changeset is left behind but the config', () => {
-    expect(readdirSync(join(root, '.changeset')).sort()).toEqual(['config.json']);
+    expect(leftBehind()).toEqual(['config.json']);
   });
 });
 
@@ -487,7 +495,7 @@ describe('the 0.1.13 notes (the AI gate dashboard and the do-not-automate mark),
     expect(s).not.toMatch(/the AI now acts|can now act|acts on its own/i);
   });
   it('no consumed changeset is left behind but the config', () => {
-    expect(readdirSync(join(root, '.changeset')).sort()).toEqual(['config.json']);
+    expect(leftBehind()).toEqual(['config.json']);
   });
 });
 
@@ -591,7 +599,7 @@ describe('the 0.2.0 notes (the release with breaking changes), in all ten CHANGE
   });
 
   it('no consumed changeset is left behind but the config', () => {
-    expect(readdirSync(join(root, '.changeset')).sort()).toEqual(['config.json']);
+    expect(leftBehind()).toEqual(['config.json']);
   });
 });
 
