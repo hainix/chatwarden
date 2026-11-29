@@ -381,6 +381,7 @@ describe('playerReporting: what a player may read', () => {
       { id: 'other', label: 'Else', hint: 'h', group: '', rules: [], asksNote: true, enabled: true, urgent: false, thanks: null, showResources: false },
     ],
     evidenceUrl: null,
+    afterWindowMs: 7 * 86_400_000,
   };
 
   it('lists enabled reasons in order with exactly id, label, hint, group, asksNote, thanks, showResources', () => {
