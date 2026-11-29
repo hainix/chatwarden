@@ -536,6 +536,15 @@ export interface Chatwarden {
     /** `between(who, other)` for each of `others`, in order. At most 50 (`RangeError` otherwise). */
     anyBetween(who: RawWho, others: readonly RawWho[]): boolean[];
   };
+  /** Evidence snapshots (0.3.0): a copy of a room's chat kept past the room, for a report filed after the game (`reports.submitAfter`). */
+  evidence: {
+    /**
+     * Copy the room's evidence buffer as it is now (the same lines and people a live report would take) into the store, and return the snapshot id. Call it at a moment that matters (a kick, a
+     * removal vote); the kit cannot know which moments do. Kept `retention.snapshotsMs` (7 days by default). Null when moderation is off, the store keeps no snapshots (`SqliteStore` and the in-memory
+     * store both do), the buffer is empty (nothing is stored) or the store failed (logged by class). Never throws. The id is for your server only: pass it to `reports.submitAfter`, never to a player.
+     */
+    snapshot(roomId: string): string | null;
+  };
   reports: {
     /**
      * File a report. `input.reason` (or the 0.1.1 alias `category`) is optional: with the default `one_tap` flow a report with
@@ -2185,6 +2194,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
         return others.map((other) => mutes.blockedBetween(me, personOf(other)));
       },
     },
+    evidence: { snapshot: (roomId) => reports.snapshot(roomId) },
     reports: {
       submit: async (input) => {
         const res = await reports.submit(input);

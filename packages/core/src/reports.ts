@@ -6,6 +6,7 @@ import type { Limits } from './limits.js';
 import { safeWarn } from './log.js';
 import { defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
 import type { ResolvedReporting } from './reporting.js';
+import { hasSnapshotMethods } from './storeCapability.js';
 import type { SubjectIndex } from './subjects.js';
 import type {
   Clock,
@@ -408,6 +409,29 @@ export class ReportService {
     }
   }
 
+  /**
+   * Copy the room's evidence buffer as it is now into the store (`cw.evidence.snapshot`) and return the snapshot id: the same lines and people a live report would take, kept for
+   * `retention.snapshotsMs`. Never throws. Null when moderation is off, the room id is not text, the store keeps no snapshots, the buffer is empty (nothing is stored), the store refused
+   * the row or failed (logged by event and error class only).
+   */
+  snapshot(roomId: string): string | null {
+    try {
+      if (!this.enabled()) return null;
+      if (typeof roomId !== 'string' || roomId === '') return null;
+      const store = this.store;
+      if (!hasSnapshotMethods(store)) return null;
+      const { excerpt, people } = this.snapshotOf(roomId);
+      if (excerpt.length === 0) return null;
+      const id = newId();
+      const row = { id, roomId, createdAt: this.clock.now(), excerpt, people, tags: this.roster.tags(roomId) };
+      const written = store.transaction(() => store.insertEvidenceSnapshot?.(row));
+      return written === true ? id : null;
+    } catch (err) {
+      this.warn('evidence.snapshot_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
   // --- internals -----------------------------------------------------------
 
   private runSystem(input: SystemReportInput): SystemReportResult {
@@ -468,8 +492,8 @@ export class ReportService {
     return 'filed';
   }
 
-  /** The room's evidence snapshot as a report excerpt, and the distinct canonical people who wrote in it (first seen first). */
-  private snapshotOf(roomId: string): { excerpt: ReportExcerptLine[]; people: SubjectId[] } {
+  /** The room's evidence snapshot as a report excerpt, and the distinct canonical people who wrote in it (first seen first). The one builder a report and a stored snapshot share. */
+  snapshotOf(roomId: string): { excerpt: ReportExcerptLine[]; people: SubjectId[] } {
     const people: SubjectId[] = [];
     const index = new Map<SubjectId, number>();
     const excerpt: ReportExcerptLine[] = this.buffer.snapshot(roomId).map((l) => {
