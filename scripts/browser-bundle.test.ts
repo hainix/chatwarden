@@ -492,7 +492,7 @@ describe('browser bundle: the server-only signal machinery', () => {
     run(ctx, iife);
     const out = JSON.parse(await run<Promise<string>>(ctx, SIGNAL_OFF_SCENARIO)) as { refused: unknown; recorded: boolean; counts: unknown[]; boosted: number; kinds: string[]; logs: string[] };
     expect(out.refused).toEqual({ refuse: { reason: 'slow_mode', retryAfterMs: expect.any(Number) } });
-    expect(out).toMatchObject({ recorded: false, counts: [], boosted: 0, kinds: ['flood_triggered'] });
+    expect(out).toMatchObject({ recorded: false, counts: [], boosted: 0, kinds: ['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed'] });
     expect(out.logs.filter((l) => l === 'chatwarden.signals_store_unsupported')).toHaveLength(1);
   });
 });
