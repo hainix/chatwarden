@@ -130,6 +130,15 @@ export function ReportMessage({ client, line, name, close }: { client: PlayerCli
   `GET /rules` cannot be loaded. Pass `reporting` before the dialog opens: one that arrives later changes the flow under the player.
 - **Stale settings.** If the studio changes the list while a dialog is open, the kit refuses an unknown reason (`reason_unknown`) or a
   missing one (`reason_required`) and the dialog says so. Read `GET /rules` again before the next report.
+- **Preselect a reason (`defaultReason`) and follow the choice (`onReasonChange`).** `defaultReason` is the id the select starts on, for a
+  reporter who already said why (a "Report for cheating" button). It is used only when it is an id in `reporting.reasons`; anything else
+  is ignored and the select starts on its placeholder. It is read once, when the dialog opens, and a reason that asks for a note opens
+  the note. `onReasonChange(id | null)` is called when the player changes the reason, with its id, or `null` for none (not for
+  `defaultReason`), so your own screen can follow the choice.
+- **Words for a refusal.** A refusal is worded by its code: the dialog looks up `player.report.refused.${code}` in the active catalogue.
+  The nine the kit gives a player (`duplicate`, `rate`, `self`, `not_player`, `off`, `suspended`, `reason_required`, `reason_unknown`,
+  `entity_invalid`) have their text; add a key of your own (to the `t` you pass) for a code of your own, or one a newer kit adds. A code
+  with no key in the active catalogue or English shows the general line, `player.report.refused.unknown`.
 - **Your own controls (`extra`).** A node placed inside the form under the reason and the note, above Report and Cancel,
   for something of your own, such as an "Also mute this player" checkbox. You own its state; the dialog only places it (spacing, no other
   styling), keeps its controls in the Tab order (reason, note, yours, Report, Cancel) and in the focus trap, and drops it once the report
@@ -239,7 +248,7 @@ Theming).
 | `NoticeQueue` | The pending notices, oldest first, one at a time in a modal dialog. A warning has an Acknowledge button; every other notice has Got it. Both call `POST /notices/:id/ack`. Nothing is rendered when there is nothing to show. | `client`, `canShow` (default `true`), `appealUrl`, `appeals` (see [Appeals](#appeals)), `refreshKey`, `onAcknowledged(notice)`, `onPendingChange(count)` |
 | `MyRecord` | What is on the player's record now, newest first, from `GET /record`; or "Your record is clear". | `client`, `appealUrl`, `appeals`, `refreshKey` |
 | `RulesPage` | The summary and the numbered rules from `GET /rules`. The numbers are the kit's: a retired rule leaves a gap. | `client`, `refreshKey` |
-| `ReportDialog` | A one-step report: "Report this message?", the line, an optional "Why?" select (the studio's reasons in groups; required in the reason-required flow) and a note behind "Add a note". Maps every refusal the kit has to its own plain message and shows how many reports are left today. | `onSubmit(draft)` returning a `ReportResult`, `onClose`, `reporting` (from `GET /rules`), `line`, `targetName`, `extra` (your own controls in the form) (`onAddDetail` is deprecated and unused) |
+| `ReportDialog` | A one-step report: "Report this message?", the line, an optional "Why?" select (the studio's reasons in groups; required in the reason-required flow) and a note behind "Add a note". Maps every refusal the kit has to its own plain message and shows how many reports are left today. | `onSubmit(draft)` returning a `ReportResult`, `onClose`, `reporting` (from `GET /rules`), `line`, `targetName`, `extra` (your own controls in the form), `defaultReason`, `onReasonChange` (`onAddDetail` is deprecated and unused) |
 | `AppealDialog` | New in 0.1.9. "Ask for a second look": one textarea with a live count against 1000 characters, Send and Cancel, an inline message for each refusal, and focus back on the button that opened it. `NoticeQueue` and `MyRecord` open it for you with `appeals`; render it yourself for your own screen. | `client`, `noticeId`, `onClose(sent?)`, `container`, `returnFocusTo` |
 | `RestrictedChatLine` | One line for where a chat box would be: why the player cannot type and until when; or, with `pace`, a pause (slow mode, too many lines, the same line again) and how long to wait, with no referee card. | `until` (epoch ms or `null`), `byModerator`, `refCode`; or `pace` (`{ reason: 'slow_mode' \| 'flood' \| 'duplicate', retryAfterMs }`, new in 0.1.8: the refusal's own values; the end is worked out once on the first render, and the line is not a live countdown: it shows `player.pace.ready` only if the parent renders again after the wait) |
 
