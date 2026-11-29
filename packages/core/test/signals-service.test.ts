@@ -351,15 +351,16 @@ describe('kinds()', () => {
   it('lists the built-ins and the declared kinds with builtin flags', async () => {
     const w = await sworld();
     const list = w.cw.signals.kinds();
-    expect(list.map((k) => k.kind)).toEqual(['flood_triggered', ...Object.keys(KINDS)]);
+    expect(list.map((k) => k.kind)).toEqual(['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed', ...Object.keys(KINDS)]);
     expect(list[0]).toEqual({ kind: 'flood_triggered', label: BUILTIN_SIGNAL_KINDS.flood_triggered.label, polarity: 'negative', weight: 1, builtin: true });
-    expect(list.filter((k) => k.builtin).map((k) => k.kind)).toEqual(['flood_triggered']);
+    expect(list.filter((k) => k.builtin).map((k) => k.kind)).toEqual(['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed']);
     expect(list.find((k) => k.kind === 'kicked_from_room')).toEqual({ kind: 'kicked_from_room', label: 'Kicked from a room', polarity: 'negative', weight: 2, builtin: false });
   });
 
   it('a redeclared built-in keeps its flag', async () => {
     const w = await sworld({ kinds: { flood_triggered: { label: 'Spammed', polarity: 'negative', weight: 3 } } });
-    expect(w.cw.signals.kinds()).toEqual([{ kind: 'flood_triggered', label: 'Spammed', polarity: 'negative', weight: 3, builtin: true }]);
+    expect(w.cw.signals.kinds()[0]).toEqual({ kind: 'flood_triggered', label: 'Spammed', polarity: 'negative', weight: 3, builtin: true });
+    expect(w.cw.signals.kinds().map((k) => k.kind)).toEqual(['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed']);
   });
 
   it('returns copies', async () => {
@@ -485,7 +486,7 @@ describe('a store without signals', () => {
 
   it('kinds() and the rest still answer', async () => {
     const cw = await createChatwarden(opts(bare()));
-    expect(cw.signals.kinds().map((k) => k.kind)).toEqual(['flood_triggered']);
+    expect(cw.signals.kinds().map((k) => k.kind)).toEqual(['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed']);
   });
 });
 

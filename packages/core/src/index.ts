@@ -512,6 +512,7 @@ export type {
   SignalFeeds,
   SignalGuards,
   SignalInput,
+  BuiltinSignalKind,
   SignalKindSpec,
   SignalKindView,
   SignalParty,

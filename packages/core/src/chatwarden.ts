@@ -68,6 +68,7 @@ import { isSanction } from './noticeCopy.js';
 import { createInertSignals } from './signalInert.js';
 import type { SignalRuntime } from './signalService.js';
 import { BUILTIN_SIGNAL_KINDS, checkSignalFeeds } from './signals.js';
+import type { BuiltinSignalKind } from './signals.js';
 import type { SignalCount, SignalInput, SignalKindView } from './signals.js';
 import type { PaceSettings, ResolvedPace } from './pace.js';
 import { ProfileError, resolveProfile } from './profile.js';
@@ -1308,7 +1309,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     Object.keys(baseProfile.signals.feeds).length > 0 ||
     Object.keys(baseProfile.signals.kinds).some((id) => {
       const k = baseProfile.signals.kinds[id]!;
-      const builtin = Object.hasOwn(BUILTIN_SIGNAL_KINDS, id) ? BUILTIN_SIGNAL_KINDS[id as 'flood_triggered'] : undefined;
+      const builtin = Object.hasOwn(BUILTIN_SIGNAL_KINDS, id) ? BUILTIN_SIGNAL_KINDS[id as BuiltinSignalKind] : undefined;
       return builtin === undefined || builtin.label !== k.label || k.weight !== 1;
     });
   if (declaresSignals && !storeKeepsSignals(opts.store)) {

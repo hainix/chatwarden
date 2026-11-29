@@ -134,11 +134,19 @@ export interface SignalKindView {
   builtin: boolean;
 }
 
+/** The ids of the kinds the kit declares itself. */
+export type BuiltinSignalKind = 'flood_triggered' | 'vote_removed' | 'removal_vote_failed' | 'host_removed';
+
 /**
  * Kinds the kit declares itself. An adopter may relabel or re-weight one by declaring the same key; the polarity must stay negative.
+ * `flood_triggered` is recorded by flood control. The three removal kinds are for any game with tables, hosts and kicks, which records them with `cw.signals.record` (0.3.0):
+ * `vote_removed` on the person removed by a table vote, `removal_vote_failed` on the person who started a removal vote that failed, `host_removed` on the person who removed a player as host.
  */
-export const BUILTIN_SIGNAL_KINDS: Readonly<Record<'flood_triggered', Readonly<SignalKindSpec>>> = deepFreeze({
+export const BUILTIN_SIGNAL_KINDS: Readonly<Record<BuiltinSignalKind, Readonly<SignalKindSpec>>> = deepFreeze({
   flood_triggered: { label: 'Flooded the chat', polarity: 'negative' as const },
+  vote_removed: { label: 'Removed by a table vote', polarity: 'negative' as const },
+  removal_vote_failed: { label: 'Started a removal vote that failed', polarity: 'negative' as const },
+  host_removed: { label: 'Removed a player as host', polarity: 'negative' as const },
 });
 
 /** A kind id: a lower-case slug. */
@@ -234,7 +242,7 @@ function resolveKinds(v: unknown, path: string): Record<string, ResolvedSignalKi
   // No prototype, so a plain `kinds['constructor']` finds nothing unless a game declared it.
   const out: Record<string, ResolvedSignalKind> = Object.create(null) as Record<string, ResolvedSignalKind>;
   for (const id of BUILTIN_IDS) {
-    const b = BUILTIN_SIGNAL_KINDS[id as 'flood_triggered'];
+    const b = BUILTIN_SIGNAL_KINDS[id as BuiltinSignalKind];
     setOwn(out, id, { label: b.label, polarity: b.polarity, weight: 1 });
   }
   if (v === undefined) return out;
