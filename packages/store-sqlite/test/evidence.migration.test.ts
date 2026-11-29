@@ -49,9 +49,9 @@ const notice = (id: string, over: Partial<NoticeRow> = {}): NoticeRow => ({
 });
 
 describe('migration 28: kit_notices.evidence', () => {
-  it('is the release 0.2.2 migration, the only one after 27, and the versions run 1..N without a gap', () => {
+  it('is the release 0.2.2 migration, the only one between 27 and 29, and the versions run 1..N without a gap', () => {
     expect(M28).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28]);
+    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28, 29]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M28?.sql ?? '').toMatch(/-- Block 1 \(evidence kind\)/);
   });
@@ -71,7 +71,7 @@ describe('migration 28: kit_notices.evidence', () => {
     old.close();
     const before = db.prepare('SELECT id, kind, rule, excerpt_json FROM kit_notices ORDER BY id').all();
     const store = openStore({ db });
-    expect(store.schemaVersion()).toBe(28);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
     expect(db.prepare('SELECT evidence FROM kit_notices ORDER BY id').all().map((r) => r.evidence)).toEqual([null, null]);
     expect(db.prepare('SELECT id, kind, rule, excerpt_json FROM kit_notices ORDER BY id').all()).toEqual(before);
     for (const r of store.loadNotices(['s_a'])) expect(r).not.toHaveProperty('evidence');
@@ -88,7 +88,7 @@ describe('migration 28: kit_notices.evidence', () => {
     expect(openStore({ db, migrations: UP_TO_27 }).schemaVersion()).toBe(27);
     expect(columns(db, 'kit_notices').map((c) => c.name)).not.toContain('evidence');
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_notices').get()).toEqual({ n: 1 });
-    expect(openStore({ db }).schemaVersion()).toBe(28);
+    expect(openStore({ db }).schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
   });
 });
 

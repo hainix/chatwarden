@@ -145,7 +145,7 @@ describe('the registry names what keeps a person', () => {
 });
 
 describe('the privacy statement', () => {
-  it('says what keeps an identity row: the subjects and identifiers categories carry the live clock and a note, every other category has no note', async () => {
+  it('says what keeps an identity row: the subjects and identifiers categories carry the live clock and a note, the lines category notes the snapshot clock, every other category has no note', async () => {
     const w = await privacyWorld({ retention: { subjectsMs: 100 * DAY } });
     const st = w.cw.privacy.statement();
     for (const c of st.categories) {
@@ -153,6 +153,8 @@ describe('the privacy statement', () => {
         expect(c.retentionMs, c.category).toBe(100 * DAY);
         expect(c.retentionNote, c.category).toMatch(/no other record/);
         expect(c.retentionNote, c.category).toMatch(/last seen/);
+      } else if (c.category === 'report_lines') {
+        expect(c.retentionNote, c.category).toMatch(/retention\.snapshotsMs/);
       } else {
         expect(c.retentionNote, c.category).toBeNull();
       }

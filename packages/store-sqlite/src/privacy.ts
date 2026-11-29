@@ -58,6 +58,11 @@ export const REPORTS_ABOUT_IDS_SQL = `SELECT id FROM kit_reports WHERE target_su
 export const REPORTS_NAMING_SQL = `SELECT id, reporter_subject, reporter_seat, reporter_handle, excerpt_json, people_json FROM kit_reports
   WHERE id NOT IN ${IN_ARG}
     AND (reporter_subject IN ${IN_ARG} OR EXISTS (SELECT 1 FROM json_each(kit_reports.people_json) p WHERE p.value IN ${IN_ARG}))`;
+/** The snapshots of room chat that name the set among their people, for the line scrub. Binds: the set. */
+export const SNAPSHOTS_NAMING_SQL = `SELECT id, excerpt_json, people_json FROM kit_evidence_snapshots
+  WHERE EXISTS (SELECT 1 FROM json_each(kit_evidence_snapshots.people_json) p WHERE p.value IN ${IN_ARG})`;
+/** One snapshot whose lines are rewritten. Binds: the excerpt, the people, the id. */
+export const SNAPSHOT_SCRUB_SQL = 'UPDATE kit_evidence_snapshots SET excerpt_json = ?, people_json = ? WHERE id = ?';
 /** Delete the reports of a list. Binds: the ids. */
 export const REPORTS_DELETE_SQL = `DELETE FROM kit_reports WHERE id IN ${IN_ARG}`;
 /** The staff thread entries of a list of reports (they go with the reports). Binds: the ids. */
@@ -180,6 +185,9 @@ export const EXPORT_AI_OUTCOMES_SQL = `SELECT verdict, agreement FROM kit_ai_out
 /** How many free-text staff comments sit on reports that name the set (as target, reporter or a writer of a line). Binds: the set, the set, the set. */
 export const EXPORT_COMMENTS_SQL = `SELECT COUNT(*) AS n FROM kit_report_comments WHERE text IS NOT NULL AND report_id IN (SELECT id FROM kit_reports WHERE target_subject IN ${IN_ARG}
   OR reporter_subject IN ${IN_ARG} OR EXISTS (SELECT 1 FROM json_each(kit_reports.people_json) p WHERE p.value IN ${IN_ARG}))`;
+/** The snapshots that name the set among their people, newest first. Binds: the set, a limit. */
+export const EXPORT_SNAPSHOTS_SQL = `SELECT created_at, excerpt_json, people_json FROM kit_evidence_snapshots
+  WHERE EXISTS (SELECT 1 FROM json_each(kit_evidence_snapshots.people_json) p WHERE p.value IN ${IN_ARG}) ORDER BY created_at DESC, id DESC LIMIT ?`;
 export const EXPORT_AUDIT_SQL = `SELECT at, action FROM kit_audit WHERE subject_type = 'person' AND subject_ref IN ${IN_ARG} ORDER BY at, id LIMIT ?`;
 
 const j = (values: Iterable<string>): string => JSON.stringify([...values]);
@@ -336,6 +344,13 @@ function eraseInTransaction(db: DatabaseSync, plan: ErasePlan, set: string[], bu
     if (lines !== null) scrubbed.push(id);
     // The AI's summary of a report can quote a line or the reporter's note (cleared above): the read goes with either.
     if (lines !== null || asReporter) readsGone.push(id);
+  }
+  // The lines of the person inside a saved snapshot of room chat are replaced exactly as in a report's excerpt, and counted with them.
+  for (const r of db.prepare(SNAPSHOTS_NAMING_SQL).all(setJ)) {
+    const lines = scrubExcerpt(parseJson<string[]>(r.people_json, []), parseJson<ReportExcerptLine[]>(r.excerpt_json, []), setSet);
+    if (lines === null) continue;
+    db.prepare(SNAPSHOT_SCRUB_SQL).run(JSON.stringify(lines.excerpt), JSON.stringify(lines.people), String(r.id));
+    addCount(removed, 'report_lines', 1);
   }
   // A staff comment on a report that stays can quote the person: its text goes too (who wrote it and when stay: staff rows). The report itself is only scrubbed, so this counts under `workflow`.
   if (readsGone.length > 0) addCount(removed, 'workflow', num(db.prepare(COMMENTS_SCRUB_SQL).run(ERASED_LINE, j(readsGone), ERASED_LINE).changes));
@@ -576,6 +591,7 @@ export function exportSubjects(db: DatabaseSync, transaction: <T>(fn: () => T) =
       holds: { reports: 0 },
       workflow: { comments: 0 },
       pace: { rooms: 0 },
+      snapshots: [],
       truncated: [],
     };
     if (set.length === 0) return empty;
@@ -666,6 +682,11 @@ export function exportSubjects(db: DatabaseSync, transaction: <T>(fn: () => T) =
       },
       audit: section('audit', EXPORT_AUDIT_SQL, (r) => ({ at: num(r.at), action: String(r.action) })),
       pace: { rooms: paceRooms },
+      snapshots: section('snapshots', EXPORT_SNAPSHOTS_SQL, (r) => {
+        const people = parseJson<string[]>(r.people_json, []);
+        const lines = parseJson<ReportExcerptLine[]>(r.excerpt_json, []);
+        return { createdAt: num(r.created_at), lines: lines.filter((l) => l.p !== null && setSet.has(people[l.p] ?? '')).map((l) => ({ ts: l.ts, text: l.raw })) };
+      }),
       holds: { reports: holds },
       workflow: { comments: num(db.prepare(EXPORT_COMMENTS_SQL).get(setJ, setJ, setJ)?.n) },
       truncated,

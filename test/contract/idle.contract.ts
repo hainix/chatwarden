@@ -14,9 +14,9 @@ const WINDOW = 400 * DAY;
 const BEFORE = NOW - WINDOW;
 const OLD = BEFORE - 10 * DAY;
 
-type Opt = Required<Pick<Store, 'purgeIdleSubjects' | 'insertAppeal' | 'recordOverturn' | 'insertBlockedName' | 'insertSignal' | 'setNoAutomation' | 'paceUpdate'>>;
+type Opt = Required<Pick<Store, 'purgeIdleSubjects' | 'insertAppeal' | 'recordOverturn' | 'insertBlockedName' | 'insertSignal' | 'setNoAutomation' | 'paceUpdate' | 'insertEvidenceSnapshot'>>;
 const opt = (s: Store): Store & Opt => {
-  for (const m of ['purgeIdleSubjects', 'insertAppeal', 'recordOverturn', 'insertBlockedName', 'insertSignal', 'setNoAutomation', 'paceUpdate'] as const) {
+  for (const m of ['purgeIdleSubjects', 'insertAppeal', 'recordOverturn', 'insertBlockedName', 'insertSignal', 'setNoAutomation', 'paceUpdate', 'insertEvidenceSnapshot'] as const) {
     if (s[m] === undefined) throw new Error(`this store has no ${m}`);
   }
   return s as Store & Opt;
@@ -106,6 +106,8 @@ export const IDLE_SEEDERS: Record<string, Seeder> = {
   'kit_reports.reporter_subject': (s, id) => void s.insertReport(report(next('r'), id, 's_somebody_else')),
   'kit_reports.target_subject': (s, id) => void s.insertReport(report(next('r'), 's_somebody_else', id)),
   'kit_reports.people_json': (s, id) => void s.insertReport(report(next('r'), 's_somebody_else', 's_somebody_else2', ['s_somebody_else', id])),
+  'kit_evidence_snapshots.people_json': (s, id) =>
+    void opt(s).insertEvidenceSnapshot({ id: next('sn'), roomId: 'room-1', createdAt: OLD, excerpt: [], people: ['s_somebody_else', id], tags: {} }),
   'kit_decisions.result_json': (s, id) => {
     const r = next('r');
     s.insertReport(report(r, 's_somebody_else', 's_somebody_else2'));

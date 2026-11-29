@@ -170,15 +170,16 @@ export const PRIVACY_REGISTRY: readonly PrivacyRule[] = [
   },
   {
     category: 'report_lines',
-    tables: ['kit_reports'],
-    export: 'Nothing beyond the reports above.',
-    eraseSafety: 'Lines of the person inside the reports of other players are replaced by a marker.',
-    eraseNone: 'Lines of the person inside the reports of other players are replaced by a marker.',
+    tables: ['kit_reports', 'kit_evidence_snapshots'],
+    export: 'The lines the person wrote in a saved snapshot of room chat, with their time. Their lines in reports are exported with the reports above.',
+    eraseSafety: 'Lines of the person inside the reports of other players, and inside a saved snapshot of room chat, are replaced by a marker.',
+    eraseNone: 'Lines of the person inside the reports of other players, and inside a saved snapshot of room chat, are replaced by a marker.',
     retention: 'reportsMs',
     welfareClock: 'welfareReportsMs',
-    jsonColumns: ['kit_reports.people_json', 'kit_reports.excerpt_json'],
+    retentionNote: 'A saved snapshot of room chat (cw.evidence.snapshot) is deleted once it is older than retention.snapshotsMs (7 days by default); a report that cited one keeps its own copy of the lines on the reports clock.',
+    jsonColumns: ['kit_reports.people_json', 'kit_reports.excerpt_json', 'kit_evidence_snapshots.people_json', 'kit_evidence_snapshots.excerpt_json'],
     subjectColumns: [],
-    subjectJsonColumns: ['kit_reports.people_json'],
+    subjectJsonColumns: ['kit_reports.people_json', 'kit_evidence_snapshots.people_json'],
   },
   {
     category: 'strikes',
@@ -347,6 +348,7 @@ export const NO_PERSON_JSON_COLUMNS: Readonly<Record<string, string>> = {
   'kit_pace.stamps_json': 'The times of the player\'s last few lines in one room: whole numbers of milliseconds, no person, no text.',
   'kit_pace.recent_json': 'Short fingerprints (16 hex characters) of the player\'s last lines in one room, with the time of each: never the text, never a person. The row\'s own `who` column is the person, and it is erased with the person.',
   'kit_reports.tags_json': 'The room tags the game gave (mode, region): never a person.',
+  'kit_evidence_snapshots.tags_json': 'The room tags the game gave when the snapshot was taken (mode, region): never a person.',
   'kit_reports.entity_json': 'The clan, guild or team a report names (kind, the id the game gave it, label): no subject id. A label may be a name a player chose, so it is cleared when the reporter is erased and goes with the report when its target is.',
   'kit_audit.before_json': 'The earlier value of a changed setting: settings only.',
   'kit_audit.after_json': 'The new value of a changed setting: settings only.',
@@ -501,6 +503,11 @@ export interface SubjectExport {
   workflow: { comments: number };
   /** In how many rooms the shared pacer holds timing state for the person (the rows of `kit_pace` for them and every alias). Only the number: never a time or a digest. */
   pace: { rooms: number };
+  /**
+   * The lines the person wrote in each saved snapshot of a room's chat (`cw.evidence.snapshot`), newest snapshot first: its time, and each line's time and text. Never another player's
+   * line, the room, the tags, a handle or the snapshot's id. Optional (0.3.0 added it to a published shape): a store that omits it means none, and the kit's own stores always emit it.
+   */
+  snapshots?: Array<{ createdAt: number; lines: Array<{ ts: number; text: string }> }>;
   truncated: string[];
 }
 
@@ -529,6 +536,8 @@ export interface PrivacyExport {
     holds: SubjectExport['holds'];
     workflow: SubjectExport['workflow'];
     pace: SubjectExport['pace'];
+    /** Present when the store reports it (the kit's own stores always do). */
+    snapshots?: SubjectExport['snapshots'];
   };
   truncated: string[];
   /** What the kit does not put in an export, and why (from the registry). */

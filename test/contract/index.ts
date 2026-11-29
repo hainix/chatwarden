@@ -28,6 +28,7 @@ import { sanctionsContract } from './sanctions.contract.js';
 import { scopeContract } from './scope.contract.js';
 import { setupContract } from './setup.contract.js';
 import { signalsContract } from './signals.contract.js';
+import { snapshotsContract } from './snapshots.contract.js';
 import { strikesContract } from './strikes.contract.js';
 import { teamContract } from './team.contract.js';
 import { subjectsContract } from './subjects.contract.js';
@@ -61,6 +62,7 @@ export {
   scopeContract,
   setupContract,
   signalsContract,
+  snapshotsContract,
   strikesContract,
   subjectsContract,
   teamContract,
@@ -102,6 +104,7 @@ export const CONTRACT_AREAS = [
   'scope',
   'pace',
   'identity age-out',
+  'snapshots',
 ] as const;
 
 /**
@@ -140,4 +143,5 @@ export function storeContract(name: string, make: () => Store, dump?: (s: Store)
   scopeContract(name, make);
   paceContract(name, make);
   idleContract(name, make);
+  snapshotsContract(name, make, dump);
 }

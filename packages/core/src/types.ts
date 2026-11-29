@@ -832,6 +832,21 @@ export interface StoredReport {
 }
 
 /**
+ * A copy of a room's evidence buffer taken at a moment that matters (`cw.evidence.snapshot`): the same lines and people a live report would take, as a report excerpt. `excerpt` lines carry
+ * no identity of their own: `p` is the writer's index in `people`, or null for a writer with no subject. `tags` are the room's tags when it was taken. Private: only the kit and staff
+ * tools read it, and it never reaches a player. Carries subject ids: staff channels only, never send to a player.
+ */
+export interface EvidenceSnapshotRow {
+  id: string;
+  roomId: string;
+  /** Epoch ms. */
+  createdAt: number;
+  excerpt: ReportExcerptLine[];
+  people: SubjectId[];
+  tags: Record<string, string>;
+}
+
+/**
  * What a report says it is about when it is not a player alone: a clan, guild, team, deck, pet or item. `kind` is a word of the game's (`^[a-z][a-z_]{0,23}$`), `ref` the game's opaque id for the entity (1 to 64 of `A-Za-z0-9_:-`),
  * `label` its name as the players see it (1 to 64 characters, no control character, trimmed).
  */
@@ -1746,6 +1761,22 @@ export interface Store {
 
   /** OPTIONAL. Delete rows with `at < before` (a row exactly on the line is kept); returns how many. */
   purgeSignals?(before: number): number;
+
+  // Evidence snapshots (0.3.0, `cw.evidence.snapshot`). OPTIONAL: a store without them cannot keep a snapshot, so `snapshot` answers null and `submitAfter` uses the live buffer.
+  // SYNCHRONOUS on purpose (like signals); they run inside `transaction`. They do not move the change token. A snapshot holds chat lines and the people who wrote them, so the
+  // privacy erase and export (`eraseSubjects`, `exportSubjects`) reach it exactly as they reach a report's excerpt.
+
+  /**
+   * OPTIONAL. Insert one snapshot as ONE atomic statement: false, and nothing written, when the id is taken (the first row stays). True when a row was written. The row is stored as
+   * given: a later change to the object the caller holds changes nothing in the store.
+   */
+  insertEvidenceSnapshot?(row: EvidenceSnapshotRow): boolean;
+
+  /** OPTIONAL. The snapshot with this id, or null. A copy: changing it changes nothing in the store. */
+  loadEvidenceSnapshot?(id: string): EvidenceSnapshotRow | null;
+
+  /** OPTIONAL. Delete rows with `createdAt < before` (a row exactly on the line is kept); returns how many. */
+  purgeEvidenceSnapshots?(before: number): number;
 
   // Appeals (appeals inbox, design 4.7). OPTIONAL: a store without them cannot keep appeals, and `createChatwarden` refuses a profile with
   // `appeals.enabled` for one. SYNCHRONOUS on purpose (like claims and notices); they run inside `transaction`. Every insert, decide and moot

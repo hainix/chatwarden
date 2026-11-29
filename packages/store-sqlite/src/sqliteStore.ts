@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AUDIT_ACTIONS, AUDIT_TARGET_TYPES, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS, ROLES } from '@chatwarden/core';
 import type {
   AppealRow,
+  EvidenceSnapshotRow,
   AppealStatus,
   BlockedNameRow,
   LinkRow,
@@ -55,6 +56,7 @@ import type {
   ReportCategory,
   ReportEntity,
   ReportListQuery,
+  ReportExcerptLine,
   ReportRecord,
   ReporterDecision,
   ReporterOutcomeRow,
@@ -215,6 +217,11 @@ export const PACE_LOAD_SQL = 'SELECT room_id, who, last_at, stamps_json, recent_
 export const PACE_UPSERT_SQL =
   'INSERT INTO kit_pace (room_id, who, last_at, stamps_json, recent_json, flood_signal_at, touched_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (room_id, who) DO UPDATE SET last_at = excluded.last_at, stamps_json = excluded.stamps_json, recent_json = excluded.recent_json, flood_signal_at = excluded.flood_signal_at, touched_at = excluded.touched_at';
 /** Delete the pacer's rows not touched since a time (strictly before it). Binds: the time. */
+/** Insert one evidence snapshot; a taken id writes nothing and returns no row. Binds: id, room, created, excerpt, people, tags. */
+export const EVIDENCE_SNAPSHOT_INSERT_SQL = `INSERT INTO kit_evidence_snapshots (id, room_id, created_at, excerpt_json, people_json, tags_json) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT DO NOTHING RETURNING id`;
+export const EVIDENCE_SNAPSHOT_LOAD_SQL = 'SELECT id, room_id, created_at, excerpt_json, people_json, tags_json FROM kit_evidence_snapshots WHERE id = ?';
+export const EVIDENCE_SNAPSHOT_PURGE_SQL = 'DELETE FROM kit_evidence_snapshots WHERE created_at < ?';
 export const PACE_SWEEP_SQL = 'DELETE FROM kit_pace WHERE touched_at < ?';
 /** Delete one room's pacer rows. Binds: the room. */
 export const PACE_DROP_ROOM_SQL = 'DELETE FROM kit_pace WHERE room_id = ?';
@@ -1746,6 +1753,49 @@ export class SqliteStore implements Store, TermStore {
 
   purgeSignals(before: number): number {
     return Number(this.db.prepare('DELETE FROM kit_signals WHERE at < ?').run(before).changes);
+  }
+
+  // Evidence snapshots (migration 29, release 0.3.0). SYNCHRONOUS on purpose (like signals); they run inside `transaction`. Not a queue change: none of these moves the change token.
+
+  insertEvidenceSnapshot(row: EvidenceSnapshotRow): boolean {
+    // A time that is not a finite number is refused here (as the memory store does): SQLite would store an infinity or turn a NaN into NULL. The primary key decides a taken id, in one statement.
+    if (!Number.isFinite(row.createdAt)) throw new Error('insertEvidenceSnapshot: createdAt must be a finite number');
+    const wrote = this.db
+      .prepare(EVIDENCE_SNAPSHOT_INSERT_SQL)
+      .get(row.id, row.roomId, row.createdAt, JSON.stringify(row.excerpt), JSON.stringify(row.people), JSON.stringify(row.tags));
+    return wrote !== undefined;
+  }
+
+  loadEvidenceSnapshot(id: string): EvidenceSnapshotRow | null {
+    const r = this.db.prepare(EVIDENCE_SNAPSHOT_LOAD_SQL).get(id);
+    if (r === undefined) return null;
+    const list = <T>(text: unknown): T[] => {
+      try {
+        const v: unknown = JSON.parse(String(text));
+        return Array.isArray(v) ? (v as T[]) : [];
+      } catch {
+        return [];
+      }
+    };
+    let tags: Record<string, string> = {};
+    try {
+      const v: unknown = JSON.parse(String(r.tags_json));
+      if (typeof v === 'object' && v !== null && !Array.isArray(v)) tags = v as Record<string, string>;
+    } catch {
+      // A damaged value reads as no tags: a read never fails on it.
+    }
+    return {
+      id: String(r.id),
+      roomId: String(r.room_id),
+      createdAt: Number(r.created_at),
+      excerpt: list<ReportExcerptLine>(r.excerpt_json),
+      people: list<SubjectId>(r.people_json),
+      tags,
+    };
+  }
+
+  purgeEvidenceSnapshots(before: number): number {
+    return Number(this.db.prepare(EVIDENCE_SNAPSHOT_PURGE_SQL).run(before).changes);
   }
 
   // Appeals (migration 22). SYNCHRONOUS on purpose (like claims and notices); they run inside `transaction`. A write that changes

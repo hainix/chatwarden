@@ -40,6 +40,7 @@ import type {
   HoldRow,
   InsightRow,
   ErasePlan,
+  EvidenceSnapshotRow,
   ErasureCounts,
   ErasureRemoved,
   ErasureRow,
@@ -119,6 +120,8 @@ export class MemoryStore implements Store {
   protected comments: CommentRow[] = [];
   /** The daily line counts by UTC day (`desk.insights`). */
   protected chatDays = new Map<string, ChatDayRow>();
+  /** Evidence snapshots by id (`cw.evidence.snapshot`). */
+  protected snapshots = new Map<string, EvidenceSnapshotRow>();
   /** The shared pacer's rows by (room, person). Operational state: kept out of the undo log, so a rolled-back decision does not roll a player's pacing back. */
   protected pace = new Map<string, PaceStateRow>();
   /** Recorded decisions by key. */
@@ -1205,6 +1208,29 @@ export class MemoryStore implements Store {
     return gone;
   }
 
+  // Evidence snapshots (0.3.0). Rows go in and come out as copies; each write is journaled, so an undone transaction undoes it.
+
+  insertEvidenceSnapshot(row: EvidenceSnapshotRow): boolean {
+    // SQLite is the reference: its NOT NULL column and the store's own check refuse a time that is not a number.
+    if (!Number.isFinite(row.createdAt)) throw new Error('insertEvidenceSnapshot: createdAt must be a finite number');
+    if (this.snapshots.has(row.id)) return false;
+    this.snapshots.set(row.id, structuredClone(row));
+    this.undoWith(() => this.snapshots.delete(row.id));
+    return true;
+  }
+
+  loadEvidenceSnapshot(id: string): EvidenceSnapshotRow | null {
+    const row = this.snapshots.get(id);
+    return row === undefined ? null : structuredClone(row);
+  }
+
+  purgeEvidenceSnapshots(before: number): number {
+    const gone = [...this.snapshots].filter(([, r]) => r.createdAt < before);
+    for (const [id] of gone) this.snapshots.delete(id);
+    if (gone.length > 0) this.undoWith(() => gone.forEach(([id, r]) => this.snapshots.set(id, r)));
+    return gone.length;
+  }
+
   paceSweep(before: number): number {
     let gone = 0;
     for (const [key, row] of [...this.pace]) {
@@ -1518,6 +1544,15 @@ export class MemoryStore implements Store {
       };
     });
     if (reports.some((r, i) => r !== this.reports[i])) this.swap(this.reports, reports, (v) => (this.reports = v));
+    // The lines of the person inside a saved snapshot of room chat are replaced exactly as in a report's excerpt (counted with them, under `report_lines`).
+    const snapshots = new Map(this.snapshots);
+    for (const [id, snap] of this.snapshots) {
+      const lines = scrubExcerpt(snap.people, snap.excerpt, set);
+      if (lines === null) continue;
+      add('report_lines', 1);
+      snapshots.set(id, { ...snap, people: lines.people, excerpt: lines.excerpt });
+    }
+    if (snapshots.size > 0 && [...snapshots].some(([id, r]) => r !== this.snapshots.get(id))) this.swap(this.snapshots, snapshots, (v) => (this.snapshots = v));
     if (readsGone.size > 0) {
       // A staff comment on a report that stays can quote the person: its text goes too (who wrote it and when stay: staff rows). Counted under `workflow`.
       const comments = this.comments;
@@ -1727,6 +1762,7 @@ export class MemoryStore implements Store {
     for (const subject of this.discordThreads.keys()) add(subject);
     for (const a of this.auditRows) if (a.target !== null) add(a.target.ref);
     for (const r of this.pace.values()) add(r.who);
+    for (const snap of this.snapshots.values()) for (const p of snap.people) add(p);
     const hooks = this as unknown as Partial<Record<'privacyNamedBySignals' | 'privacyNamedByAppeals' | 'privacyNamedByNames' | 'privacyNamedByNoAutomation', (wanted: ReadonlySet<string>, into: Set<string>) => void>>;
     hooks.privacyNamedBySignals?.(wanted, into);
     hooks.privacyNamedByAppeals?.(wanted, into);
@@ -1882,6 +1918,7 @@ export class MemoryStore implements Store {
         holds: { reports: 0 },
         workflow: { comments: 0 },
         pace: { rooms: 0 },
+        snapshots: [],
         truncated,
       };
     }
@@ -1992,6 +2029,18 @@ export class MemoryStore implements Store {
       },
       // In how many rooms the pacer holds timing state for the person: a count, never a time or a digest.
       pace: { rooms: [...this.pace.values()].filter((r) => set.has(r.who)).length },
+      // The lines the person wrote in each saved snapshot of room chat, newest snapshot first: their time and text, never another player's line, the room or a handle.
+      snapshots: cap(
+        'snapshots',
+        desc(
+          [...this.snapshots.values()].filter((r) => r.people.some((p) => set.has(p))),
+          (r) => r.createdAt,
+          (r) => r.id,
+        ).map((r) => ({
+          createdAt: r.createdAt,
+          lines: r.excerpt.filter((l) => l.p !== null && set.has(r.people[l.p] ?? '')).map((l) => ({ ts: l.ts, text: l.raw })),
+        })),
+      ),
       // Only that something is held: a count, never which report, why or since when.
       holds: { reports: this.listHolds().filter((h) => this.reports.some((r) => r.id === h.reportId && (set.has(r.targetSubject) || set.has(r.reporterSubject)))).length },
       truncated,
