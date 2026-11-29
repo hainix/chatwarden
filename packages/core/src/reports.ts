@@ -6,10 +6,12 @@ import type { Limits } from './limits.js';
 import { safeWarn } from './log.js';
 import { defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
 import type { ResolvedReporting } from './reporting.js';
+import { hasSnapshotMethods } from './storeCapability.js';
 import type { SubjectIndex } from './subjects.js';
 import type {
   Clock,
   Logger,
+  RawWho,
   ReportCategory,
   ReportEntity,
   ReportExcerptLine,
@@ -27,6 +29,9 @@ export type { StoredReport } from './types.js';
 
 const DAY_MS = 24 * 3_600_000;
 const WEEK_MS = 7 * DAY_MS;
+
+/** How far in the future a report filed after the game may put the room time: one minute of clock skew between the game's server and the kit. */
+const AFTER_SKEW_MS = 60_000;
 
 // REPORTS_PER_DAY, SUSPEND_AFTER and SUSPEND_WINDOW_MS are the DEFAULTS of `limits.reports`.
 
@@ -58,7 +63,9 @@ export type ReportRefusal =
   | 'self'
   | 'suspended'
   | 'rate'
-  | 'duplicate';
+  | 'duplicate'
+  /** `cw.reports.submitAfter` only: the room time is older than `reporting.afterWindowMs`, or in the future by more than one minute. */
+  | 'too_late';
 
 /** How long after a report its reporter may add their one follow-up: 10 minutes. */
 export const REPORT_DETAIL_WINDOW_MS = 10 * 60_000;
@@ -120,6 +127,37 @@ export interface ReportInput {
    * row. Anything else (a missing key, an extra key, a bad value) is refused `entity_invalid` before the budget is touched. Omitted or null: none. No event, log line or webhook carries it.
    */
   entity?: ReportEntity | null;
+}
+
+/**
+ * One side of a report filed after the game: the person as the game's server knows them, with the name they showed. Either a {@link RawWho} (`clientKey`, `accountId`, `ip`), resolved to a person
+ * exactly as seating resolves one (created when the kit has not seen them), or `{ subject }`, a subject id the kit issued (`cw.rooms.subjectAt(roomId, seat)` during the game, kept by the server;
+ * staff-side, never sent to a player), canonicalized through the subject index like every other id. A `RawWho` with no client key and no account, an empty, unknown or non-text `subject`, is not a person:
+ * the report is refused `not_player`.
+ */
+export type AfterWho = (RawWho & { handle: string }) | { subject: SubjectId; handle: string };
+
+/** A report filed after the room is gone, by the game's server (`cw.reports.submitAfter`). */
+export interface AfterReportInput {
+  /** The room the conduct happened in. */
+  roomId: string;
+  /** When it happened, epoch ms: the room's time, shown to staff as "filed after the game". Older than `reporting.afterWindowMs` (7 days by default) or more than a minute in the future: `too_late`. */
+  roomAt: number;
+  /** Who is reporting. The game vouches that this person was in the room: the kit reads no seating. */
+  reporter: AfterWho;
+  /** Who is reported. */
+  target: AfterWho;
+  /** As {@link ReportInput.reason}. */
+  reason?: string | null;
+  /** As {@link ReportInput.note}. */
+  note?: string;
+  /** As {@link ReportInput.evidenceRef}. */
+  evidenceRef?: string | null;
+  /**
+   * A snapshot from `cw.evidence.snapshot`. Its lines become the report's excerpt when it names a stored snapshot of the SAME `roomId`; a snapshot of another room, an unknown id or one the store
+   * cannot read is ignored, and the room's live buffer is used if it still has one, else the excerpt is empty.
+   */
+  snapshotId?: string | null;
 }
 
 /** The kinds, refs and labels `ReportInput.entity` may hold. */
@@ -241,6 +279,11 @@ export interface ReportServiceDeps {
   flagCap?: () => number;
   /** Told once with the id of each report `fileSystem` filed, after it is stored (the facade announces `report.created`). Fenced. */
   onSystemReport?: (reportId: string) => void;
+  /**
+   * The person behind a raw identity, created when the kit has not seen them (what seating does), or null when it has neither a client key nor an account. Used only by `submitAfter`; without
+   * it a report filed after the game can name a person only by `subject`.
+   */
+  resolveWho?: (who: RawWho) => SubjectId | null;
 }
 
 const newId = (): string => randomId(16);
@@ -306,10 +349,12 @@ export class ReportService {
   private readonly limits: Limits['reports'];
   private readonly flagCap: () => number;
   private readonly onSystemReport: ReportServiceDeps['onSystemReport'];
+  private readonly resolveWho: ReportServiceDeps['resolveWho'];
 
   constructor(deps: ReportServiceDeps) {
     this.flagCap = deps.flagCap ?? (() => FILTER_LIMITS.flagCapDefault);
     this.onSystemReport = deps.onSystemReport;
+    this.resolveWho = deps.resolveWho;
     this.roster = deps.roster;
     this.buffer = deps.buffer;
     this.subjects = deps.subjects;
@@ -408,6 +453,29 @@ export class ReportService {
     }
   }
 
+  /**
+   * Copy the room's evidence buffer as it is now into the store (`cw.evidence.snapshot`) and return the snapshot id: the same lines and people a live report would take, kept for
+   * `retention.snapshotsMs`. Never throws. Null when moderation is off, the room id is not text, the store keeps no snapshots, the buffer is empty (nothing is stored), the store refused
+   * the row or failed (logged by event and error class only).
+   */
+  snapshot(roomId: string): string | null {
+    try {
+      if (!this.enabled()) return null;
+      if (typeof roomId !== 'string' || roomId === '') return null;
+      const store = this.store;
+      if (!hasSnapshotMethods(store)) return null;
+      const { excerpt, people } = this.snapshotOf(roomId);
+      if (excerpt.length === 0) return null;
+      const id = newId();
+      const row = { id, roomId, createdAt: this.clock.now(), excerpt, people, tags: this.roster.tags(roomId) };
+      const written = store.transaction(() => store.insertEvidenceSnapshot?.(row));
+      return written === true ? id : null;
+    } catch (err) {
+      this.warn('evidence.snapshot_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
   // --- internals -----------------------------------------------------------
 
   private runSystem(input: SystemReportInput): SystemReportResult {
@@ -468,8 +536,8 @@ export class ReportService {
     return 'filed';
   }
 
-  /** The room's evidence snapshot as a report excerpt, and the distinct canonical people who wrote in it (first seen first). */
-  private snapshotOf(roomId: string): { excerpt: ReportExcerptLine[]; people: SubjectId[] } {
+  /** The room's evidence snapshot as a report excerpt, and the distinct canonical people who wrote in it (first seen first). The one builder a report and a stored snapshot share. */
+  snapshotOf(roomId: string): { excerpt: ReportExcerptLine[]; people: SubjectId[] } {
     const people: SubjectId[] = [];
     const index = new Map<SubjectId, number>();
     const excerpt: ReportExcerptLine[] = this.buffer.snapshot(roomId).map((l) => {
@@ -593,40 +661,172 @@ export class ReportService {
     const targetPerson = this.subjects.canonical(target.subject);
     if (targetPerson === reporter) return refuse('self');
 
+    return this.intake({
+      roomId,
+      reporter,
+      targetPerson,
+      reasonId: given.id,
+      note: input.note,
+      evidenceRef: extras?.evidenceRef ?? input.evidenceRef,
+      urgentExtra: extras?.urgent === true,
+      entity,
+      reporterSeat: input.reporterSeat,
+      reporterHandle: reporterOcc.handle,
+      targetSeat: target.seat,
+      targetHandle: target.handle,
+      lineId: line === undefined ? null : line.lineId,
+      filedAfter: null,
+      evidence: () => ({ ...this.snapshotOf(roomId), tags: this.roster.tags(roomId) }),
+    });
+  }
+
+  /**
+   * File a report after the room is gone (`cw.reports.submitAfter`): the game's server vouches that both people were there, so the kit reads no seating; it resolves each side from a raw
+   * identity or a kept subject id ({@link AfterWho}). Never rejects. Refusals, in this order:
+   *
+   * - `off`: moderation is disabled, the input is malformed (not an object, no room id, a room time that is not a finite number, a side that is not an object, a handle that is not text), or the
+   *   store failed (logged by event and error class only).
+   * - `reason_required` and `reason_unknown`: as for `submit`.
+   * - `too_late`: `roomAt` is older than `reporting.afterWindowMs` (7 days by default; exactly that old is still in time) or more than one minute in the future. Checked before anyone is looked up, so a stale report creates no person.
+   * - `not_player`: either side is not a person (see {@link AfterWho}). Nothing is spent.
+   * - `self`, `suspended`, `rate`, `duplicate`: as for `submit` (the same budget, the same per reporter, target and room check, live reports and these counted together).
+   *
+   * The excerpt is the stored snapshot named by `snapshotId` when it is a snapshot of this `roomId`; else the room's live buffer if it still has one; else none. The report carries `filedAfter`
+   * (`roomAt`) and the snapshot's room tags (so its staff scope), has no seat, and has no follow-up window (`detailUntil` is absent). It is announced and handed to `onReport` like any report.
+   */
+  async submitAfter(input: AfterReportInput): Promise<ReportResult> {
+    try {
+      return this.runAfter(input);
+    } catch (err) {
+      this.warn('reports.submit_failed', { error: errName(err) });
+      return refuse('off');
+    }
+  }
+
+  private runAfter(input: AfterReportInput): ReportResult {
+    if (!this.enabled()) return refuse('off');
+    if (typeof input !== 'object' || input === null) return refuse('off');
+    const { roomId, roomAt } = input;
+    if (typeof roomId !== 'string' || roomId === '' || typeof roomAt !== 'number' || !Number.isFinite(roomAt)) return refuse('off');
+    const sides = [input.reporter, input.target];
+    if (!sides.every((w) => typeof w === 'object' && w !== null && !Array.isArray(w) && typeof (w as { handle?: unknown }).handle === 'string')) return refuse('off');
+
+    const given = this.readReason(input);
+    if (given === 'required') return refuse('reason_required');
+    if (given === 'unknown') return refuse('reason_unknown');
+
+    const now = this.clock.now();
+    if (roomAt < now - this.reporting().afterWindowMs || roomAt > now + AFTER_SKEW_MS) return refuse('too_late');
+
+    const reporter = this.personOf(input.reporter);
+    if (reporter === null) return refuse('not_player');
+    const targetPerson = this.personOf(input.target);
+    if (targetPerson === null) return refuse('not_player');
+    if (targetPerson === reporter) return refuse('self');
+
+    return this.intake({
+      roomId,
+      reporter,
+      targetPerson,
+      reasonId: given.id,
+      note: input.note,
+      evidenceRef: input.evidenceRef,
+      urgentExtra: false,
+      entity: null,
+      reporterSeat: '',
+      reporterHandle: input.reporter.handle,
+      targetSeat: '',
+      targetHandle: input.target.handle,
+      lineId: null,
+      filedAfter: roomAt,
+      evidence: () => this.afterEvidence(roomId, input.snapshotId),
+      withDetailWindow: false,
+    });
+  }
+
+  /** The canonical person behind one side of a report filed after the game, or null when it is not a person (see {@link AfterWho}). */
+  private personOf(who: AfterWho): SubjectId | null {
+    if (Object.hasOwn(who, 'subject')) {
+      const subject = (who as { subject?: unknown }).subject;
+      return typeof subject === 'string' && present(subject) && this.subjects.knows(subject) ? this.subjects.canonical(subject) : null;
+    }
+    const resolved = this.resolveWho?.(who as RawWho) ?? null;
+    return present(resolved) ? this.subjects.canonical(resolved) : null;
+  }
+
+  /**
+   * What a report filed after the game keeps of the room: the stored snapshot when `snapshotId` names one of this room (its excerpt, people and tags), else the live buffer and the roster's tags
+   * (empty once the room is closed). A snapshot of another room, an unknown id, or a store that cannot read it falls through to the live buffer; an unreadable one is logged by class.
+   */
+  private afterEvidence(roomId: string, snapshotId: unknown): { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> } {
+    if (typeof snapshotId === 'string' && snapshotId !== '' && hasSnapshotMethods(this.store)) {
+      try {
+        const snap = this.store.loadEvidenceSnapshot?.(snapshotId) ?? null;
+        if (snap !== null && snap.roomId === roomId) return { excerpt: snap.excerpt, people: snap.people, tags: snap.tags };
+      } catch (err) {
+        this.warn('reports.snapshot_load_failed', { error: errName(err) });
+      }
+    }
+    return { ...this.snapshotOf(roomId), tags: this.roster.tags(roomId) };
+  }
+
+  /**
+   * The part of intake every report shares, after identity and the reason are settled: the limits (suspended, rate, duplicate), the row, the one insert, the announcement and the answer. `evidence`
+   * is read only once the limits pass, so a refused report reads nothing.
+   */
+  private intake(a: {
+    roomId: string;
+    reporter: SubjectId;
+    targetPerson: SubjectId;
+    reasonId: string | null;
+    note: unknown;
+    evidenceRef: unknown;
+    urgentExtra: boolean;
+    entity: ReportEntity | null;
+    reporterSeat: string;
+    reporterHandle: string;
+    targetSeat: string;
+    targetHandle: string;
+    lineId: string | null;
+    filedAfter: number | null;
+    evidence: () => { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> };
+    /** Default true: the reporter may add one follow-up from their seat. A report filed after the game has no seat. */
+    withDetailWindow?: boolean;
+  }): ReportResult {
     const now = this.clock.now();
     let row: StoredReport;
     let remaining: number;
     try {
-      const limits = this.checkLimits(reporter, targetPerson, roomId, now);
+      const limits = this.checkLimits(a.reporter, a.targetPerson, a.roomId, now);
       if ('refusal' in limits) return limits.refusal;
       remaining = Math.max(0, this.limits.perDay - limits.used - 1);
 
-      const { excerpt, people } = this.snapshotOf(roomId);
-      const tags = this.roster.tags(roomId);
+      const { excerpt, people, tags } = a.evidence();
 
       row = {
         id: newId(),
         createdAt: now,
-        roomId,
-        tags,
-        reporterSubject: reporter,
-        reporterSeat: input.reporterSeat,
-        reporterHandle: reporterOcc.handle,
-        targetSubject: targetPerson,
-        targetSeat: target.seat,
-        targetHandle: target.handle,
-        category: legacyCategoryOf(given.id),
-        reportedReason: given.id,
-        note: cleanNote(input.note),
-        lineId: line === undefined ? null : line.lineId,
+        roomId: a.roomId,
+        tags: { ...tags },
+        reporterSubject: a.reporter,
+        reporterSeat: a.reporterSeat,
+        reporterHandle: a.reporterHandle,
+        targetSubject: a.targetPerson,
+        targetSeat: a.targetSeat,
+        targetHandle: a.targetHandle,
+        category: legacyCategoryOf(a.reasonId),
+        reportedReason: a.reasonId,
+        note: cleanNote(a.note),
+        lineId: a.lineId,
         excerpt,
         people,
         status: 'open',
         // A snapshot: the reason's flag as it is now, or the kit's own caller said so. Never from the player's input.
-        urgent: (given.id !== null && findReason(this.reporting().reasons, given.id)?.urgent === true) || extras?.urgent === true,
-        evidenceRef: this.cleanEvidenceRef(extras?.evidenceRef ?? input.evidenceRef),
+        urgent: (a.reasonId !== null && findReason(this.reporting().reasons, a.reasonId)?.urgent === true) || a.urgentExtra,
+        evidenceRef: this.cleanEvidenceRef(a.evidenceRef),
         scope: scopeOfTags(tags),
-        entity,
+        entity: a.entity,
+        ...(a.filedAfter === null ? {} : { filedAfter: a.filedAfter }),
       };
       const toStore = row;
       const written = this.store.transaction(() => this.store.insertReport(toStore));
@@ -638,8 +838,10 @@ export class ReportService {
       return refuse('off');
     }
 
-    this.notify(row, targetPerson, now);
-    return { ok: true, reportId: row.id, remaining, detailUntil: row.createdAt + REPORT_DETAIL_WINDOW_MS };
+    this.notify(row, a.targetPerson, now);
+    return a.withDetailWindow === false
+      ? { ok: true, reportId: row.id, remaining }
+      : { ok: true, reportId: row.id, remaining, detailUntil: row.createdAt + REPORT_DETAIL_WINDOW_MS };
   }
 
   /**

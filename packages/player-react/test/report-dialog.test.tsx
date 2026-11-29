@@ -178,7 +178,8 @@ describe('a report that is taken', () => {
 });
 
 describe('every refusal has its own plain message', () => {
-  const MESSAGES: Record<ReportRefusal, string> = {
+  // `too_late` is only `cw.reports.submitAfter`'s, never a player's report: it has no message here, and the dialog treats it like any refusal it does not know.
+  const MESSAGES: Record<Exclude<ReportRefusal, 'too_late'>, string> = {
     duplicate: 'You already reported this player here. We have your report.',
     rate: 'You have sent as many reports as you can today. You can send more tomorrow.',
     self: 'You cannot report yourself.',
@@ -272,6 +273,17 @@ describe('every refusal has its own plain message', () => {
 
   it('a refusal the kit adds later still gets a plain message, not a key and not a success', async () => {
     const { user } = renderUi(<ReportDialog {...props(() => Promise.resolve(refused('future_reason' as ReportRefusal)))} />);
+    await pick(user, 'Spam');
+    await send(user);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('We could not take that report.');
+    expect(alert.textContent).not.toMatch(/player\./);
+  });
+});
+
+describe('a refusal that is only for a report filed after the game', () => {
+  it('too_late (cw.reports.submitAfter only) gets the plain message every unknown refusal gets, not a key', async () => {
+    const { user } = renderUi(<ReportDialog {...props(() => Promise.resolve(refused('too_late')))} />);
     await pick(user, 'Spam');
     await send(user);
     const alert = await screen.findByRole('alert');

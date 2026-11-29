@@ -106,6 +106,11 @@ const cw = await createChatwarden({
 A kit that declares signal kinds or feeds over a store without the methods is refused when it is created. A kit that declares none starts, and
 `cw.signals.record` answers false and logs `chatwarden.signals_store_unsupported` once.
 
+## Evidence snapshots (0.3.0)
+
+`MemoryStore` itself has the three snapshot methods (`insertEvidenceSnapshot`, `loadEvidenceSnapshot`, `purgeEvidenceSnapshots`), so `cw.evidence.snapshot` and `cw.reports.submitAfter` work over
+`createMemoryStore()` with nothing added. They are small, so unlike the signal and appeal methods they are not opt-in. A snapshot lives in this process only, like everything else the store keeps, and the privacy export and erase reach it as they reach a report's excerpt.
+
 ## The appeal and name methods (opt-in)
 
 Appeals need optional store methods (`insertAppeal`, `loadAppeal`, `listAppeals`, `decideAppeal`, the counts the weekly cap and the mistake rate read, the

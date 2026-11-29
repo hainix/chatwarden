@@ -32,6 +32,7 @@ import { Line } from './Transcript.js';
 import { AskedLine } from './AskedLine.js';
 import { BreakNote } from './BreakNote.js';
 import { EvidenceRow } from './EvidenceRow.js';
+import { FiledAfter } from './FiledAfter.js';
 import { SurgeLine } from './SurgeLine.js';
 import { HiddenExcerpt } from './HiddenExcerpt.js';
 import { CaseMenu } from './CaseMenu.js';
@@ -452,6 +453,7 @@ export function CaseCard() {
           <AskedLine />
           <BreakNote />
           <SurgeLine />
+          <FiledAfter block />
           <EvidenceRow />
           <CommentsDisclosure />
           <ReporterWarning report={report} people={people} />

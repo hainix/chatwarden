@@ -52,6 +52,7 @@ export type {
   OpenReportQuery,
   ReasonRow,
   SignalRow,
+  EvidenceSnapshotRow,
   SignalSourceRow,
   AppealRow,
   BlockedNameRow,
@@ -142,6 +143,8 @@ export {
 } from './reports.js';
 export { REPORT_DETAIL_WINDOW_MS } from './reports.js';
 export type {
+  AfterReportInput,
+  AfterWho,
   ReportCounts,
   ReportDetailInput,
   ReportDetailRefusal,
@@ -174,6 +177,9 @@ export {
   playerReporting,
   reasonLabel,
   reasonOfCategory,
+  REPORT_AFTER_WINDOW_DEFAULT_MS,
+  REPORT_AFTER_WINDOW_MAX_MS,
+  REPORT_AFTER_WINDOW_MIN_MS,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   suggestedRule,
@@ -269,7 +275,7 @@ export type { ReportEvidence } from './staffReports.js';
 export { computeInsights, INSIGHTS_DAYS, INSIGHTS_MIN_DECIDED, INSIGHTS_MIN_URGENT, INSIGHTS_READ_DAYS, INSIGHTS_ROW_CAP } from './insights.js';
 export type { InsightsBacklog, InsightsDays, InsightsResult } from './insights.js';
 export { COMMENT_MAX, CommentService, hasWorkflowMethods } from './commentService.js';
-export { StoreCapabilityError, URGENT_STORE_METHODS, hasUrgentMethods, missingUrgentMethods } from './storeCapability.js';
+export { SNAPSHOT_STORE_METHODS, StoreCapabilityError, URGENT_STORE_METHODS, hasSnapshotMethods, hasUrgentMethods, missingSnapshotMethods, missingUrgentMethods } from './storeCapability.js';
 export type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 export type { CaseMarkResult } from './caseWorkflow.js';
 export type { DoorKind, DoorRefusal, DoorServiceDeps } from './doors.js';
@@ -506,6 +512,7 @@ export type {
   SignalFeeds,
   SignalGuards,
   SignalInput,
+  BuiltinSignalKind,
   SignalKindSpec,
   SignalKindView,
   SignalParty,

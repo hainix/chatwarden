@@ -114,7 +114,8 @@ For the moderators' screens and the player's notices, mount the routes in
 | `cw.chat.accept(room, seat, text)` | The answer for one line: `{ deliver }` or `{ refuse: { reason } }`. `visibleTo` applies a viewer's mutes; `hiddenFor(room, senderSeat)` lists the seats it is false for, at a cost of the people who muted or blocked the sender rather than the seats in the room. `restricted(who)` says whether a person is chat-restricted, for typing indicators; `restrictedBySubject(subject)` says the same for a subject id from `cw.rooms.subjectAt`, so a server that keeps a connection open need not keep the player's key to ask again. |
 | `cw.mutes` | A player mutes another player for themselves only. |
 | `cw.signals` | What your game records about a player, counted by distinct source: `record`, `counts`, `kinds`, `boosted`, `forRecord`. See "Signals". |
-| `cw.reports` | `submit` and `addDetail` (players; see "Reporting settings"), `list`, `get` and `reporterRecord` (staff). `reporterRecord(person)` is how the reports a person filed stand: `{ reports, open, actioned, dismissed, badFaith, suspendedUntil, reasonMatched, reasonDecided, accuracy }`. `reporterAccuracy(people)` is how often each person's recent reports turned out to be unfounded (see "Reporter accuracy"). |
+| `cw.evidence` | `snapshot(roomId)` copies a room's chat as it is now and returns an id you can keep past the room (0.3.0). See "Reports after the game". |
+| `cw.reports` | `submit` and `addDetail` (players; see "Reporting settings"), `submitAfter` (your server, once the room is gone; see "Reports after the game"), `list`, `get` and `reporterRecord` (staff). `reporterRecord(person)` is how the reports a person filed stand: `{ reports, open, actioned, dismissed, badFaith, suspendedUntil, reasonMatched, reasonDecided, accuracy }`. `reporterAccuracy(people)` is how often each person's recent reports turned out to be unfounded (see "Reporter accuracy"). |
 | `cw.decide(input)` | A moderator closes a report and writes the sanctions and notices in one transaction. Safe to send twice. `reason` is required, except for a `no_action` with no actions (a one-click dismissal): leave it out and the standard reason `NO_ACTION_DEFAULT_REASON` (`No action needed`) is stored. |
 | `cw.sanctions` | `apply` and `revoke`, for a moderator who acts without a report. `forPerson(subject)` and `list({ cursor?, limit?, source? })` (staff) read sanctions as `SanctionGroupView`s: one per group, built from the person's own row, so no IP, hash or stored value is in them. |
 | `cw.blocked` | `list({ days })` and `countsByTerm({ days })` (staff), with `days` 1, 7 or 30: the lines the slur filter blocked, with the raw text, and the strikes per term. `names({ days })` lists the blocked names kept as evidence with `names.keepBlocked`. |
@@ -264,6 +265,7 @@ is required: a profile that says nothing about reporting gets the defaults.
   `spam` (Spam or ads, CR 4), `personal_info` (Sharing personal info, CR 2), `name` (Inappropriate name, CR 7); **Gameplay**: `cheating` (Cheating, CR 5), `griefing` (Throwing or
   griefing, CR 6), `afk` (Leaving or AFK, CR 6); then `other` (Something else, asks for a note).
 - **`thanks`**: what the reporter is told afterwards. Default "Thanks for the report. We'll look into it."
+- **`afterWindowMs`** (0.3.0): how long after the conduct a report may still be filed after the game with `cw.reports.submitAfter` (see "Reports after the game"). A whole number of milliseconds from 1 hour to 30 days; default 7 days. A player's report from a seat is not limited by it.
 
 ```ts
 // One tap, no reason: accepted. (This is the default flow.)
@@ -304,6 +306,48 @@ const res = await cw.reports.addDetail(reportId, 'seat-1', { reason: 'cheating',
   `kind`; an exhaustive `Record<ReportRefusal, ...>` or a `switch` with a `never` check over them needs the new cases to compile.
 - **Your own store.** `addReportDetail` and `loadReporterDecisions` are optional on `Store`. Without the first, `addDetail` answers `off`; without the
   second, the accuracy counts are 0. `insertReport` must keep `reportedReason`, and `listReports` must apply the `reason` filter (`null` means none).
+
+### Reports after the game, and evidence snapshots (0.3.0)
+
+The player most likely to have a complaint is the one a table vote or a host removed, and they are out of the room by the time they want to report. `cw.reports.submit` needs the reporter
+seated in the live room, and the evidence buffer (100 lines, 15 minutes, memory only) is soon gone. Three additions close that gap; none of them changes `submit`, seating or the buffer.
+
+```ts
+// At a moment that matters (a kick, a removal vote), keep the room's chat. Null when moderation is off, the store keeps no snapshots, the buffer is empty or the store failed.
+const snapshotId = cw.evidence.snapshot('table-42');
+
+// Later, from your own server, once the room is gone. Each side is a raw identity, or the subject id you kept from cw.rooms.subjectAt during the game.
+const kept = cw.rooms.subjectAt('table-42', 'seat-3'); // staff-side: keep it on your server, never send it to a player
+const res = await cw.reports.submitAfter({
+  roomId: 'table-42',
+  roomAt: Date.now() - 20 * 60_000, // when it happened, in the room's time
+  reporter: { clientKey: 'the-removed-players-key', handle: 'Fenrisk' },
+  target: { subject: kept ?? 's_unknown', handle: 'Tarvo' },
+  reason: 'harassment',
+  snapshotId: snapshotId ?? undefined,
+});
+// { ok: true, reportId, remaining } or { ok: false, refused: 'too_late' | 'not_player' | 'self' | 'duplicate' | ... }
+```
+
+- **`cw.evidence.snapshot(roomId): string | null`** copies the room's evidence buffer as it is now (the same lines and people a live report would take) into the store and returns the snapshot id. It never
+  throws. It is kept `retention.snapshotsMs` (7 days by default, 0 or more; swept with the other tables). The kit cannot know which moments matter to a game, so there are no automatic snapshots.
+- **`cw.reports.submitAfter(input)`** files the report. Your server vouches that both people were there, so the kit reads no seating. `reporter` and `target` are each either a `RawWho` plus `handle`
+  (resolved to a person exactly as seating resolves one, created when the kit has not seen them) or `{ subject, handle }`, a subject id the kit issued (canonicalized through the subject index like every
+  other id). A side with no client key and no account, or an empty, unknown or non-text `subject`, is `not_player`. The excerpt is the snapshot named by `snapshotId` when it is a snapshot of the same
+  `roomId`; a snapshot of another room is never used. Otherwise it is the room's live buffer if the room still has one, otherwise none, and the case shows its "No chat lines were saved" line.
+  `reason`, `note` and `evidenceRef` are read as for `submit`.
+- **Refusals** are those of `submit` (`off`, `reason_required`, `reason_unknown`, `not_player`, `self`, `suspended`, `rate`, `duplicate`) in the same order, plus **`too_late`**: `roomAt` is older than
+  `reporting.afterWindowMs` (default 7 days, 1 hour to 30 days; exactly that old is still in time) or more than a minute in the future. `too_late` is checked before anyone is looked up. The daily budget, the
+  duplicate check (per reporter, target and room: a live report and an after-report of the same pair in one room are `duplicate`), suspension, `onReport` and `report.created` are as for `submit`. There is no
+  follow-up window: `detailUntil` is absent, because there is no seat to add one from.
+- **`filedAfter`.** A report filed this way carries `filedAfter`, the `roomAt` you gave (`null` on every other report), on `StoredReport`, the staff views (`cw.reports.get` and `list`) and the admin
+  report body. The hub shows "Filed after the game, {date}" on the case, in the Detailed and Simple views. It is never shown to a player.
+- **No player route.** Only your server calls `submitAfter`: it holds the record of who was in the room.
+- **A snapshot is chat text and people**, the same kind of data as a report's excerpt. `cw.privacy.export` lists the lines the person wrote in each snapshot (`sections.snapshots`) and `erase` replaces them
+  with the marker `[erased]`, exactly as for a report's excerpt (counted under `report_lines`). A report that cites a snapshot copies its lines, so the report's own clock governs from then on.
+- **Your store.** `insertEvidenceSnapshot`, `loadEvidenceSnapshot` and `purgeEvidenceSnapshots` are optional on `Store`, as the signal methods are; `hasSnapshotMethods(store)` says whether a store has them.
+  Without them `snapshot` answers `null` and `submitAfter` uses the live buffer. Both bundled stores have them (SQLite migration 29, additive: `kit_evidence_snapshots` and `kit_reports.filed_after`;
+  back up the database file before upgrading). A custom store's `insertReport` must keep `filedAfter` and its record reads must return it (`null` when none).
 
 ## What 0.1.8 added
 
@@ -439,7 +483,7 @@ console.log(cw.signals.counts(cw.rooms.subjectAt('lobby-7', 'p1') ?? 's_unknown'
 ```
 
 - **Kinds are code.** A kind id is a lower-case slug (`muted_by_player`); the label is plain text, 1 to 60 characters; `polarity` is `'negative'` or `'positive'`;
-  `weight` is 0 to 10 (default 1). The kit declares one itself, `flood_triggered`, which you may relabel or re-weight but not make positive.
+  `weight` is 0 to 10 (default 1). The kit declares four itself (see "Built-in kinds" below), which you may relabel or re-weight but not make positive.
 - **`cw.signals.record(input)`** is synchronous, fenced and never throws: it returns `true` when a row was written and `false` for any refusal
   (logged by reason code, at most once a minute, never an id). `subject` and `by` are a subject id the kit already knows or a `RawWho`
   (`{ clientKey?, accountId?, ip? }`, each under 513 characters) that it has already seen: a stranger is refused, never created. `by`, `roomId` and `at`
@@ -465,6 +509,21 @@ console.log(cw.signals.counts(cw.rooms.subjectAt('lobby-7', 'p1') ?? 's_unknown'
   creation. The kit loads the signal code only for a store that has the methods.
 - **Reads** (staff only, never to a player): `cw.signals.counts(subject, { windowDays?, kinds? })`, `kinds()`, `boosted(people)` and `forRecord(subject)`.
   The `@chatwarden/http` routes read them for you and show a count only to a role that holds `history.read`.
+
+### Built-in kinds
+
+The kit declares four kinds itself (`BUILTIN_SIGNAL_KINDS`), all negative with weight 1. A game records the last three with `cw.signals.record` from its own events, with no declaration:
+
+| Kind | Label | Record it on |
+| --- | --- | --- |
+| `flood_triggered` | Flooded the chat | the person flood control tripped on (the kit records it) |
+| `vote_removed` | Removed by a table vote | the person removed |
+| `removal_vote_failed` | Started a removal vote that failed | the person who started it |
+| `host_removed` | Removed a player as host | the person who removed the player |
+
+A profile may relabel or re-weight any of them by declaring the same key (the polarity must stay negative), and a feed may name them like any other kind, so "removed by a table vote three times this week" can
+show on the Person page (`record` feed) or add a sentence to the suggested step (`ladder` feed). Declaring one with its own label or weight counts as declaring signals, so it needs a store with the signal methods;
+leaving them as they are does not.
 
 ## Appeals
 

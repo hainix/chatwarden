@@ -63,8 +63,8 @@ export interface ReportDialogProps extends PlayerUiProps, DialogHostProps {
   extra?: ReactNode;
 }
 
-// One plain message for each refusal the kit has. Anything else (a refusal a newer kit adds) gets the last one.
-const REFUSED_TEXT: Readonly<Record<ReportRefusal, PlayerText>> = {
+// One plain message for each refusal a player's report can get. `too_late` is only `cw.reports.submitAfter`'s (your server's call, never a player's), so it has none. Anything else (a refusal a newer kit adds) gets the last one.
+const REFUSED_TEXT: Readonly<Record<Exclude<ReportRefusal, 'too_late'>, PlayerText>> = {
   duplicate: 'player.report.refused.duplicate',
   rate: 'player.report.refused.rate',
   self: 'player.report.refused.self',
@@ -204,7 +204,7 @@ export function ReportDialog(props: ReportDialogProps) {
   const remaining = taken && typeof result.remaining === 'number' && Number.isFinite(result.remaining) && result.remaining >= 0 ? result.remaining : null;
   const refusedKey = (r: unknown): PlayerText => {
     const refused = (r as { refused?: unknown }).refused;
-    return typeof refused === 'string' && Object.hasOwn(REFUSED_TEXT, refused) ? REFUSED_TEXT[refused as ReportRefusal] : 'player.report.refused.unknown';
+    return typeof refused === 'string' && Object.hasOwn(REFUSED_TEXT, refused) ? REFUSED_TEXT[refused as keyof typeof REFUSED_TEXT] : 'player.report.refused.unknown';
   };
   const option = (r: { id: string; label: string }) => (
     <option key={r.id} value={r.id}>

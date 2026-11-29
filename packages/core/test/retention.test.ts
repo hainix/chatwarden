@@ -95,6 +95,7 @@ describe('defaults', () => {
       welfareReportsMs: 30 * DAY,
       chatCountsMs: 400 * DAY,
       subjectsMs: 400 * DAY,
+      snapshotsMs: 7 * DAY,
     });
   });
 });

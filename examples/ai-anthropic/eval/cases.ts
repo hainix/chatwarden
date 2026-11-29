@@ -85,6 +85,7 @@ export function caseToReport(c: EvalCase): ReportRecord {
     evidenceRef: null,
     scope: null,
     entity: null,
+    filedAfter: null,
     handoffAt: null,
     handoffBy: null,
     escalatedTo: null,

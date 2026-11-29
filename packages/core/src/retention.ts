@@ -85,6 +85,12 @@ export interface RetentionPolicy {
    * least 90 days (a floor, not an off switch: 0 would take a player who is connected now).
    */
   subjectsMs?: number;
+  /**
+   * An evidence snapshot (`cw.evidence.snapshot`: a copy of a room's chat taken at a moment that matters) is deleted once it is older than this. Optional: absent means 7 days, the
+   * same as the default window for a report filed after the game (`reporting.afterWindowMs`). A report that cites a snapshot copies its lines, so the report's own clock (`reportsMs`)
+   * governs from then on. 0 or more (0 deletes every snapshot at the next pass); no floor.
+   */
+  snapshotsMs?: number;
 }
 
 export const RETENTION_DEFAULTS: Readonly<Required<RetentionPolicy>> = {
@@ -105,12 +111,13 @@ export const RETENTION_DEFAULTS: Readonly<Required<RetentionPolicy>> = {
   welfareReportsMs: 30 * DAY_MS,
   chatCountsMs: 400 * DAY_MS,
   subjectsMs: 400 * DAY_MS,
+  snapshotsMs: 7 * DAY_MS,
 };
 
 /** The ladder looks back 90 days and "My record" shows 90 days, so the rows behind them must outlive that. */
 const RECORD_FLOOR_MS = 90 * DAY_MS;
 
-const FIELDS = ['reportsMs', 'sanctionAfterEndMs', 'strikesMs', 'noticesMs', 'badFaithMs', 'auditMs', 'aiOutcomesMs', 'aiExamplesMs', 'aiActionsMs', 'signalsMs', 'appealStatementsMs', 'appealsMs', 'blockedNamesMs', 'filterHitsMs', 'welfareReportsMs', 'chatCountsMs', 'subjectsMs'] as const;
+const FIELDS = ['reportsMs', 'sanctionAfterEndMs', 'strikesMs', 'noticesMs', 'badFaithMs', 'auditMs', 'aiOutcomesMs', 'aiExamplesMs', 'aiActionsMs', 'signalsMs', 'appealStatementsMs', 'appealsMs', 'blockedNamesMs', 'filterHitsMs', 'welfareReportsMs', 'chatCountsMs', 'subjectsMs', 'snapshotsMs'] as const;
 
 /**
  * Refuse a retention policy that would delete rows the kit still reads. Only the fields present are checked (an
@@ -127,6 +134,7 @@ const FIELDS = ['reportsMs', 'sanctionAfterEndMs', 'strikesMs', 'noticesMs', 'ba
  * - `filterHitsMs` at least 30 days: the hub's longest window of filter counts
  * - `welfareReportsMs` at least 1 day and `chatCountsMs` at least 31 days (neither is an off switch: 0 is refused)
  * - `appealStatementsMs` and `blockedNamesMs` at least 0 (0 keeps the text only until the next purge)
+ * - `snapshotsMs` at least 0 (0 deletes every snapshot at the next pass)
  * - `subjectsMs` at least 90 days: the identity rows of a person with no record go that long after the person was last seen (0 would take a connected player)
  *
  * Every field present must also be a finite number (`reportsMs` and `strikesMs` have no floor, only this).
@@ -182,6 +190,9 @@ export function checkRetentionFloors(policy: Partial<RetentionPolicy>, suspendWi
   }
   if (below(policy.subjectsMs, RECORD_FLOOR_MS)) {
     throw new ProfileError('retention.subjectsMs', 'must be at least 90 days: the identity rows are what recognises a returning player');
+  }
+  if (below(policy.snapshotsMs, 0)) {
+    throw new ProfileError('retention.snapshotsMs', 'must be 0 or more');
   }
   if (below(policy.appealStatementsMs, 0)) {
     throw new ProfileError('retention.appealStatementsMs', 'must be 0 or more: 0 clears a statement as soon as its appeal is decided');
@@ -272,6 +283,7 @@ function checkWindow(name: string, ms: number): void {
  *   A store without the appeal or blocked-name methods has none of these.
  * - filter hits: a counter row of a UTC day wholly before `now - filterHitsMs` (90 days by default, never less than 30). Reports a filter filed (`origin`) go on `reportsMs` with every report.
  * - links (`cw.links`): `at < now - reportsMs` (90 days by default), every system. A store without the link methods has none.
+ * - evidence snapshots (`cw.evidence.snapshot`): `createdAt < now - snapshotsMs` (7 days by default, no floor). Not counted in the result. A store without the snapshot methods has none.
  * - notices: withdrawn, or a seen warning / report outcome, with `createdAt < now - noticesMs`; or
  *   `until < now - noticesMs`. A notice for a permanent or running sanction is kept while it applies (agrees with
  *   `NoticeService.record`), and an unseen warning is kept until it is seen or withdrawn. The four message kinds: seen, as a report outcome;
@@ -316,6 +328,7 @@ export async function purge(
     welfareReportsMs: policy.welfareReportsMs ?? RETENTION_DEFAULTS.welfareReportsMs,
     chatCountsMs: policy.chatCountsMs ?? RETENTION_DEFAULTS.chatCountsMs,
     subjectsMs: policy.subjectsMs ?? RETENTION_DEFAULTS.subjectsMs,
+    snapshotsMs: policy.snapshotsMs ?? RETENTION_DEFAULTS.snapshotsMs,
   };
   if (!Number.isFinite(now)) throw new Error('purge: invalid now');
   checkWindow('reportsMs', p.reportsMs);
@@ -335,12 +348,15 @@ export async function purge(
   checkWindow('welfareReportsMs', p.welfareReportsMs);
   checkWindow('chatCountsMs', p.chatCountsMs);
   checkWindow('subjectsMs', p.subjectsMs);
+  checkWindow('snapshotsMs', p.snapshotsMs);
   return store.transaction(() => {
     // The most sensitive reports first, on their own shorter clock (a report held for legal reasons is skipped by the store); then every other report on `reportsMs`.
     const welfareReports = store.purgeReportsByReason?.('welfare', now - p.welfareReportsMs) ?? 0;
     const reports = store.purgeReports(now - p.reportsMs, now - p.badFaithMs);
     // Link rows (`cw.links`) are ids only and outlive the report they name by no useful time: the same clock as reports. Not counted in the result. A live row (an active EOS sanction, the EOS cursor) is kept by the store whatever its age.
     store.purgeLinks?.(now - p.reportsMs);
+    // Evidence snapshots (`cw.evidence.snapshot`, ids and chat lines) go on their own clock. Not counted in the result: they are copies of lines, and a report that cited one holds its own.
+    store.purgeEvidenceSnapshots?.(now - p.snapshotsMs);
     const ai = store.purgeAi?.(now - p.reportsMs, now - p.aiOutcomesMs, now - p.aiExamplesMs) ?? { reads: 0, outcomes: 0 };
     const result: Omit<PurgeResult, 'erasuresFinished' | 'strayRows' | 'idleSubjects'> = {
       reports,

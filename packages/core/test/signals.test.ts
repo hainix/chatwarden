@@ -14,6 +14,9 @@ import { MemoryStore, withMemorySignals } from '@chatwarden/store-memory';
 import { world as plainWorld } from './reportingWorld.js';
 import type { Store } from '../src/types.js';
 
+/** The kinds the kit declares itself: flood control's, then the three removal kinds (0.3.0). */
+const BUILTIN = ['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed'];
+
 /** A kit over an in-memory store that keeps signals (a kit that declares kinds or feeds needs one). */
 const world = (over: Parameters<typeof plainWorld>[0] = {}, store: Store = withMemorySignals(new MemoryStore())) => plainWorld(over, store);
 
@@ -42,8 +45,9 @@ describe('constants', () => {
     expect(SIGNAL_WINDOW_DAYS_MAX).toBe(90);
   });
 
-  it('flood_triggered is the one built-in kind, negative, and frozen', () => {
-    expect(Object.keys(BUILTIN_SIGNAL_KINDS)).toEqual(['flood_triggered']);
+  it('the built-in kinds are flood_triggered and the three removal kinds, negative, and frozen', () => {
+    expect(Object.keys(BUILTIN_SIGNAL_KINDS)).toEqual(BUILTIN);
+    for (const k of Object.values(BUILTIN_SIGNAL_KINDS)) expect(k.polarity).toBe('negative');
     expect(BUILTIN_SIGNAL_KINDS.flood_triggered.polarity).toBe('negative');
     expect(BUILTIN_SIGNAL_KINDS.flood_triggered.label.length).toBeGreaterThan(0);
     expect(Object.isFrozen(BUILTIN_SIGNAL_KINDS)).toBe(true);
@@ -62,13 +66,13 @@ describe('the resolved kinds hold own keys only (review FB, M3)', () => {
   it('a game may still declare a kind named constructor, and it is found as an own key', () => {
     const r = resolveSignals(declare({ constructor: { label: 'Odd', polarity: 'negative' } }));
     expect((r.kinds as Record<string, { label: string }>)['constructor']?.label).toBe('Odd');
-    expect(Object.keys(r.kinds)).toEqual(['flood_triggered', 'constructor']);
+    expect(Object.keys(r.kinds)).toEqual([...BUILTIN, 'constructor']);
   });
 
   it('resolving a resolved section again gives the same value, and the kinds still come out in order', () => {
     const once = resolveSignals(declare({ muted_by_player: { label: 'Muted', polarity: 'negative', weight: 2 } }));
     expect(resolveSignals(once)).toEqual(once);
-    expect(Object.keys(resolveSignals(once).kinds)).toEqual(['flood_triggered', 'muted_by_player']);
+    expect(Object.keys(resolveSignals(once).kinds)).toEqual([...BUILTIN, 'muted_by_player']);
   });
 
   it('the kit profile in force has the same property, for the base and after a saved layer', async () => {
@@ -83,7 +87,7 @@ describe('the resolved kinds hold own keys only (review FB, M3)', () => {
 describe('resolveSignals', () => {
   it('nothing given resolves to the built-in kind, default guards and no feeds', () => {
     const r = resolveSignals(undefined);
-    expect(Object.keys(r.kinds)).toEqual(['flood_triggered']);
+    expect(Object.keys(r.kinds)).toEqual(BUILTIN);
     expect(r.kinds.flood_triggered).toEqual({ ...BUILTIN_SIGNAL_KINDS.flood_triggered, weight: 1 });
     expect(r.guards).toEqual({ perByWindowMs: DAY, newAccount: null });
     expect(r.feeds).toEqual({});
@@ -92,7 +96,7 @@ describe('resolveSignals', () => {
 
   it('declared kinds are merged over the built-ins, weight defaults to 1', () => {
     const r = resolveSignals(declare({ muted_by_player: kind(), kicked_from_room: kind({ label: 'Kicked', weight: 2 }), commended: kind({ label: 'Commended', polarity: 'positive' }) }));
-    expect(Object.keys(r.kinds).sort()).toEqual(['commended', 'flood_triggered', 'kicked_from_room', 'muted_by_player']);
+    expect(Object.keys(r.kinds).sort()).toEqual([...BUILTIN, 'commended', 'kicked_from_room', 'muted_by_player'].sort());
     expect(r.kinds.muted_by_player).toEqual({ label: 'Muted by other players', polarity: 'negative', weight: 1 });
     expect(r.kinds.kicked_from_room?.weight).toBe(2);
     expect(r.kinds.commended?.polarity).toBe('positive');
@@ -155,7 +159,7 @@ describe('resolveSignals', () => {
   it('redeclaring flood_triggered may relabel and re-weight but not make it positive', () => {
     const r = resolveSignals(declare({ flood_triggered: kind({ label: 'Spammed chat', weight: 3 }) }));
     expect(r.kinds.flood_triggered).toEqual({ label: 'Spammed chat', polarity: 'negative', weight: 3 });
-    expect(Object.keys(r.kinds)).toEqual(['flood_triggered']);
+    expect(Object.keys(r.kinds)).toEqual(BUILTIN);
     expect(bad({ flood_triggered: kind({ polarity: 'positive' }) }).path).toBe('signals.kinds.flood_triggered.polarity');
     // The built-in is untouched by anything a profile declares.
     expect(BUILTIN_SIGNAL_KINDS.flood_triggered.label).not.toBe('Spammed chat');
@@ -231,7 +235,7 @@ describe('the signals section of the profile', () => {
   it('presets ship signals unset: only the built-in kind, no feeds', () => {
     for (const name of ['relaxed', 'standard', 'strict'] as const) {
       const s = PRESETS[name].signals;
-      expect(Object.keys(s.kinds)).toEqual(['flood_triggered']);
+      expect(Object.keys(s.kinds)).toEqual(BUILTIN);
       expect(s.feeds).toEqual({});
       expect(s.guards).toEqual({ perByWindowMs: DAY, newAccount: null });
     }
@@ -250,11 +254,11 @@ describe('the signals section of the profile', () => {
         feeds: { record: { kinds: '*', windowDays: 14 }, ladder: [{ id: 'muted-a-lot', kinds: ['muted_by_player'], minDistinct: 5, windowDays: 14, effect: 'note' }] },
       },
     });
-    expect(Object.keys(p.signals.kinds).sort()).toEqual(['flood_triggered', 'muted_by_player']);
+    expect(Object.keys(p.signals.kinds).sort()).toEqual([...BUILTIN, 'muted_by_player'].sort());
     expect(p.signals.feeds.record).toEqual({ kinds: '*', windowDays: 14 });
     expect(Object.isFrozen(p.signals)).toBe(true);
     expect(Object.isFrozen(p.signals.kinds.muted_by_player)).toBe(true);
-    expect(Object.keys(PRESETS.standard.signals.kinds)).toEqual(['flood_triggered']);
+    expect(Object.keys(PRESETS.standard.signals.kinds)).toEqual(BUILTIN);
   });
 
   it('a bad signals section in code names profile.signals...', () => {
@@ -273,7 +277,7 @@ describe('the signals section of the profile', () => {
   it('is part of the overrides merge key by key (kinds add, guards merge)', () => {
     const coded = defineProfile({ ...PRESETS.standard, signals: { kinds: { a_kind: { label: 'A', polarity: 'negative' } }, guards: { perByWindowMs: 3_600_000 } } });
     const p = resolveProfile(coded, { signals: { kinds: { b_kind: { label: 'B', polarity: 'negative' } } } });
-    expect(Object.keys(p.signals.kinds).sort()).toEqual(['a_kind', 'b_kind', 'flood_triggered']);
+    expect(Object.keys(p.signals.kinds).sort()).toEqual([...BUILTIN, 'a_kind', 'b_kind'].sort());
     expect(p.signals.guards.perByWindowMs).toBe(3_600_000);
   });
 

@@ -68,6 +68,7 @@ import { isSanction } from './noticeCopy.js';
 import { createInertSignals } from './signalInert.js';
 import type { SignalRuntime } from './signalService.js';
 import { BUILTIN_SIGNAL_KINDS, checkSignalFeeds } from './signals.js';
+import type { BuiltinSignalKind } from './signals.js';
 import type { SignalCount, SignalInput, SignalKindView } from './signals.js';
 import type { PaceSettings, ResolvedPace } from './pace.js';
 import { ProfileError, resolveProfile } from './profile.js';
@@ -78,7 +79,7 @@ import { NoticeService } from './notices.js';
 import type { PlayerNotice } from './notices.js';
 import { ReportService } from './reports.js';
 import { evidenceLink } from './reporting.js';
-import type { ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
+import type { AfterReportInput, ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
 import { checkLinkRow, hasLinkMethods, isLinkSystem, isLinkValue, linkLimit } from './links.js';
 import type { LinkRow, LinkSystem } from './links.js';
 import { checkRetentionFloors, purge, RETENTION_DEFAULTS } from './retention.js';
@@ -250,7 +251,7 @@ export interface ChatwardenOptions {
    * `sanctionAfterEndMs` and `noticesMs` at least 90 days (the ladder and "My record" reach back that far),
    * `auditMs` at least 90 days (default 365), `appealsMs` at least 90 days (default 365), `badFaithMs` at least
    * `limits.reports.suspendWindowMs`. `appealStatementsMs` (default 90 days) and `blockedNamesMs` (default 30 days) may be 0. `subjectsMs`
-   * (default 400 days, at least 90) is how long a person with no record anywhere keeps their identity rows (account id, key and address hashes) after they were last seen.
+   * (default 400 days, at least 90) is how long a person with no record anywhere keeps their identity rows (account id, key and address hashes) after they were last seen. `snapshotsMs` (default 7 days, 0 or more) is how long an evidence snapshot (`cw.evidence.snapshot`) is kept.
    * Every field must be a finite number (Infinity and NaN are refused). Not enforced, but `strikesMs` should be at least
    * `limits.strikes.windowMs`, or strikes are deleted before the window that counts them closes. When you leave
    * `badFaithMs` out it follows a longer suspension window.
@@ -536,6 +537,15 @@ export interface Chatwarden {
     /** `between(who, other)` for each of `others`, in order. At most 50 (`RangeError` otherwise). */
     anyBetween(who: RawWho, others: readonly RawWho[]): boolean[];
   };
+  /** Evidence snapshots (0.3.0): a copy of a room's chat kept past the room, for a report filed after the game (`reports.submitAfter`). */
+  evidence: {
+    /**
+     * Copy the room's evidence buffer as it is now (the same lines and people a live report would take) into the store, and return the snapshot id. Call it at a moment that matters (a kick, a
+     * removal vote); the kit cannot know which moments do. Kept `retention.snapshotsMs` (7 days by default). Null when moderation is off, the store keeps no snapshots (`SqliteStore` and the in-memory
+     * store both do), the buffer is empty (nothing is stored) or the store failed (logged by class). Never throws. The id is for your server only: pass it to `reports.submitAfter`, never to a player.
+     */
+    snapshot(roomId: string): string | null;
+  };
   reports: {
     /**
      * File a report. `input.reason` (or the 0.1.1 alias `category`) is optional: with the default `one_tap` flow a report with
@@ -544,6 +554,15 @@ export interface Chatwarden {
      * See {@link ReportInput} and {@link ReportRefusal}. The kit has no player report route: your game's own route calls this.
      */
     submit(input: ReportInput): Promise<ReportResult>;
+    /**
+     * File a report AFTER the room is gone (0.3.0): the one the player removed from a game most wants to make. Only your game's server calls it: it vouches that both people were there, and the kit
+     * reads no seating. Each side is a raw identity (`{ clientKey, accountId, ip, handle }`, resolved to a person exactly as seating resolves one) or a subject id you kept from
+     * `cw.rooms.subjectAt` during the game (`{ subject, handle }`; staff-side, never sent to a player). `roomAt` is when it happened; `snapshotId` (from `cw.evidence.snapshot`) supplies the chat lines
+     * when it is a snapshot of the same room, else the room's live buffer is used if it still has one. Refusals are those of `submit` (`off`, `reason_required`, `reason_unknown`, `not_player` for a side that
+     * is not a person, `self`, `suspended`, `rate`, `duplicate`) plus `too_late` (`roomAt` older than `reporting.afterWindowMs`, 7 days by default, or more than a minute ahead). Budget, duplicate check
+     * (per reporter, target and room), `onReport` and `report.created` are as for `submit`. Staff see the report with `filedAfter` set. There is no player route for it. See {@link AfterReportInput}.
+     */
+    submitAfter(input: AfterReportInput): Promise<ReportResult>;
     /**
      * File the report of a chat filter's `flag` (and, later, of the AI watch): a report with no reporter, `origin: 'filter'`, the room's evidence as its
      * excerpt, for a person to decide. Nothing happens to the speaker until one does. The chat filters call this themselves when a rule's action is
@@ -1290,7 +1309,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     Object.keys(baseProfile.signals.feeds).length > 0 ||
     Object.keys(baseProfile.signals.kinds).some((id) => {
       const k = baseProfile.signals.kinds[id]!;
-      const builtin = Object.hasOwn(BUILTIN_SIGNAL_KINDS, id) ? BUILTIN_SIGNAL_KINDS[id as 'flood_triggered'] : undefined;
+      const builtin = Object.hasOwn(BUILTIN_SIGNAL_KINDS, id) ? BUILTIN_SIGNAL_KINDS[id as BuiltinSignalKind] : undefined;
       return builtin === undefined || builtin.label !== k.label || k.weight !== 1;
     });
   if (declaresSignals && !storeKeepsSignals(opts.store)) {
@@ -1588,6 +1607,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     logger,
     limits: limits.reports,
     flagCap: () => policy.profileNow().filters.flagCapPerDay,
+    // `submitAfter` names a person by what the game kept: a raw identity is resolved as seating resolves one.
+    resolveWho: (who) => subjects.resolve(hashWho(hasher, who)),
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),
   });
@@ -2185,9 +2206,15 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
         return others.map((other) => mutes.blockedBetween(me, personOf(other)));
       },
     },
+    evidence: { snapshot: (roomId) => reports.snapshot(roomId) },
     reports: {
       submit: async (input) => {
         const res = await reports.submit(input);
+        if (res.ok) announceReport(res.reportId);
+        return res;
+      },
+      submitAfter: async (input) => {
+        const res = await reports.submitAfter(input);
         if (res.ok) announceReport(res.reportId);
         return res;
       },

@@ -154,6 +154,13 @@ Migration 28 is the one migration of the whole 0.2.2 release. It only adds one n
 
 There is no other 0.2.2 schema. The first-run setup flag is one row of `kit_meta` (key `setup_state`, a small JSON value with the time the owner dismissed the panel, never a person), so it needs no table. `purgeIdleSubjects` (the identity age-out, `retention.subjectsMs` in `@chatwarden/core`) deletes from the tables that already exist: it reads `kit_subject_ids.last_seen`, a column that has been written since the subject index was added, so there is nothing to backfill and no grace period; the columns it checks for a record come from the privacy registry (`registrySubjectColumns()` in core), so a table added to the registry is covered.
 
+### Migration 29 (0.3.0, one-way)
+
+Migration 29 is the one migration of the whole 0.3.0 release: every task's block is in it, and nothing adds a 30. It only adds (a table and a nullable column; no row is touched) and runs in one transaction with the version bump, so a failure leaves version 28. **It is one-way: a 0.2.3 or older build refuses a database at version 29, so back up the database file before you upgrade.**
+
+- **Evidence snapshots.** `kit_evidence_snapshots` (block 1) is a copy of a room's evidence buffer taken by `cw.evidence.snapshot`: an id, the room id, the time, the lines as a report excerpt (`excerpt_json`), the people who wrote them (`people_json`) and the room's tags (`tags_json`), with an index on the time. It holds chat text and subject ids, so the privacy registry claims it with the report lines: an erase replaces a person's lines with a marker, an export lists them, and the identity age-out keeps a person a snapshot names. Rows are deleted by age with `retention.snapshotsMs` (7 days by default, 0 or more). The store has the optional methods `insertEvidenceSnapshot`, `loadEvidenceSnapshot` and `purgeEvidenceSnapshots`.
+- **Reports after the game.** `kit_reports.filed_after` (block 2) is the room time of a report filed with `cw.reports.submitAfter` (epoch ms; NULL on every existing row and on every report filed from a seat).
+
 ## Links
 
 - [Chatwarden on GitHub](https://github.com/hainix/chatwarden) and the [root README](https://github.com/hainix/chatwarden#readme)

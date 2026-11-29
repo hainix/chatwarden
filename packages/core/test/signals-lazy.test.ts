@@ -45,7 +45,7 @@ describe('the signal service is loaded on demand', () => {
     expect(cw.signals.counts(subject)).toEqual([]);
     expect(cw.signals.forRecord(subject)).toEqual([]);
     expect(cw.signals.boosted([subject])).toEqual(new Set());
-    expect(cw.signals.kinds().map((k) => k.kind)).toEqual(['flood_triggered']);
+    expect(cw.signals.kinds().map((k) => k.kind)).toEqual(['flood_triggered', 'vote_removed', 'removal_vote_failed', 'host_removed']);
     expect(state.loads).toBe(0);
   });
 

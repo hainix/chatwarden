@@ -84,6 +84,8 @@ describe('migration 6: kit_reports', () => {
       'entity_json',
       // Migration 27 (release 0.2.1, appeals landing): the time the report's decision was overturned by a granted appeal.
       'overturned_at',
+      // Migration 29 (release 0.3.0, reports after the game): the room time of a report filed after the game.
+      'filed_after',
     ]);
     const by = (n: string) => info.find((c) => c.name === n);
     expect(by('status')?.dflt_value).toBe("'open'");

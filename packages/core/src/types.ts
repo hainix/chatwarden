@@ -828,7 +828,28 @@ export interface StoredReport {
    * extra row. Omitted or null reads as null. A store returns it on every record. The label may be a name a player chose: it goes with the report when the report is erased.
    */
   entity?: ReportEntity | null;
+  /**
+   * For a report filed after the game (`cw.reports.submitAfter`): the time the conduct happened in the room (epoch ms, the room's time as the game gave it; `createdAt` is when it was filed).
+   * Omitted or null for every other report. Shown to staff only (the hub says "Filed after the game"); never to a player. A store returns it on every record, and refuses (throws on insert)
+   * one that is not a finite number.
+   */
+  filedAfter?: number | null;
   status: 'open';
+}
+
+/**
+ * A copy of a room's evidence buffer taken at a moment that matters (`cw.evidence.snapshot`): the same lines and people a live report would take, as a report excerpt. `excerpt` lines carry
+ * no identity of their own: `p` is the writer's index in `people`, or null for a writer with no subject. `tags` are the room's tags when it was taken. Private: only the kit and staff
+ * tools read it, and it never reaches a player. Carries subject ids: staff channels only, never send to a player.
+ */
+export interface EvidenceSnapshotRow {
+  id: string;
+  roomId: string;
+  /** Epoch ms. */
+  createdAt: number;
+  excerpt: ReportExcerptLine[];
+  people: SubjectId[];
+  tags: Record<string, string>;
 }
 
 /**
@@ -864,7 +885,7 @@ export interface FilterHitRow {
  * until then. `badFaith` marks a dismissal as the reporter's bad faith (it counts toward their suspension).
  * Private: moderator tools only.
  */
-export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity'> {
+export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity' | 'filedAfter'> {
   /** Where the report came from: `'filter'`, `'watch'`, or null for a player's report. Every first-party store returns it. See {@link StoredReport.origin}. */
   origin: ReportOrigin | null;
   /** The counter key of an origin report; null otherwise. */
@@ -887,6 +908,8 @@ export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedRea
   scope: string | null;
   /** The entity the report is about (see {@link StoredReport.entity}), or null. Every store returns it (a custom `Store` must). */
   entity: ReportEntity | null;
+  /** When the conduct happened, for a report filed after the game (see {@link StoredReport.filedAfter}), or null. Every store returns it (a custom `Store` must). */
+  filedAfter: number | null;
   /** When a moderator marked the case as passed to the game's safety team, and who: the first mark only. Null until then. Staff ids, not players. */
   handoffAt: number | null;
   handoffBy: string | null;
@@ -1746,6 +1769,22 @@ export interface Store {
 
   /** OPTIONAL. Delete rows with `at < before` (a row exactly on the line is kept); returns how many. */
   purgeSignals?(before: number): number;
+
+  // Evidence snapshots (0.3.0, `cw.evidence.snapshot`). OPTIONAL: a store without them cannot keep a snapshot, so `snapshot` answers null and `submitAfter` uses the live buffer.
+  // SYNCHRONOUS on purpose (like signals); they run inside `transaction`. They do not move the change token. A snapshot holds chat lines and the people who wrote them, so the
+  // privacy erase and export (`eraseSubjects`, `exportSubjects`) reach it exactly as they reach a report's excerpt.
+
+  /**
+   * OPTIONAL. Insert one snapshot as ONE atomic statement: false, and nothing written, when the id is taken (the first row stays). True when a row was written. The row is stored as
+   * given: a later change to the object the caller holds changes nothing in the store.
+   */
+  insertEvidenceSnapshot?(row: EvidenceSnapshotRow): boolean;
+
+  /** OPTIONAL. The snapshot with this id, or null. A copy: changing it changes nothing in the store. */
+  loadEvidenceSnapshot?(id: string): EvidenceSnapshotRow | null;
+
+  /** OPTIONAL. Delete rows with `createdAt < before` (a row exactly on the line is kept); returns how many. */
+  purgeEvidenceSnapshots?(before: number): number;
 
   // Appeals (appeals inbox, design 4.7). OPTIONAL: a store without them cannot keep appeals, and `createChatwarden` refuses a profile with
   // `appeals.enabled` for one. SYNCHRONOUS on purpose (like claims and notices); they run inside `transaction`. Every insert, decide and moot

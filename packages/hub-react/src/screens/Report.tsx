@@ -4,6 +4,7 @@ import { AiReadSlot } from '../case/AiRead.js';
 import { AskedLine } from '../case/AskedLine.js';
 import { BreakNote } from '../case/BreakNote.js';
 import { EvidenceRow } from '../case/EvidenceRow.js';
+import { FiledAfter } from '../case/FiledAfter.js';
 import { SurgeLine } from '../case/SurgeLine.js';
 import { HiddenExcerpt } from '../case/HiddenExcerpt.js';
 import { CaseMenu } from '../case/CaseMenu.js';
@@ -75,6 +76,7 @@ function Header({ detail }: { detail: ReportDetail }) {
         <Tag>{t(`hub.reports.tag.${report.status}`)}</Tag>
         {report.badFaith && <Tag tone="warn">{t('hub.report.tag.badFaith')}</Tag>}
         <span title={absoluteTime(report.createdAt, locale)}>{t('hub.report.fact.filed', { time: relativeTime(report.createdAt, now(), locale) })}</span>
+        <FiledAfter />
         {report.roomId !== '' && <span>{t('hub.report.fact.room', { room: report.roomId })}</span>}
         {entries.map(([key, value]) => (
           <span key={key}>{t('hub.report.fact.tag', { key, value })}</span>

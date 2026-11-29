@@ -74,9 +74,9 @@ describe('the setup state in kit_meta', () => {
     expect(store.getSetupState?.()).toEqual({ dismissedAt: null });
   });
 
-  it('the setup state added no migration of its own: 28 is the evidence kind (release 0.2.2) and mentions neither kit_meta nor the setup', () => {
-    expect(MIGRATIONS.at(-1)?.version).toBe(28);
-    expect(MIGRATIONS).toHaveLength(28);
+  it('the setup state added no migration of its own: 29 is the evidence snapshots (release 0.3.0) and mentions neither kit_meta nor the setup', () => {
+    expect(MIGRATIONS.at(-1)?.version).toBe(29);
+    expect(MIGRATIONS).toHaveLength(29);
     expect(MIGRATIONS.at(-1)?.sql ?? '').not.toMatch(/kit_meta|setup/i);
   });
 

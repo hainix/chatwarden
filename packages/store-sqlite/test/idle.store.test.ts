@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_SUBJECT_COLUMNS, registrySubjectColumns } from '@chatwarden/core';
 import { seedWorld } from '../../../test/contract/privacy.contract.js';
 import { IDLE_SEEDERS } from '../../../test/contract/idle.contract.js';
-import { openStore } from '../src/index.js';
+import { MIGRATIONS, openStore } from '../src/index.js';
 
 // The identity age-out in SQLite (0.2.2, W6). The shared contract (test/contract/idle.contract.ts) proves what keeps a person; this file proves the registry matches the
 // real schema, so a new person-keyed column cannot slip past the age-out, and the things only SQL can get wrong: foreign keys, big lists, one migration.
@@ -68,7 +68,7 @@ describe('purgeIdleSubjects in SQLite', () => {
     const store = openStore({ db });
     expect(columnsOf(db, 'kit_subject_ids')).toEqual(expect.arrayContaining(['subject_id', 'kind', 'value', 'first_seen', 'last_seen']));
     expect(columnsOf(db, 'kit_subjects')).toEqual(['id', 'created_at', 'merged_into']);
-    expect(store.schemaVersion()).toBe(28);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
   });
 
   it('every person of the full privacy world has a record, so none is idle however late the cutoff', async () => {

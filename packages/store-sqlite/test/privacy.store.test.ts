@@ -91,6 +91,9 @@ describe('one prepared statement per category, with the indexes the lookups need
       // they are merged. The checks of what names them are by person, through the lookup indexes.
       'IDLE_CANDIDATES_SQL',
       'SUBJECT_LINKS_SQL',
+      // The lines of a person in a saved snapshot of room chat are found through the people list inside each snapshot (json): the same scan as the reports, once per erase or export, over a table bounded by its 7 day retention.
+      'SNAPSHOTS_NAMING_SQL',
+      'EXPORT_SNAPSHOTS_SQL',
     ]);
     for (const [k, detail] of plans()) {
       if (scans.has(k)) continue;

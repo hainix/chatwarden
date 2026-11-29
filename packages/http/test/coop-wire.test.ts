@@ -39,6 +39,7 @@ function report(over: Partial<StaffReport> = {}): StaffReport {
     evidenceRef: null,
     scope: null,
     entity: null,
+    filedAfter: null,
     handoffAt: null,
     handoffBy: null,
     escalatedTo: null,

@@ -217,7 +217,7 @@ describe('the layer', () => {
     expect(applyPolicyLayer(base, { signals: { feeds: {} } }).signals.feeds).toEqual({});
     expect(Object.keys(applyPolicyLayer(base, {}).signals.feeds).sort()).toEqual(['ladder', 'queue', 'record']);
     // The kinds are the base's, untouched.
-    expect(Object.keys(p.signals.kinds).sort()).toEqual(['blocked_by_player', 'commended', 'flood_triggered', 'muted_by_player']);
+    expect(Object.keys(p.signals.kinds).sort()).toEqual(['blocked_by_player', 'commended', 'flood_triggered', 'host_removed', 'muted_by_player', 'removal_vote_failed', 'vote_removed']);
   });
 
   it('a ladder rule list in a layer replaces the base list, it is not appended', () => {

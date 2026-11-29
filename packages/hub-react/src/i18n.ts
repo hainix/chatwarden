@@ -528,6 +528,7 @@ export const en = {
   'hub.report.fact.room': 'Room {room}',
   'hub.report.fact.tag': '{key}: {value}',
   'hub.report.fact.filed': 'Filed {time}',
+  'hub.report.fact.filedAfter': 'Filed after the game, {date}',
   'hub.report.tag.badFaith': 'Bad faith',
   'hub.report.note.label': 'Note from the reporter',
   'hub.report.note.none': 'The reporter did not add a note.',
