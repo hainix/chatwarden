@@ -722,6 +722,8 @@ export class MemoryStore implements Store {
   // Reports (synchronous, see the Store interface)
 
   insertReport(row: StoredReport): boolean {
+    // SQLite is the reference: it would store an infinity or turn a NaN into NULL, so a time that is not a finite number is refused here and there.
+    if (row.filedAfter !== undefined && row.filedAfter !== null && !Number.isFinite(row.filedAfter)) throw new Error('insertReport: filedAfter must be a finite number');
     const origin = row.origin ?? null;
     const dup = this.reports.some(
       (r) => r.reporterSubject === row.reporterSubject && r.targetSubject === row.targetSubject && r.roomId === row.roomId,
@@ -741,6 +743,7 @@ export class MemoryStore implements Store {
       evidenceRef: row.evidenceRef ?? null,
       scope: row.scope ?? null,
       entity: row.entity ?? null,
+      filedAfter: row.filedAfter ?? null,
       handoffAt: null,
       handoffBy: null,
       escalatedTo: null,

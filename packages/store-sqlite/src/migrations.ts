@@ -960,6 +960,8 @@ ALTER TABLE kit_notices ADD COLUMN evidence TEXT;
     //   (`excerpt_json`), the canonical people who wrote them (`people_json`, the lines' `p` indexes point into it) and the room's tags. It is claimed by the lines category of the privacy
     //   registry: an erase replaces a person's lines as it does in a report, an export lists them, and the identity age-out keeps a person a snapshot names. `kit_evidence_snapshots_by_created`
     //   serves the retention delete (`retention.snapshotsMs`, 7 days by default).
+    // Block 2 (reports after the game): `kit_reports.filed_after` is the room time of a report filed after the game (`cw.reports.submitAfter`, epoch ms); NULL on every existing row and on every report
+    //   filed from a seat. No CHECK and no default. It holds no text and no person; the table is still claimed by the report categories of the privacy registry.
     version: 29,
     sql: `
 -- Block 1 (evidence snapshots)
@@ -972,6 +974,9 @@ CREATE TABLE kit_evidence_snapshots (
   tags_json    TEXT    NOT NULL
 );
 CREATE INDEX kit_evidence_snapshots_by_created ON kit_evidence_snapshots (created_at);
+
+-- Block 2 (reports after the game)
+ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;
 `,
   },
 ];

@@ -49,6 +49,13 @@ export const OTHER_REASON_ID = 'other';
 /** The longest evidence link template (`reporting.evidenceUrl`), in characters. */
 export const REPORT_EVIDENCE_URL_MAX = 300;
 
+/** The default `reporting.afterWindowMs`: how long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`): 7 days. */
+export const REPORT_AFTER_WINDOW_DEFAULT_MS = 7 * 86_400_000;
+/** The shortest `reporting.afterWindowMs` accepted: 1 hour. */
+export const REPORT_AFTER_WINDOW_MIN_MS = 3_600_000;
+/** The longest `reporting.afterWindowMs` accepted: 30 days. */
+export const REPORT_AFTER_WINDOW_MAX_MS = 30 * 86_400_000;
+
 /**
  * One reason as you write it. `id` (a lowercase slug, unique) and `label` are required; the rest default to
  * `hint: ''`, `group: ''` (no group), `rules: []`, `asksNote: false`, `enabled: true`, `urgent: false`, `thanks: null` and
@@ -114,6 +121,11 @@ export interface ReportingSettings {
    * characters, no credentials. `null` or absent: no link.
    */
   evidenceUrl?: string | null;
+  /**
+   * How long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`), in milliseconds: a whole number from 1 hour to 30 days. Default 7 days
+   * ({@link REPORT_AFTER_WINDOW_DEFAULT_MS}), the same as the default `retention.snapshotsMs`. Only the game's server files these reports; a player's report from a seat is not limited by it.
+   */
+  afterWindowMs?: number;
 }
 
 /** The reporting settings in force: every field filled in. */
@@ -123,6 +135,8 @@ export interface ResolvedReporting {
   thanks: string;
   /** The evidence link template, or `null`. */
   evidenceUrl: string | null;
+  /** How long after the conduct a report may still be filed after the game, in milliseconds. */
+  afterWindowMs: number;
 }
 
 /**
@@ -200,6 +214,7 @@ export function defaultReporting(): ResolvedReporting {
     reasons: DEFAULT_REPORT_REASONS.map((r) => ({ ...r, rules: [...r.rules] })),
     thanks: DEFAULT_REPORT_THANKS,
     evidenceUrl: null,
+    afterWindowMs: REPORT_AFTER_WINDOW_DEFAULT_MS,
   };
 }
 
@@ -317,6 +332,7 @@ export function fillReporting(value: unknown): unknown {
   if (!Object.hasOwn(out, 'flow')) out['flow'] = DEFAULT_REPORT_FLOW;
   if (!Object.hasOwn(out, 'thanks')) out['thanks'] = DEFAULT_REPORT_THANKS;
   if (!Object.hasOwn(out, 'evidenceUrl')) out['evidenceUrl'] = null;
+  if (!Object.hasOwn(out, 'afterWindowMs')) out['afterWindowMs'] = REPORT_AFTER_WINDOW_DEFAULT_MS;
   if (!Object.hasOwn(out, 'reasons')) {
     out['reasons'] = defaultReporting().reasons;
   } else if (Array.isArray(out['reasons'])) {

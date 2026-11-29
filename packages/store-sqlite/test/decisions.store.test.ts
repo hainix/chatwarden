@@ -96,7 +96,7 @@ describe('migration 10: kit_reports.bad_faith_evidence', () => {
     const names = info.map((c) => String(c.name));
     const at = names.indexOf('bad_faith_evidence');
     expect(names.slice(at, at + 5)).toEqual(['bad_faith_evidence', 'reported_reason', 'detail_at', 'origin', 'origin_key']);
-    expect(names.slice(at + 5)).toEqual(['urgent', 'handoff_at', 'handoff_by', 'escalated_to', 'escalated_by', 'escalated_at', 'evidence_ref', 'scope', 'entity_json', 'overturned_at']);
+    expect(names.slice(at + 5)).toEqual(['urgent', 'handoff_at', 'handoff_by', 'escalated_to', 'escalated_by', 'escalated_at', 'evidence_ref', 'scope', 'entity_json', 'overturned_at', 'filed_after']);
     db.close();
   });
 
@@ -156,6 +156,7 @@ describe('loadReport / closeReport', () => {
       evidenceRef: null,
       scope: null,
       entity: null,
+      filedAfter: null,
     });
   });
 

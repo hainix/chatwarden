@@ -49,6 +49,7 @@ export function reportsContract(name: string, make: () => Store): void {
           evidenceRef: null,
           scope: null,
           entity: null,
+          filedAfter: null,
           handoffAt: null,
           handoffBy: null,
           escalatedTo: null,
@@ -61,6 +62,28 @@ export function reportsContract(name: string, make: () => Store): void {
           modNote: null,
           badFaithEvidence: null,
         });
+      });
+
+      it('filedAfter (the room time of a report filed after the game) round-trips; a report without one reads null, and 0 is not null', () => {
+        const s = make();
+        expect(s.insertReport(report({ id: 'r1', filedAfter: NOW - 3_600_000 }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r3', roomId: 'ROOM3', filedAfter: null }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r4', roomId: 'ROOM4', filedAfter: 0 }))).toBe(true);
+        expect(s.loadReport('r1')?.filedAfter).toBe(NOW - 3_600_000);
+        expect(s.loadReport('r2')?.filedAfter).toBeNull();
+        expect(s.loadReport('r3')?.filedAfter).toBeNull();
+        expect(s.loadReport('r4')?.filedAfter).toBe(0);
+        const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.filedAfter]));
+        expect(listed.get('r1')).toBe(NOW - 3_600_000);
+        expect(listed.get('r2')).toBeNull();
+      });
+
+      it('a report filed after the game keeps its other columns as for any report (reporter, target, excerpt, people, tags)', () => {
+        const s = make();
+        const r = report({ filedAfter: NOW - 1 });
+        s.insertReport(r);
+        expect(s.loadReport('r1')).toMatchObject({ reporterSubject: r.reporterSubject, targetSubject: r.targetSubject, excerpt: r.excerpt, people: r.people, tags: r.tags, filedAfter: NOW - 1 });
       });
 
       it('a null note, a null line id, an empty excerpt, people and tags round-trip', () => {

@@ -164,6 +164,7 @@ export function staffReport(record: ReportRecord, subjects: SubjectIndex): Staff
     detailAt: record.detailAt ?? null,
     urgent: record.urgent === true,
     evidenceRef: record.evidenceRef ?? null,
+    filedAfter: record.filedAfter ?? null,
     handoffAt: record.handoffAt ?? null,
     handoffBy: record.handoffBy ?? null,
     escalatedTo: record.escalatedTo ?? null,

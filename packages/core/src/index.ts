@@ -143,6 +143,8 @@ export {
 } from './reports.js';
 export { REPORT_DETAIL_WINDOW_MS } from './reports.js';
 export type {
+  AfterReportInput,
+  AfterWho,
   ReportCounts,
   ReportDetailInput,
   ReportDetailRefusal,
@@ -175,6 +177,9 @@ export {
   playerReporting,
   reasonLabel,
   reasonOfCategory,
+  REPORT_AFTER_WINDOW_DEFAULT_MS,
+  REPORT_AFTER_WINDOW_MAX_MS,
+  REPORT_AFTER_WINDOW_MIN_MS,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   suggestedRule,

@@ -828,6 +828,12 @@ export interface StoredReport {
    * extra row. Omitted or null reads as null. A store returns it on every record. The label may be a name a player chose: it goes with the report when the report is erased.
    */
   entity?: ReportEntity | null;
+  /**
+   * For a report filed after the game (`cw.reports.submitAfter`): the time the conduct happened in the room (epoch ms, the room's time as the game gave it; `createdAt` is when it was filed).
+   * Omitted or null for every other report. Shown to staff only (the hub says "Filed after the game"); never to a player. A store returns it on every record, and refuses (throws on insert)
+   * one that is not a finite number.
+   */
+  filedAfter?: number | null;
   status: 'open';
 }
 
@@ -879,7 +885,7 @@ export interface FilterHitRow {
  * until then. `badFaith` marks a dismissal as the reporter's bad faith (it counts toward their suspension).
  * Private: moderator tools only.
  */
-export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity'> {
+export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity' | 'filedAfter'> {
   /** Where the report came from: `'filter'`, `'watch'`, or null for a player's report. Every first-party store returns it. See {@link StoredReport.origin}. */
   origin: ReportOrigin | null;
   /** The counter key of an origin report; null otherwise. */
@@ -902,6 +908,8 @@ export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedRea
   scope: string | null;
   /** The entity the report is about (see {@link StoredReport.entity}), or null. Every store returns it (a custom `Store` must). */
   entity: ReportEntity | null;
+  /** When the conduct happened, for a report filed after the game (see {@link StoredReport.filedAfter}), or null. Every store returns it (a custom `Store` must). */
+  filedAfter: number | null;
   /** When a moderator marked the case as passed to the game's safety team, and who: the first mark only. Null until then. Staff ids, not players. */
   handoffAt: number | null;
   handoffBy: string | null;

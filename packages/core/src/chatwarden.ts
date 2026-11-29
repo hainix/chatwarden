@@ -78,7 +78,7 @@ import { NoticeService } from './notices.js';
 import type { PlayerNotice } from './notices.js';
 import { ReportService } from './reports.js';
 import { evidenceLink } from './reporting.js';
-import type { ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
+import type { AfterReportInput, ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
 import { checkLinkRow, hasLinkMethods, isLinkSystem, isLinkValue, linkLimit } from './links.js';
 import type { LinkRow, LinkSystem } from './links.js';
 import { checkRetentionFloors, purge, RETENTION_DEFAULTS } from './retention.js';
@@ -553,6 +553,15 @@ export interface Chatwarden {
      * See {@link ReportInput} and {@link ReportRefusal}. The kit has no player report route: your game's own route calls this.
      */
     submit(input: ReportInput): Promise<ReportResult>;
+    /**
+     * File a report AFTER the room is gone (0.3.0): the one the player removed from a game most wants to make. Only your game's server calls it: it vouches that both people were there, and the kit
+     * reads no seating. Each side is a raw identity (`{ clientKey, accountId, ip, handle }`, resolved to a person exactly as seating resolves one) or a subject id you kept from
+     * `cw.rooms.subjectAt` during the game (`{ subject, handle }`; staff-side, never sent to a player). `roomAt` is when it happened; `snapshotId` (from `cw.evidence.snapshot`) supplies the chat lines
+     * when it is a snapshot of the same room, else the room's live buffer is used if it still has one. Refusals are those of `submit` (`off`, `reason_required`, `reason_unknown`, `not_player` for a side that
+     * is not a person, `self`, `suspended`, `rate`, `duplicate`) plus `too_late` (`roomAt` older than `reporting.afterWindowMs`, 7 days by default, or more than a minute ahead). Budget, duplicate check
+     * (per reporter, target and room), `onReport` and `report.created` are as for `submit`. Staff see the report with `filedAfter` set. There is no player route for it. See {@link AfterReportInput}.
+     */
+    submitAfter(input: AfterReportInput): Promise<ReportResult>;
     /**
      * File the report of a chat filter's `flag` (and, later, of the AI watch): a report with no reporter, `origin: 'filter'`, the room's evidence as its
      * excerpt, for a person to decide. Nothing happens to the speaker until one does. The chat filters call this themselves when a rule's action is
@@ -1597,6 +1606,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     logger,
     limits: limits.reports,
     flagCap: () => policy.profileNow().filters.flagCapPerDay,
+    // `submitAfter` names a person by what the game kept: a raw identity is resolved as seating resolves one.
+    resolveWho: (who) => subjects.resolve(hashWho(hasher, who)),
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),
   });
@@ -2198,6 +2209,11 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     reports: {
       submit: async (input) => {
         const res = await reports.submit(input);
+        if (res.ok) announceReport(res.reportId);
+        return res;
+      },
+      submitAfter: async (input) => {
+        const res = await reports.submitAfter(input);
         if (res.ok) announceReport(res.reportId);
         return res;
       },

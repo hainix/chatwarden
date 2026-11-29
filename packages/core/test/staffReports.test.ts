@@ -57,6 +57,7 @@ const record = (over: Partial<ReportRecord> = {}): ReportRecord => ({
   evidenceRef: null,
   scope: null,
   entity: null,
+  filedAfter: null,
   handoffAt: null,
   handoffBy: null,
   escalatedTo: null,

@@ -1,10 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EvidenceSnapshotRow } from '@chatwarden/core';
+import type { EvidenceSnapshotRow, StoredReport } from '@chatwarden/core';
 import { MIGRATIONS, openStore } from '../src/index.js';
+import { insertOldReport } from './oldRows.js';
 
 // Migration 29 (release 0.3.0), Block 1 (evidence snapshots): `kit_evidence_snapshots`, a copy of a room's evidence buffer taken at a moment that matters. It is the first block
-// of the release's one migration; every later task appends a labelled block to it. Additive: a new table and nothing touched.
+// of the release's one migration; every later task appends a labelled block to it. Additive: a new table and nothing touched. Block 2 (reports after the game) adds
+// `kit_reports.filed_after`, the room time of a report filed after the game, NULL on every other row.
 
 const NOW = 1_800_000_000_000;
 const dbs: DatabaseSync[] = [];
@@ -118,5 +120,78 @@ describe('the store keeps snapshots in the table', () => {
     const store = openStore({ db });
     expect(() => store.insertEvidenceSnapshot?.(snap('s1', { createdAt: Number.NaN }))).toThrow();
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_evidence_snapshots').get()).toEqual({ n: 0 });
+  });
+});
+
+const oldReport = (id: string, i: number): StoredReport => ({
+  id,
+  createdAt: NOW + i,
+  roomId: `R${i}`,
+  tags: {},
+  reporterSubject: `s_r${i}`,
+  reporterSeat: 'p1',
+  reporterHandle: 'Rep',
+  targetSubject: 's_t',
+  targetSeat: 'p2',
+  targetHandle: 'Tgt',
+  category: 'spam',
+  note: null,
+  lineId: null,
+  excerpt: [],
+  people: [],
+  status: 'open',
+});
+
+describe('migration 29, Block 2 (reports after the game): kit_reports.filed_after', () => {
+  it('is a labelled block of the same entry as block 1 (one migration for the release, no version 30)', () => {
+    expect(M29?.sql ?? '').toMatch(/-- Block 1 \(evidence snapshots\)/);
+    expect(M29?.sql ?? '').toMatch(/-- Block 2 \(reports after the game\)/);
+    expect(M29?.sql ?? '').toContain('ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;');
+    expect(MIGRATIONS.find((m) => m.version === 30)).toBeUndefined();
+  });
+
+  it('a fresh database has a nullable INTEGER column with no default and no CHECK', () => {
+    const db = memDb();
+    openStore({ db });
+    const col = columns(db, 'kit_reports').find((c) => c.name === 'filed_after');
+    expect(col).toEqual({ name: 'filed_after', type: 'INTEGER', notnull: 0, pk: 0 });
+    expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_reports'").get()?.sql)).not.toMatch(/filed_after[^,]*(CHECK|DEFAULT)/i);
+  });
+
+  it('a version 28 database with reports upgrades: every row is untouched and reads filedAfter null', () => {
+    const db = memDb();
+    const old = openStore({ db, migrations: UP_TO_28 });
+    insertOldReport(db, oldReport('r1', 1));
+    insertOldReport(db, oldReport('r2', 2));
+    old.close();
+    const before = db.prepare('SELECT id, room_id, reporter_subject, excerpt_json FROM kit_reports ORDER BY id').all();
+    const store = openStore({ db });
+    expect(db.prepare('SELECT filed_after FROM kit_reports ORDER BY id').all().map((r) => r.filed_after)).toEqual([null, null]);
+    expect(db.prepare('SELECT id, room_id, reporter_subject, excerpt_json FROM kit_reports ORDER BY id').all()).toEqual(before);
+    expect(store.loadReport('r1')?.filedAfter).toBeNull();
+    store.close();
+  });
+
+  it('a failing statement appended to 29 leaves a version 28 database without the column or the table', () => {
+    const db = memDb();
+    const old = openStore({ db, migrations: UP_TO_28 });
+    insertOldReport(db, oldReport('r1', 1));
+    old.close();
+    const broken = [...UP_TO_28, { version: 29, sql: `${M29?.sql ?? ''}
+INSERT INTO no_such_table VALUES (1);` }];
+    expect(() => openStore({ db, migrations: broken })).toThrow();
+    expect(columns(db, 'kit_reports').map((c) => c.name)).not.toContain('filed_after');
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'kit_evidence_snapshots'").all()).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM kit_reports').get()).toEqual({ n: 1 });
+  });
+
+  it('the store writes the room time and reads it back; a non-number is refused by the store, not stored as NULL', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    store.insertReport({ ...oldReport('r1', 1), filedAfter: NOW - 5 });
+    store.insertReport({ ...oldReport('r2', 2) });
+    expect(db.prepare('SELECT id, filed_after FROM kit_reports ORDER BY id').all().map((r) => [r.id, r.filed_after])).toEqual([['r1', NOW - 5], ['r2', null]]);
+    expect(() => store.insertReport({ ...oldReport('r3', 3), filedAfter: Number.NaN })).toThrow();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM kit_reports').get()).toEqual({ n: 2 });
   });
 });

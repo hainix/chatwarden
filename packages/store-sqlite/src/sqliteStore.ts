@@ -170,8 +170,8 @@ function detailFromJson(json: unknown): { detail?: AuditDetail } {
  */
 export const REPORT_INSERT_SQL = `INSERT INTO kit_reports
    (id, created_at, room_id, tags_json, reporter_subject, reporter_seat, reporter_handle, target_subject,
-    target_seat, target_handle, category, reported_reason, note, line_id, excerpt_json, people_json, status, origin, origin_key, urgent, evidence_ref, scope, entity_json)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    target_seat, target_handle, category, reported_reason, note, line_id, excerpt_json, people_json, status, origin, origin_key, urgent, evidence_ref, scope, entity_json, filed_after)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
  ON CONFLICT (reporter_subject, target_subject, room_id) DO NOTHING
  ON CONFLICT (target_subject, room_id) WHERE origin = 'filter' AND status = 'open' DO NOTHING`;
 /** The values `REPORT_INSERT_SQL` binds, one for each `?`, in order. */
@@ -179,6 +179,7 @@ export const reportInsertArgs = (r: StoredReport): Array<string | number | null>
   r.id, r.createdAt, r.roomId, JSON.stringify(r.tags), r.reporterSubject, r.reporterSeat, r.reporterHandle, r.targetSubject, r.targetSeat, r.targetHandle,
   r.category, r.reportedReason ?? null, r.note, r.lineId, JSON.stringify(r.excerpt), JSON.stringify(r.people), r.status, r.origin ?? null, r.originKey ?? null,
   r.urgent === true ? 1 : 0, r.evidenceRef ?? null, r.scope ?? null, r.entity === undefined || r.entity === null ? null : JSON.stringify(r.entity),
+  r.filedAfter ?? null,
 ];
 /** Set an open report's urgent flag when it differs. Binds: the new value, the id, the new value. */
 export const REPORT_URGENT_SET_SQL = "UPDATE kit_reports SET urgent = ? WHERE id = ? AND status = 'open' AND urgent <> ?";
@@ -312,6 +313,7 @@ function reportFromRow(r: Record<string, unknown>): ReportRecord {
     evidenceRef: r.evidence_ref === null || r.evidence_ref === undefined ? null : String(r.evidence_ref),
     scope: r.scope === null || r.scope === undefined ? null : String(r.scope),
     entity: entityFromJson(r.entity_json),
+    filedAfter: r.filed_after === null || r.filed_after === undefined ? null : Number(r.filed_after),
     handoffAt: r.handoff_at === null || r.handoff_at === undefined ? null : Number(r.handoff_at),
     handoffBy: r.handoff_by === null || r.handoff_by === undefined ? null : String(r.handoff_by),
     escalatedTo: r.escalated_to === 'senior' || r.escalated_to === 'owner' ? r.escalated_to : null,
@@ -2571,6 +2573,8 @@ export class SqliteStore implements Store, TermStore {
   // be given an async function.
 
   insertReport(r: StoredReport): boolean {
+    // A time that is not a finite number is refused (as the memory store does): SQLite would store an infinity or turn a NaN into NULL.
+    if (r.filedAfter !== undefined && r.filedAfter !== null && !Number.isFinite(r.filedAfter)) throw new Error('insertReport: filedAfter must be a finite number');
     return this.transaction(() => {
       // Only the (reporter, target, room) conflict and the one-open-filter-report-per-(target, room) conflict are swallowed; a clashing primary key still throws.
       const res = this.db.prepare(REPORT_INSERT_SQL).run(...reportInsertArgs(r));
