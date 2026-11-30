@@ -364,11 +364,11 @@ describe('RELEASING.md', () => {
     for (const api of ['cw.policy', 'ResolvedProfile', 'reportedReason', 'addDetail', 'releaseWhenDone', 'detailUntil']) expect(note.slice(0, 1600), api).toContain(api);
     expect(note).toContain('scripts/manifests.test.ts');
   });
-  it('tells the releaser that every peer range is ^0.2.0, that the next 0.x minor falls outside them, and to set the ranges by hand before npm run version', () => {
+  it('tells the releaser that every peer range is ^0.3.0, that the next 0.x minor falls outside them, and to set the ranges by hand before npm run version', () => {
     const text = flat(doc);
-    expect(text).toMatch(/Every `@chatwarden\/\*` peer range is `\^0\.2\.0` since 0\.2\.0/);
-    expect(text).toMatch(/The next 0\.x minor \(0\.3\.0\) falls outside every `\^0\.2\.x` peer range/);
-    expect(text).toMatch(/set every peer range to `\^0\.3\.0` by hand first/);
+    expect(text).toMatch(/Every `@chatwarden\/\*` peer range is `\^0\.3\.0` since 0\.3\.0/);
+    expect(text).toMatch(/The next 0\.x minor \(0\.4\.0\) falls outside every `\^0\.3\.x` peer range/);
+    expect(text).toMatch(/set every peer range to `\^0\.4\.0` by hand first/);
     expect(text).toMatch(/For a 0\.x minor, set every range to the new minor before `npm run version`/);
   });
   it('says 0.2.1 raised six floors by hand (so it stayed a patch), that the table lives in scripts/manifests.test.ts, and that every other peer stays ^0.2.0', () => {
@@ -1760,7 +1760,8 @@ describe('docs/status.md and the docs for 0.2.3 (notices.deliverAutomatic)', () 
     expect(recipe).toContain('`CHATWARDEN_DELIVER_AUTOMATIC=0`');
   });
 
-  it('RELEASING.md and the manifests test agree on the one raised floor', () => {
-    expect(read('scripts', 'manifests.test.ts')).toContain("'@chatwarden/http -> @chatwarden/core ^0.2.3'");
+  it('RELEASING.md and the manifests test agree: 0.3.0 reset every floor, so nothing is raised', () => {
+    expect(read('scripts', 'manifests.test.ts')).toContain("const PEER_FLOOR = '^0.3.0';");
+    expect(read('scripts', 'manifests.test.ts')).toContain('const RAISED: Record<string, Record<string, string>> = {};');
   });
 });

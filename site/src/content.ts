@@ -292,7 +292,7 @@ export const ModeratorPage = () => <Hub client={client} />;`,
           lang: 'text',
           file: 'moderator.html',
           copyLabel: 'Copy the one-script-tag hub',
-          code: `<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.2/dist/hub-element.js"></script>
+          code: `<script type="module" src="https://cdn.jsdelivr.net/npm/@chatwarden/hub-element@0.3/dist/hub-element.js"></script>
 <chatwarden-hub base-url="/admin"></chatwarden-hub>`,
         },
       ],

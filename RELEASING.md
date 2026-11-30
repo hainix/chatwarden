@@ -62,10 +62,7 @@ The `@chatwarden/http` package also ships a command, `chatwarden` (the `bin` in 
 
 1. **Describe the change.** In the pull request that changes a package, run `npx changeset`. Pick the packages (the group
    moves together; the text goes into the `CHANGELOG.md` of each package you pick), the bump (patch, minor or major) and write
-   plain sentences. Commit the file it creates under `.changeset/`. Every `@chatwarden/*` peer range is `^0.2.0` since 0.2.0 (that release reset the floors by hand, which is why it was a minor), except the six that 0.2.1 raised to `^0.2.1` by hand because their packages use new API (the table of floors is in `scripts/manifests.test.ts`), and 0.2.2 raised five more the same way, so a patch or a minor inside 0.2.x
-   stays inside every range. The next 0.x minor (0.3.0) falls outside every `^0.2.x` peer range, so changesets would take it as a breaking change for every
-   dependent and make them major bumps (a fixed group moves together, so that would be 1.0.0): set every peer range to `^0.3.0` by hand first (see "When a peer floor
-   must rise"), then run `npm run version`, as 0.2.0 did. A release that only fixes things is a patch.
+   plain sentences. Commit the file it creates under `.changeset/`. Every `@chatwarden/*` peer range is `^0.3.0` since 0.3.0 (that release reset the floors by hand, as 0.2.0 did, which is why it was a minor; the table of floors is in `scripts/manifests.test.ts`, `RAISED`), so a patch inside 0.3.x stays inside every range. The next 0.x minor (0.4.0) falls outside every `^0.3.x` peer range, so changesets would take it as a breaking change for every dependent and make them major bumps (a fixed group moves together, so that would be 1.0.0): set every peer range to `^0.4.0` by hand first (see "When a peer floor must rise"), then run `npm run version`, as 0.2.0 and 0.3.0 did. A release that only fixes things is a patch.
 2. **Prepare the release.** On a clean `main`, run `npm run version`. It is the one way to bump: it runs `changeset version`
    (bumps all ten packages to the new version, fixes the `@chatwarden/*` ranges between them and writes each `CHANGELOG.md`),
    then `node scripts/sync-version.mjs` (rewrites the `VERSION` constant each package exports so it matches its
@@ -81,7 +78,7 @@ The `@chatwarden/http` package also ships a command, `chatwarden` (the `bin` in 
    The `peerDependencies` ranges stay where they are through a compatible release: `.changeset/config.json` sets
    `onlyUpdatePeerDependentsWhenOutOfRange`, so changesets only raises a peer range when the new version falls outside it.
    `scripts/manifests.test.ts` fails CI if a range moves unexpectedly: it holds the set of `@chatwarden/*` peers (the four optional peers of `http`, `store-sqlite`,
-   `matcher`, `profanity` and `hub-element`, included) and their floors, `^0.2.0` and, for the six ranges that 0.2.1 raised (below), `^0.2.1`. `http` does not dev-depend on `hub-element` (its tests dev-depend on `http`), so
+   `matcher`, `profanity` and `hub-element`, included) and their floor, `^0.3.0`, with any range a later release raises listed in `RAISED`. `http` does not dev-depend on `hub-element` (its tests dev-depend on `http`), so
    the dev dependencies close no cycle, and `scripts/http-optional-peers.test.ts` fails CI if an `http` entry point imports an optional peer statically. The exact
    `devDependencies` pins and the tiny-chat versions do move with the release.
 
