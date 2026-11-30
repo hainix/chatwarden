@@ -197,7 +197,7 @@ describe('llms.txt', () => {
   });
   it('has the proposal’s summary: what it is, that it moderates an existing chat, and what it is not', () => {
     expect(txt()).toContain(
-      "> Chatwarden is free, open-source chat moderation for games: a check for every chat message (slurs from your word list, optional swearing filter), in-game reporting with evidence, player notices, and a moderator hub (one case per player by default). It moderates the chat you already have, and has an optional moderated chat box for a game with none. TypeScript for Node 22.13 or newer. Pre-release (0.2.x), Apache-2.0, provided as-is. Not a child-safety tool.",
+      "> Chatwarden is free, open-source chat moderation for games: a check for every chat message (slurs from your word list, optional swearing filter), in-game reporting with evidence, player notices, and a moderator hub (one case per player by default). It moderates the chat you already have, and has an optional moderated chat box for a game with none. TypeScript for Node 22.13 or newer. Pre-release (0.3.x), Apache-2.0, provided as-is. Not a child-safety tool.",
     );
     expect(txt()).toContain('one case per player by default');
     expect(txt()).not.toMatch(/Simple mode of one card per case|one card per report|one tap|fair ladder|dodge simple filters|\brefuses?\b/i);
