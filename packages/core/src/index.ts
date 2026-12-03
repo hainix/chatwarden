@@ -1,6 +1,7 @@
 export { VERSION } from './version.js';
 
 export type {
+  ActivityCheck,
   Clock,
   Hasher,
   Identifiers,
@@ -53,6 +54,21 @@ export type {
   ReasonRow,
   SignalRow,
   EvidenceSnapshotRow,
+  BotCause,
+  GameEventInput,
+  GameListQuery,
+  GameListRequest,
+  GameRow,
+  GameSeatHolder,
+  GameSeatRow,
+  GameStart,
+  SeatActivity,
+  SeatOutReason,
+  StaffGameChat,
+  StaffGameRecord,
+  StaffGameSeat,
+  StaffGameSummary,
+  StoredGameEvent,
   SignalSourceRow,
   AppealRow,
   BlockedNameRow,
@@ -143,6 +159,8 @@ export {
 } from './reports.js';
 export { REPORT_DETAIL_WINDOW_MS } from './reports.js';
 export type {
+  AfterGameReportInput,
+  AfterGameWho,
   AfterReportInput,
   AfterWho,
   ReportCounts,
@@ -158,6 +176,7 @@ export type {
 } from './reports.js';
 export {
   canonicalReasonId,
+  checkOfReason,
   DEFAULT_REPORT_FLOW,
   DEFAULT_REPORT_REASONS,
   DEFAULT_REPORT_THANKS,
@@ -168,7 +187,9 @@ export {
   evidenceOfRule,
   findReason,
   isEvidenceKind,
+  isEvidenceLabel,
   isReasonId,
+  isReportCheck,
   legacyCategoryOf,
   LEGACY_REASON_ALIASES,
   MAX_REASON_RULES,
@@ -180,6 +201,9 @@ export {
   REPORT_AFTER_WINDOW_DEFAULT_MS,
   REPORT_AFTER_WINDOW_MAX_MS,
   REPORT_AFTER_WINDOW_MIN_MS,
+  REPORT_CHECKS,
+  REPORT_EVIDENCE_LABEL_DEFAULT,
+  REPORT_EVIDENCE_LABEL_MAX,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   suggestedRule,
@@ -187,6 +211,7 @@ export {
 export type {
   EvidenceKind,
   PlayerReporting,
+  ReportCheck,
   ReportFlow,
   ReportingSettings,
   ReportReason,
@@ -246,6 +271,7 @@ export {
   AUDIT_REASON_MAX,
   AUDIT_TARGET_TYPES,
   AuditQueryError,
+  gameAuditRef,
   isValidAuditActor,
   roomAuditRef,
   ROLES,
@@ -271,11 +297,44 @@ export { CaseWorkflow } from './caseWorkflow.js';
 export { evidenceLink } from './reporting.js';
 export { SURGE_MAX_REPORTERS, SURGE_MAX_REPORTS, surgeOf } from './surge.js';
 export type { ReportSurge } from './surge.js';
-export type { ReportEvidence } from './staffReports.js';
+export type { ReportEvidence, ReportGame } from './staffReports.js';
 export { computeInsights, INSIGHTS_DAYS, INSIGHTS_MIN_DECIDED, INSIGHTS_MIN_URGENT, INSIGHTS_READ_DAYS, INSIGHTS_ROW_CAP } from './insights.js';
 export type { InsightsBacklog, InsightsDays, InsightsResult } from './insights.js';
 export { COMMENT_MAX, CommentService, hasWorkflowMethods } from './commentService.js';
-export { SNAPSHOT_STORE_METHODS, StoreCapabilityError, URGENT_STORE_METHODS, hasSnapshotMethods, hasUrgentMethods, missingSnapshotMethods, missingUrgentMethods } from './storeCapability.js';
+export {
+  GAME_STORE_METHODS,
+  SNAPSHOT_STORE_METHODS,
+  StoreCapabilityError,
+  URGENT_STORE_METHODS,
+  hasGameMethods,
+  hasSnapshotMethods,
+  hasUrgentMethods,
+  missingGameMethods,
+  missingSnapshotMethods,
+  missingUrgentMethods,
+} from './storeCapability.js';
+export { gameSeatOutcome, holderAt } from './gameOutcome.js';
+export { analyseActivity, computeActivityCheck, connectedThrough, seatActivity } from './activityCheck.js';
+export type { ActivitySettings } from './activityCheck.js';
+// Game records (0.4.0): the profile's `games` section (code only) and the id grammars `cw.games` checks. The service itself is loaded on demand (./gameService.js) and is not exported.
+export {
+  GAME_BLIP_MS_DEFAULT,
+  GAME_EVENTS_MAX,
+  GAME_IDLE_MS_DEFAULT,
+  GAME_KINDS_MAX,
+  GAME_MIN_CHECK_MS_DEFAULT,
+  GAME_MIN_PEOPLE_DEFAULT,
+  GAME_REASONS_MAX,
+  GAME_SEATS_MAX,
+  GAME_SETTLE_EXTRA_MS,
+  gameKindOf,
+  gameReasonLabel,
+  isGameId,
+  isGameReason,
+  isGameRef,
+  resolveGames,
+} from './games.js';
+export type { GameKindSpec, GameSettings, ResolvedGames } from './games.js';
 export type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 export type { CaseMarkResult } from './caseWorkflow.js';
 export type { DoorKind, DoorRefusal, DoorServiceDeps } from './doors.js';

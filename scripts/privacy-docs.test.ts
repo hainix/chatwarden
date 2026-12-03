@@ -69,3 +69,25 @@ describe('the privacy runbook on overturned appeals (0.2.1)', () => {
     expect(runbook).toMatch(/held for legal reasons/);
   });
 });
+
+describe('the privacy runbook on game records (0.4.0)', () => {
+  const runbook = read('docs', 'privacy-requests.md').replace(/\s+/g, ' ');
+
+  it('names kit_games and kit_game_seats and says what they hold', () => {
+    expect(runbook).toContain('`kit_games`');
+    expect(runbook).toContain('`kit_game_seats`');
+    expect(runbook).toMatch(/what a game's server reported about one game/);
+    expect(runbook).toMatch(/seats, handles and subject ids/);
+  });
+
+  it('says what the export lists and what an erase does to a seat', () => {
+    expect(runbook).toMatch(/`sections\.games`/);
+    expect(runbook).toMatch(/when it began and ended, the person's seat and how it ended/);
+    expect(runbook).toMatch(/an erase keeps the seat in the timeline with the handle `\[erased\]` and no subject/);
+  });
+
+  it('says the clocks are retention.gamesMs and retention.citedGamesMs', () => {
+    expect(runbook).toMatch(/`retention\.gamesMs`/);
+    expect(runbook).toMatch(/`retention\.citedGamesMs`/);
+  });
+});

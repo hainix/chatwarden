@@ -161,6 +161,16 @@ describe('every staff route has a client method', () => {
       if ('deliver' in said) lineId = said.deliver.lineId;
     };
 
+    // A game with a removal (and so a chat snapshot) in a room of its own: the game lookups of 0.4.0.
+    w.cw.rooms.seat('RG', 'p1', { clientKey: 'games-key-RG-p1-aaaaaaaa' }, 'Handle-g1');
+    w.cw.rooms.seat('RG', 'p2', { clientKey: 'games-key-RG-p2-aaaaaaaa' }, 'Handle-g2');
+    const gameId = w.cw.games.start('RG', { id: 'client-game-1' })!;
+    w.clock.t += 6000;
+    w.cw.chat.accept('RG', 'p2', 'a line in the game');
+    w.cw.games.note('RG', { kind: 'removed', seat: 'p2', how: 'host' });
+    const gameSnap = (w.cw.games.get(gameId)!.events[0] as { snapshot: string }).snapshot;
+    const gamer = w.cw.rooms.subjectAt('RG', 'p1')!;
+
     let applyVersion = -1;
     type Expect = { method: string; path: string | (() => string); query?: Record<string, string | number>; body?: unknown | (() => unknown) };
     const calls: Array<[string, () => Promise<unknown>, Expect]> = [
@@ -291,6 +301,13 @@ describe('every staff route has a client method', () => {
       ['rules', () => c.rules(), { method: 'GET', path: '/policy/rules' }],
       ['setRoomMode locked', () => c.setRoomMode('RX', 'locked', 120_000), { method: 'POST', path: '/rooms/RX/mode', body: { mode: 'locked', forMs: 120_000 } }],
       ['setRoomMode normal sends no length', () => c.setRoomMode('RX', 'normal'), { method: 'POST', path: '/rooms/RX/mode', body: { mode: 'normal' } }],
+      // Game records (0.4.0): the query as given (undefined left out), the ids encoded.
+      ['games', () => c.games(), { method: 'GET', path: '/games' }],
+      ['games filtered', () => c.games({ room: 'RG', person: gamer, from: 1, to: 9_999_999_999_999, limit: 10 }), { method: 'GET', path: '/games', query: { room: 'RG', person: gamer, from: 1, to: 9_999_999_999_999, limit: 10 } }],
+      ['game', () => c.game(gameId), { method: 'GET', path: `/games/${gameId}` }],
+      ['gameChat', () => c.gameChat(gameId, gameSnap), { method: 'GET', path: `/games/${gameId}/chat/${gameSnap}` }],
+      ['personGames', () => c.personGames(gamer), { method: 'GET', path: `/people/${gamer}/games` }],
+      ['personGames with a limit', () => c.personGames(gamer, { limit: 5 }), { method: 'GET', path: `/people/${gamer}/games`, query: { limit: 5 } }],
       ['personLinks', () => c.personLinks(person), { method: 'GET', path: `/people/${person}/links` }],
       [
         'retractLine',
@@ -349,6 +366,43 @@ describe('every staff route has a client method', () => {
     await w.client.revokeSanction('a b', 'r').catch(() => undefined);
     expect(w.sent.map((r) => r.path)).toEqual(['/reports/a%2Fb%3Fx%3D1%23y', '/people/..%2Faudit/history', '/sanctions/a%20b/revoke']);
     expect(w.sent.every((r) => r.query === undefined || Object.keys(r.query).length === 0)).toBe(true);
+  });
+
+  it('the game lookups encode every id and send a query key only when it is given', async () => {
+    const w = await hubWorld({ role: 'owner' });
+    await w.client.game('a/b?x=1#y').catch(() => undefined);
+    await w.client.gameChat('a/b', '../c?d').catch(() => undefined);
+    await w.client.personGames('../audit').catch(() => undefined);
+    await w.client.games({ room: 'room with space/and?query', limit: 0 }).catch(() => undefined);
+    expect(w.sent.map((r) => [r.method, r.path, r.query ?? {}])).toEqual([
+      ['GET', '/games/a%2Fb%3Fx%3D1%23y', {}],
+      ['GET', '/games/a%2Fb/chat/..%2Fc%3Fd', {}],
+      ['GET', '/people/..%2Faudit/games', {}],
+      ['GET', '/games', { room: 'room with space/and?query', limit: 0 }],
+    ]);
+  });
+
+  it('typed: a game record has seats by person (never a subject) and a chat reads only by a snapshot the game names', async () => {
+    const w = await hubWorld({ role: 'moderator' });
+    w.cw.rooms.seat('RT', 'p1', { clientKey: 'games-typed-p1-aaaaaaaaaaaa' }, 'Handle-t1');
+    w.cw.rooms.seat('RT', 'p2', { clientKey: 'games-typed-p2-aaaaaaaaaaaa' }, 'Handle-t2');
+    const id = w.cw.games.start('RT', { id: 'typed-game' })!;
+    w.clock.t += 6000;
+    w.cw.chat.accept('RT', 'p1', 'a typed line');
+    w.cw.games.note('RT', { kind: 'removed', seat: 'p1', how: 'vote' });
+    const { game } = await w.client.game(id);
+    expect(game.seats.map((s) => [s.seatId, s.handle, s.person, s.outcome])).toEqual([
+      ['p1', 'Handle-t1', w.cw.rooms.subjectAt('RT', 'p1'), 'removed_vote'],
+      ['p2', 'Handle-t2', w.cw.rooms.subjectAt('RT', 'p2'), 'played'],
+    ]);
+    expect(game.seats.every((s) => !('subject' in s))).toBe(true);
+    const snap = (game.events[0] as { snapshot: string }).snapshot;
+    expect((await w.client.gameChat(id, snap)).chat.lines.map((l) => l.raw)).toEqual(['a typed line']);
+    expect(await w.client.gameChat(id, 'not-a-snapshot').catch((e: unknown) => e)).toMatchObject({ status: 404, code: 'not_found' });
+    expect((await w.client.games({ room: 'RT' })).games.map((g) => g.id)).toEqual([id]);
+    expect((await w.client.personGames(w.cw.rooms.subjectAt('RT', 'p2')!)).games.map((g) => g.id)).toEqual([id]);
+    expect(await w.client.games({ limit: 0 }).catch((e: unknown) => e)).toMatchObject({ status: 400, code: 'invalid_query' });
+    expect(await w.client.game('nope').catch((e: unknown) => e)).toMatchObject({ status: 404, code: 'not_found' });
   });
 
   it('reportBundle encodes the id and sends accounts only when asked', async () => {

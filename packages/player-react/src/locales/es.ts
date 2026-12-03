@@ -122,6 +122,7 @@ export const es = {
   'player.report.whyRequired': '\u00bfPor qu\u00e9?',
   'player.report.choose': 'Elige un motivo (opcional)',
   'player.report.chooseRequired': 'Elige un motivo',
+  'player.report.check.activity': 'Revisaremos el registro de actividad de la partida.',
   'player.report.noteHint': 'Alguien del equipo de moderaci\u00f3n lo leer\u00e1. Hasta {max} caracteres. No incluyas contrase\u00f1as ni datos personales.',
   'player.report.cancel': 'Cancelar',
   'player.report.close': 'Cerrar',

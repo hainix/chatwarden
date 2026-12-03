@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absoluteTime, formatDuration, listOf, personTag, relativeTime, timeOfDay, waitTone } from '../src/format.js';
+import { absoluteTime, formatDuration, listOf, personTag, preciseDuration, relativeTime, timeOfDay, waitTone } from '../src/format.js';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -94,5 +94,28 @@ describe('listOf', () => {
   });
   it('survives an unknown locale', () => {
     expect(listOf(['a', 'b'], 'not a locale')).toMatch(/a.*b/);
+  });
+});
+
+describe('preciseDuration', () => {
+  it('is the two largest units that are not zero: 4m 10s, 1h 5m, 40s', () => {
+    expect(preciseDuration(250_000, 'en')).toBe('4m 10s');
+    expect(preciseDuration(HOUR + 5 * MIN, 'en')).toBe('1h 5m');
+    expect(preciseDuration(40_000, 'en')).toBe('40s');
+    expect(preciseDuration(22 * MIN, 'en')).toBe('22m');
+    expect(preciseDuration(2 * HOUR + 30_000, 'en')).toBe('2h');
+  });
+  it('drops the smaller unit once the larger is an hour (no seconds beside hours)', () => {
+    expect(preciseDuration(HOUR + 59_000, 'en')).toBe('1h');
+  });
+  it('reads under a second as 0s, never negative or blank, and survives a bad number', () => {
+    expect(preciseDuration(0, 'en')).toBe('0s');
+    expect(preciseDuration(400, 'en')).toBe('0s');
+    expect(preciseDuration(-5, 'en')).toBe('0s');
+    expect(preciseDuration(Number.NaN, 'en')).toBe('0s');
+  });
+  it('follows the locale and survives an unknown one', () => {
+    expect(preciseDuration(250_000, 'de')).toMatch(/4/);
+    expect(preciseDuration(250_000, 'not a locale')).toMatch(/4/);
   });
 });

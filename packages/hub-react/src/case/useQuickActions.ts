@@ -6,6 +6,7 @@ import { outcomeChoice, toInput } from '../decision.js';
 import type { Choice, DecisionForm } from '../decision.js';
 import { personName } from '../excerpt.js';
 import { noActionForm, oneClickOf } from '../simple.js';
+import { activityVerdictOf } from './activityText.js';
 import type { OneClick } from '../simple.js';
 import type { Suggestion } from '../types.js';
 import { QUICK_ACT_COOLDOWN_MS, isRepeatClick } from './actGuard.js';
@@ -61,6 +62,16 @@ export interface QuickActions {
   fresh: boolean;
   /** The AI's suggestion can be accepted: 1, A and Ctrl+Enter on a card send it (`sendPrimary`) in place of the ladder's step. */
   aiOk: boolean;
+  /**
+   * The game's activity record shows the reported person was playing (the case's check does not support the report): the suggested step is "No action needed" with that as the reason, one tap (`sendPrimary`, key 1), in place of
+   * the ladder's step, the AI's and the warning. `primary` is null then. It is the ordinary dismissal, so it counts toward the reporter's accuracy like any other. Only a check that is final and complete does this; one still
+   * pending, or unclear, changes nothing.
+   */
+  playing: boolean;
+  /** The game's activity record supports the report (the card says so beside the suggestion; the step stays the moderator's). */
+  supported: boolean;
+  /** The reason a dismissal because of the activity record carries. */
+  playingReason: string;
   /** Which rule the card works from, for the rule field and "Something else". */
   pick: RulePick;
   suggest: Suggestion | undefined;
@@ -77,13 +88,15 @@ export interface QuickActionsOptions {
   paused?: boolean;
   /** Read the case again when a newer report arrives (one part of a case does it, not each). Default false. */
   refresh?: boolean;
+  /** Let the game's activity record shape the suggestion (the Simple card does; the Detailed bar shows its own form and keeps the ladder's step). Default false. */
+  activity?: boolean;
 }
 
 /** A form without its action ids, to tell whether the moderator has changed it. */
 export const shapeOf = (form: DecisionForm): string => JSON.stringify({ verdict: form.verdict, reason: form.reason, rename: form.rename, actions: form.actions.map((a) => ({ ...a, uid: '' })) });
 
 /** The quick actions of the open case. Used inside `<CaseProvider>`. */
-export function useQuickActions({ enabled = true, paused = false, refresh = false }: QuickActionsOptions = {}): QuickActions {
+export function useQuickActions({ enabled = true, paused = false, refresh = false, activity = false }: QuickActionsOptions = {}): QuickActions {
   const { t, can } = useHub();
   const c = useCase();
   const decisions = useDecisions();
@@ -121,6 +134,11 @@ export function useQuickActions({ enabled = true, paused = false, refresh = fals
 
   const usable = editable && !readOnly && !paused && fresh;
 
+  // What the game's activity record says (only a check the case carries, only on a card that offers one tap): a report it contradicts is dismissed in one tap; one it supports is said so beside the suggestion.
+  const verdict = enabled && activity ? activityVerdictOf(report?.activityCheck) : null;
+  const playing = verdict === 'contradicts';
+  const playingReason = t('hub.activity.suggest.dismiss');
+
   const suggest = pick.mode === 'none' ? detail.data?.suggest : (pick.suggestion ?? undefined);
   const ruleCited = pick.mode === 'none' ? detail.data?.rule : pick.picked;
   const choice = suggest === undefined ? null : outcomeChoice(suggest.outcome);
@@ -156,16 +174,19 @@ export function useQuickActions({ enabled = true, paused = false, refresh = fals
 
   return {
     usable,
-    primary,
-    warning,
+    primary: playing ? null : primary,
+    warning: playing ? null : warning,
     fresh,
     pick,
     suggest,
     choice,
     cooled: c.cooled,
-    aiOk: c.aiCase?.gate?.ok === true,
-    sendPrimary: (click) => (c.aiCase?.gate?.ok === true ? c.aiCase.accept(click) : primary !== null && send(primary.form, 'primary', click)),
-    sendDismiss: (click) => send(noActionForm(), 'none', click),
-    sendWarning: (click) => warning !== null && send(warning.form, 'warning', click),
+    aiOk: !playing && c.aiCase?.gate?.ok === true,
+    playing,
+    supported: verdict === 'supports',
+    playingReason,
+    sendPrimary: (click) => (playing ? send(noActionForm(playingReason), 'primary', click) : c.aiCase?.gate?.ok === true ? c.aiCase.accept(click) : primary !== null && send(primary.form, 'primary', click)),
+    sendDismiss: (click) => (playing ? send(noActionForm(playingReason), 'primary', click) : send(noActionForm(), 'none', click)),
+    sendWarning: (click) => warning !== null && !playing && send(warning.form, 'warning', click),
   };
 }

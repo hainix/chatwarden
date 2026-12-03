@@ -1,6 +1,19 @@
 # Status
 
-Updated 2026-11-29. The full roadmap and the reasoning behind it: [design/2026-11-09-product-scope.md](design/2026-11-09-product-scope.md).
+Updated 2026-12-03. The full roadmap and the reasoning behind it: [design/2026-11-09-product-scope.md](design/2026-11-09-product-scope.md).
+
+## 0.4.0: built, in review (2026-12-03, not released)
+
+A minor release, additive: nothing in it breaks a 0.3.0 input, except that the kit now records the three removal signals from game events (see below). Game records: what the game's server witnessed, for moderators. Design: [design/2026-12-03-game-records.md](design/2026-12-03-game-records.md); plan: [plans/2026-12-03-game-records.md](plans/2026-12-03-game-records.md). Branch `game-records`; the changeset is `.changeset/game-records.md`.
+
+- **What 0.4.0 is.** `cw.games` (`start`, `note`, `end`, `current`, `get`, `list`, `chat`, and `waiting` and `acted` for activity) keeps one record per game: seats with their history, bots, who left, conceded, was removed by the host or a vote, which bot took which seat and why, votes with their ballots, and a chat snapshot at a removal. Reports carry the game (`submit` takes the room's game; `submitAfter` has a game form where the kit vouches for both sides from the record). Staff read it at `GET /games`, `GET /games/:id`, `GET /games/:id/chat/:snapshot` and `GET /people/:ref/games` (permission `games.view`), and in the hub: the Game record screen, Games under More, the case facts and "Recent games" on the Person page, with blocked names masked.
+- **The activity check.** An AFK report (any reason with `check: 'activity'`) is checked against what the game saw of the player: `supports`, `contradicts`, `unclear` or `pending`, then settled once after `games.settleMs`. `contradicts` needs a tracked, uncut, fed record and `games.minCheckMs` of play, because a false "does not support" would dismiss a valid report in one click. Nothing acts by itself. The report dialog tells the player the reason is checked.
+- **New settings.** The `games` profile section (code only: `minPeople`, `blipMs`, `idleMs`, `minCheckMs`, `settleMs`, `kinds`, `reasons`, `signals`), `retention.gamesMs` (7 days) and `retention.citedGamesMs` (90 days), `reporting.evidenceLabel` and `reporting.reasons[].check`.
+- **Additive.** Every new `Store` method is optional (the seven game methods, `settleActivityCheck`, `listPendingActivityChecks`). SQLite migration 30 (one-way: back up the database file) is the one migration of the release: `kit_games`, `kit_game_seats`, `kit_reports.game_id` and `kit_reports.activity_check`. Privacy: the `game_records` category; an erase keeps a person's seats as `[erased]`.
+- **One behaviour change.** With `games.signals` on (the default) the kit derives `vote_removed`, `removal_vote_failed` and `host_removed` from game events. A game that records them itself and also records games should stop, or turn it off.
+- **Peer floors.** Still `^0.3.0`. To be reset to `^0.4.0` by hand before `npm run version`, as 0.3.0 did (RELEASING.md); `scripts/manifests.test.ts` holds the floor.
+- **Verified.** Written test-first, task by task, each with a review and a fix round (the activity check had three). Targeted runs only; the full suite runs in CI. The hub screens were looked at in a real browser at desktop and 360 px, light and dark. Not run here: the size tests that need built `dist`. Three budgets were raised, each with a comment in its test: the core browser bundle (`scripts/browser-bundle.test.ts`) 224 to 232 KB gzip, the hub-react first load 112 to 124 KB gzip, and the hub-element standalone script 400 to 440 KB gzip and 1.5 to 1.75 MB raw. The numbers behind them are estimates and local measures, so CI is their first real measurement.
+- **Still the owner's.** A native-speaker read of the new Spanish and Portuguese hub words (machine drafts); the merge, the version run (peer floors, pins), the tag and the publish; and the first adopter's wiring (its host kick and bot takeover calls, and whether it feeds `waiting`).
 
 ## 0.3.0: released (2026-11-29, tag `v0.3.0`, PRs #49, #50 and the release PR)
 

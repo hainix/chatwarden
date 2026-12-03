@@ -52,6 +52,7 @@ export const privacyEn = {
   'hub.privacy.erase.cat.pace': 'Chat pacing state',
   'hub.privacy.erase.cat.audit': 'Audit entries now pointing at the receipt',
   'hub.privacy.erase.cat.holds': 'Holds',
+  'hub.privacy.erase.cat.game_records': 'Game records (their seat, with the name removed)',
   'hub.privacy.erase.word': 'Type ERASE to confirm',
   'hub.privacy.erase.cancel': 'Cancel',
   'hub.privacy.erase.go': 'Erase data',

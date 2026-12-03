@@ -10,6 +10,7 @@ import { contextRoutes } from './contexts.js';
 import { createAdminContext } from './context.js';
 import type { AdminOptions } from './context.js';
 import { filterRoutes } from './filters.js';
+import { gameRoutes } from './games.js';
 import { insightRoutes } from './insights.js';
 import { legalRoutes } from './legal.js';
 import { gapRoutes } from './gaps.js';
@@ -49,6 +50,7 @@ export type {
   CommunitySyncResult,
   CommunitySyncTarget,
 } from './community.js';
+export { gameRoutes } from './games.js';
 export { gapRoutes } from './gaps.js';
 export { meRoutes } from './me.js';
 export { nameRoutes } from './names.js';
@@ -112,6 +114,7 @@ export function adminRoutes(cw: Chatwarden, options: AdminRoutesOptions): RouteT
     ...workflowRoutes(ctx),
     ...insightRoutes(ctx),
     ...roomRoutes(ctx),
+    ...gameRoutes(ctx),
     ...blockedRoutes(ctx, options.terms),
     ...gapRoutes(ctx),
     ...(terms === undefined

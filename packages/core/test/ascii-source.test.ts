@@ -21,3 +21,10 @@ describe('paceDecide source', () => {
     expect(normalizeForRepeat('Hello, World!')).toBe('helloworld');
   });
 });
+
+describe('game record sources', () => {
+  it.each(['../src/gameService.ts', '../src/gameReport.ts', '../src/activityCheck.ts', '../src/games.ts', '../src/reports.ts'])('%s holds no raw control character (a separator is written \u0000)', (rel) => {
+    // eslint-disable-next-line no-control-regex
+    expect(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(text(rel))).toBe(false);
+  });
+});

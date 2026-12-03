@@ -27,6 +27,20 @@ export const DEFAULT_REPORT_FLOW: ReportFlow = 'one_tap';
 /** The default thank-you shown to the reporter. */
 export const DEFAULT_REPORT_THANKS = "Thanks for the report. We'll look into it.";
 
+/**
+ * A check a reason can ask for (`ReportReason.check`): the kit compares the report with what the game's record witnessed and stores the finding with the report. Only `'activity'` exists: whether the
+ * person reported for leaving or going AFK kept the table waiting, was away, or left (see `ActivityCheck`).
+ */
+export type ReportCheck = 'activity';
+
+/** Every check, in the order a settings screen lists them. */
+export const REPORT_CHECKS: readonly ReportCheck[] = ['activity'];
+
+/** Is this a check a reason can ask for? */
+export function isReportCheck(v: unknown): v is ReportCheck {
+  return typeof v === 'string' && (REPORT_CHECKS as readonly string[]).includes(v);
+}
+
 /** The most reasons a profile may list. */
 export const MAX_REPORT_REASONS = 20;
 /** The longest reason id, label, hint, group and thank-you, in characters. */
@@ -48,6 +62,16 @@ export const OTHER_REASON_ID = 'other';
 
 /** The longest evidence link template (`reporting.evidenceUrl`), in characters. */
 export const REPORT_EVIDENCE_URL_MAX = 300;
+
+/** The default `reporting.evidenceLabel`: what staff call the evidence link. */
+export const REPORT_EVIDENCE_LABEL_DEFAULT = 'Match or replay';
+/** The longest `reporting.evidenceLabel`, in characters. */
+export const REPORT_EVIDENCE_LABEL_MAX = 40;
+
+/** Is this an evidence label: plain text of 1 to 40 characters (not blank), on one line, with no angle bracket (markup) and no control, format or separator character (direction controls and zero-width characters included)? */
+export function isEvidenceLabel(v: unknown): v is string {
+  return typeof v === 'string' && v.length >= 1 && v.length <= REPORT_EVIDENCE_LABEL_MAX && v.trim() !== '' && !/[<>\p{C}\p{Zl}\p{Zp}]/u.test(v);
+}
 
 /** The default `reporting.afterWindowMs`: how long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`): 7 days. */
 export const REPORT_AFTER_WINDOW_DEFAULT_MS = 7 * 86_400_000;
@@ -87,6 +111,11 @@ export interface ReportReasonInput {
    * `other` and a reason of your own have none, which reads as neutral. `null` says "none" on purpose, also for a built-in id. A staff-side field: a player never reads it.
    */
   evidence?: EvidenceKind | null;
+  /**
+   * A check of the report against the game's record, made once when the report is filed and stored with it: `'activity'` (see {@link ReportCheck}). The built-in `afk` reason has it; a reason of your own
+   * has none unless it asks. `null` says "none" on purpose, also for `afk`. A player reads only that a reason is checked (the report dialog says the game's activity record will be looked at), never what the check found.
+   */
+  check?: ReportCheck | null;
 }
 
 /** One reason with every field filled in. */
@@ -106,6 +135,8 @@ export interface ReportReason {
   showResources: boolean;
   /** What a report under this reason is evidence of; absent or `null` is neutral (see {@link ReportReasonInput.evidence}). */
   evidence?: EvidenceKind | null;
+  /** The check a report under this reason gets when it is filed (see {@link ReportReasonInput.check}); absent or `null` is none. */
+  check?: ReportCheck | null;
 }
 
 /** The reporting settings as you write them: every field is optional and defaulted. */
@@ -122,6 +153,11 @@ export interface ReportingSettings {
    */
   evidenceUrl?: string | null;
   /**
+   * What staff call the evidence link (the game's own match, replay or logs), shown beside it on the case and on the game record: plain text of 1 to 40 characters. Default `'Match or replay'`
+   * ({@link REPORT_EVIDENCE_LABEL_DEFAULT}); a game that keeps logs may say "Player logs". Staff only: a player never reads it.
+   */
+  evidenceLabel?: string;
+  /**
    * How long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`), in milliseconds: a whole number from 1 hour to 30 days. Default 7 days
    * ({@link REPORT_AFTER_WINDOW_DEFAULT_MS}), the same as the default `retention.snapshotsMs`. Only the game's server files these reports; a player's report from a seat is not limited by it.
    */
@@ -135,6 +171,8 @@ export interface ResolvedReporting {
   thanks: string;
   /** The evidence link template, or `null`. */
   evidenceUrl: string | null;
+  /** What staff call the evidence link: plain text of 1 to 40 characters. */
+  evidenceLabel: string;
   /** How long after the conduct a report may still be filed after the game, in milliseconds. */
   afterWindowMs: number;
 }
@@ -146,7 +184,7 @@ export interface ResolvedReporting {
  */
 export interface PlayerReporting {
   flow: ReportFlow;
-  reasons: Array<{ id: string; label: string; hint: string; group: string; asksNote: boolean; thanks: string | null; showResources: boolean }>;
+  reasons: Array<{ id: string; label: string; hint: string; group: string; asksNote: boolean; thanks: string | null; showResources: boolean; check?: ReportCheck }>;
   thanks: string;
   resources: SafetyResource[];
 }
@@ -158,7 +196,7 @@ const reason = (
   group: string,
   rules: number[],
   asksNote = false,
-  extra: { urgent?: boolean; showResources?: boolean; enabled?: boolean; evidence?: EvidenceKind } = {},
+  extra: { urgent?: boolean; showResources?: boolean; enabled?: boolean; evidence?: EvidenceKind; check?: ReportCheck } = {},
 ): ReportReason => ({
   id,
   label,
@@ -171,6 +209,7 @@ const reason = (
   thanks: null,
   showResources: extra.showResources ?? false,
   ...(extra.evidence === undefined ? {} : { evidence: extra.evidence }),
+  ...(extra.check === undefined ? {} : { check: extra.check }),
 });
 
 /**
@@ -202,7 +241,7 @@ export const DEFAULT_REPORT_REASONS: readonly Readonly<ReportReason>[] = Object.
     }),
     reason('cheating', 'Cheating', 'Cheating or exploiting a bug', 'Gameplay', [5], false, { evidence: 'play' }),
     reason('griefing', 'Throwing or griefing', 'Losing on purpose or ruining the game', 'Gameplay', [6], false, { evidence: 'play' }),
-    reason('afk', 'Leaving or AFK', 'Leaving the game or not playing', 'Gameplay', [6], false, { evidence: 'play' }),
+    reason('afk', 'Leaving or AFK', 'Leaving the game or not playing', 'Gameplay', [6], false, { evidence: 'play', check: 'activity' }),
     reason(OTHER_REASON_ID, 'Something else', 'Anything else you want us to look at', '', [], true),
   ].map((r) => Object.freeze({ ...r, rules: Object.freeze([...r.rules]) as unknown as number[] })),
 );
@@ -214,6 +253,7 @@ export function defaultReporting(): ResolvedReporting {
     reasons: DEFAULT_REPORT_REASONS.map((r) => ({ ...r, rules: [...r.rules] })),
     thanks: DEFAULT_REPORT_THANKS,
     evidenceUrl: null,
+    evidenceLabel: REPORT_EVIDENCE_LABEL_DEFAULT,
     afterWindowMs: REPORT_AFTER_WINDOW_DEFAULT_MS,
   };
 }
@@ -245,6 +285,13 @@ export function evidenceOfReason(reasons: readonly ReportReason[], id: string | 
   if (id === null) return undefined;
   const kind = findReason(reasons, id)?.evidence;
   return isEvidenceKind(kind) ? kind : undefined;
+}
+
+/** The check a reason asks for (an old alias included), or undefined for none: an unknown reason, a reason with no check, an explicit `null`, a value that is no check. */
+export function checkOfReason(reasons: readonly ReportReason[], id: string | null): ReportCheck | undefined {
+  if (id === null) return undefined;
+  const check = findReason(reasons, id)?.check;
+  return isReportCheck(check) ? check : undefined;
 }
 
 /**
@@ -305,15 +352,27 @@ export function suggestedRule(
 }
 
 /**
- * What a player may read: the enabled reasons in order, with no rule mapping, and the owner's resource list (`safety`, optional: none
- * when left out). Each field is copied by name, so nothing added later leaks (the safety guidance and contact line never do).
+ * What a player may read: the enabled reasons in order, with no rule mapping (a reason checked against the game record carries `check`, but only with `opts.games`: when the kit has recorded games, see
+ * `cw.games.recorded()`; a host that records none has nothing to check a report against and says nothing of it), and the owner's resource list (`safety`, optional: none when left out). Each field is
+ * copied by name, so nothing added later leaks (the safety guidance and contact line never do).
  */
-export function playerReporting(reporting: ResolvedReporting, safety?: { resources: readonly SafetyResource[] }): PlayerReporting {
+export function playerReporting(reporting: ResolvedReporting, safety?: { resources: readonly SafetyResource[] }, opts?: { games?: boolean }): PlayerReporting {
+  const games = opts?.games === true;
   return {
     flow: reporting.flow,
     reasons: reporting.reasons
       .filter((r) => r.enabled)
-      .map((r) => ({ id: r.id, label: r.label, hint: r.hint, group: r.group, asksNote: r.asksNote, thanks: r.thanks, showResources: r.showResources })),
+      .map((r) => ({
+        id: r.id,
+        label: r.label,
+        hint: r.hint,
+        group: r.group,
+        asksNote: r.asksNote,
+        thanks: r.thanks,
+        showResources: r.showResources,
+        // That a reason is checked against the game's activity record is said to the player (the dialog tells them), nothing else of the check; present only when the reason has it.
+        ...(games && isReportCheck(r.check) ? { check: r.check } : {}),
+      })),
     thanks: reporting.thanks,
     resources: (safety?.resources ?? []).map((r) => ({ label: r.label, detail: r.detail, url: r.url })),
   };
@@ -332,6 +391,7 @@ export function fillReporting(value: unknown): unknown {
   if (!Object.hasOwn(out, 'flow')) out['flow'] = DEFAULT_REPORT_FLOW;
   if (!Object.hasOwn(out, 'thanks')) out['thanks'] = DEFAULT_REPORT_THANKS;
   if (!Object.hasOwn(out, 'evidenceUrl')) out['evidenceUrl'] = null;
+  if (!Object.hasOwn(out, 'evidenceLabel')) out['evidenceLabel'] = REPORT_EVIDENCE_LABEL_DEFAULT;
   if (!Object.hasOwn(out, 'afterWindowMs')) out['afterWindowMs'] = REPORT_AFTER_WINDOW_DEFAULT_MS;
   if (!Object.hasOwn(out, 'reasons')) {
     out['reasons'] = defaultReporting().reasons;
@@ -351,6 +411,11 @@ export function fillReporting(value: unknown): unknown {
       if (!Object.hasOwn(filled, 'evidence')) {
         const known = typeof filled['id'] === 'string' ? DEFAULT_REPORT_REASONS.find((d) => d.id === filled['id']) : undefined;
         if (known?.evidence !== undefined) filled['evidence'] = known.evidence;
+      }
+      // The same for the check: a stored list that names `afk` without one gets the built-in's; an explicit `null` stays, and a reason of your own has none unless it asks.
+      if (!Object.hasOwn(filled, 'check')) {
+        const known = typeof filled['id'] === 'string' ? DEFAULT_REPORT_REASONS.find((d) => d.id === filled['id']) : undefined;
+        if (known?.check !== undefined) filled['check'] = known.check;
       }
       return filled;
     });

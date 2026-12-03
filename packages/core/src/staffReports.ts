@@ -1,5 +1,6 @@
 import { checkScope } from './contexts.js';
 import { ownLineIdsByPerson } from './notices.js';
+import { publicActivityCheck } from './activityCheck.js';
 import { canonicalReasonId, isReasonId, reasonOfCategory } from './reporting.js';
 import type { ReportReason } from './reporting.js';
 import type { SubjectIndex } from './subjects.js';
@@ -65,6 +66,10 @@ export interface StaffReport extends ReportRecord {
    * usable template) or `null` for a report with no ref.
    */
   evidence?: ReportEvidence | null;
+  /**
+   * Set by `cw.reports.get` only: the game record the report cites, `{ id }` (read it with `cw.games.get`), or `null` for a report with no game (a report filed before 0.4.0, or in a room that was not recording one).
+   */
+  game?: ReportGame | null;
   /** Set by `cw.reports.get` only, and only with `desk.surge` on and the person over its threshold: a hint, never a reason to set a report aside. */
   surge?: ReportSurge;
 }
@@ -73,6 +78,13 @@ export interface StaffReport extends ReportRecord {
 export interface ReportEvidence {
   ref: string;
   url: string | null;
+  /** What staff call the link (`reporting.evidenceLabel`, "Match or replay" by default). Set when there is a `url`. */
+  label?: string;
+}
+
+/** The game record a case cites (see {@link StaffReport.game}). */
+export interface ReportGame {
+  id: string;
 }
 
 /** What `reports.list` takes. Every field is optional. */
@@ -165,6 +177,9 @@ export function staffReport(record: ReportRecord, subjects: SubjectIndex): Staff
     urgent: record.urgent === true,
     evidenceRef: record.evidenceRef ?? null,
     filedAfter: record.filedAfter ?? null,
+    gameId: record.gameId ?? null,
+    // The settle's own fields (`pendingFor`, `waitFrom`) stay in storage.
+    ...(record.activityCheck === undefined || record.activityCheck === null ? {} : { activityCheck: publicActivityCheck(record.activityCheck) }),
     handoffAt: record.handoffAt ?? null,
     handoffBy: record.handoffBy ?? null,
     escalatedTo: record.escalatedTo ?? null,

@@ -3,7 +3,9 @@ import type { KeyboardEvent } from 'react';
 import { AiReadSlot } from '../case/AiRead.js';
 import { AskedLine } from '../case/AskedLine.js';
 import { BreakNote } from '../case/BreakNote.js';
+import { ActivityCheckLine } from '../case/ActivityCheck.js';
 import { EvidenceRow } from '../case/EvidenceRow.js';
+import { GameFact } from '../case/GameFact.js';
 import { FiledAfter } from '../case/FiledAfter.js';
 import { SurgeLine } from '../case/SurgeLine.js';
 import { HiddenExcerpt } from '../case/HiddenExcerpt.js';
@@ -78,6 +80,7 @@ function Header({ detail }: { detail: ReportDetail }) {
         <span title={absoluteTime(report.createdAt, locale)}>{t('hub.report.fact.filed', { time: relativeTime(report.createdAt, now(), locale) })}</span>
         <FiledAfter />
         {report.roomId !== '' && <span>{t('hub.report.fact.room', { room: report.roomId })}</span>}
+        <GameFact />
         {entries.map(([key, value]) => (
           <span key={key}>{t('hub.report.fact.tag', { key, value })}</span>
         ))}
@@ -87,6 +90,7 @@ function Header({ detail }: { detail: ReportDetail }) {
       </div>
       <CasePrinciples rule={detail.rule} />
       <EvidenceRow />
+      <ActivityCheckLine />
     </header>
   );
 }

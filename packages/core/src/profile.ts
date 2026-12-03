@@ -9,6 +9,7 @@ import {
   OTHER_REASON_ID,
   REPORT_AFTER_WINDOW_MAX_MS,
   REPORT_AFTER_WINDOW_MIN_MS,
+  REPORT_EVIDENCE_LABEL_MAX,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   REPORT_GROUP_MAX,
@@ -18,7 +19,9 @@ import {
   REPORT_THANKS_MAX,
   fillReporting,
   isEvidenceKind,
+  isEvidenceLabel,
   isReasonId,
+  isReportCheck,
   resolveReporting,
 } from './reporting.js';
 import type { ReportingSettings, ResolvedReporting } from './reporting.js';
@@ -41,6 +44,8 @@ import type { NameSettings, ResolvedNames } from './names.js';
 import { checkSignalFeeds, resolveSignals } from './signals.js';
 import type { ResolvedSignals, SignalFeeds, SignalSettings } from './signals.js';
 import { resolveContexts } from './contexts.js';
+import { resolveGames } from './games.js';
+import type { GameSettings, ResolvedGames } from './games.js';
 import type { ContextSettings, ResolvedContexts } from './contexts.js';
 import { ProfileError } from './profileError.js';
 import { resolveTeamNotes } from './teamNotes.js';
@@ -231,6 +236,13 @@ export interface ModerationProfile extends ModerationProfileBase {
    * never holds it and the hub only lists it. A room tagged with a name that is not declared refuses every line. See {@link ContextSettings}.
    */
   contexts?: Record<string, ContextSettings>;
+  /**
+   * Game records (0.4.0, `cw.games`): how many people make a game worth recording (`minPeople`), how short a disconnect folds into a blip (`blipMs`), whether the kit records the removal signals from the events
+   * (`signals`), the activity check's numbers (`idleMs`: how long the table waiting on a seat counts as idle, 60 s by default; `minCheckMs`: how much play it takes before a report can be called not
+   * supported, 5 minutes; `settleMs`: how long a check that could still change waits before it settles, `idleMs` plus 30 s, never less than `idleMs`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
+   * See {@link GameSettings}.
+   */
+  games?: GameSettings;
 }
 
 /**
@@ -298,6 +310,8 @@ export interface ResolvedProfile extends ModerationProfileBase {
   teamNotes: TeamNote[];
   /** The declared contexts, validated, with the labels filled in (`{}` when none). Code only: a stored layer never changes it. */
   contexts: ResolvedContexts;
+  /** The game record settings in force, every field filled in. Code only: a stored layer never changes it. */
+  games: ResolvedGames;
 }
 
 /** @deprecated The same as {@link ModerationProfile}, which now has the two fields optional. */
@@ -345,12 +359,13 @@ const TOP_KEYS = [
   'rooms',
   'teamNotes',
   'contexts',
+  'games',
   'levels',
   'guidelines',
 ] as const;
 /** Top-level keys that may be left out (the kit falls back to its defaults). */
 const RULE_LIST_KEYS: readonly string[] = ['areaRules', 'severeRules'];
-const OPTIONAL_TOP_KEYS: readonly string[] = [...RULE_LIST_KEYS, 'durations', 'customDuration', 'reporting', 'ai', 'pace', 'signals', 'appeals', 'names', 'filters', 'desk', 'safety', 'rooms', 'teamNotes', 'contexts'];
+const OPTIONAL_TOP_KEYS: readonly string[] = [...RULE_LIST_KEYS, 'durations', 'customDuration', 'reporting', 'ai', 'pace', 'signals', 'appeals', 'names', 'filters', 'desk', 'safety', 'rooms', 'teamNotes', 'contexts', 'games'];
 const AI_KEYS = ['level', 'learn', 'dailyCalls', 'actExcludeRules'] as const;
 /** The most rule numbers `areaRules` or `severeRules` may list. */
 export const MAX_RULE_LIST = 100;
@@ -520,9 +535,9 @@ function validateGuidelines(v: unknown, path: string): void {
   }
 }
 
-const REPORTING_KEYS = ['flow', 'reasons', 'thanks', 'evidenceUrl', 'afterWindowMs'] as const;
-const REASON_KEYS = ['id', 'label', 'hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'] as const;
-const REASON_OPTIONAL: readonly string[] = ['hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'];
+const REPORTING_KEYS = ['flow', 'reasons', 'thanks', 'evidenceUrl', 'evidenceLabel', 'afterWindowMs'] as const;
+const REASON_KEYS = ['id', 'label', 'hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence', 'check'] as const;
+const REASON_OPTIONAL: readonly string[] = ['hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence', 'check'];
 
 /** A line of text of `min` to `max` characters (not blank when `min` is 1). */
 function lineOf(v: unknown, path: string, min: 0 | 1, max: number): void {
@@ -563,6 +578,9 @@ function validateReporting(v: unknown, path: string): void {
   if (Object.hasOwn(rep, 'flow')) oneOf(rep['flow'], `${path}.flow`, REPORT_FLOWS, "must be 'one_tap', 'reason_first' or 'reason_required'");
   if (Object.hasOwn(rep, 'thanks')) lineOf(rep['thanks'], `${path}.thanks`, 1, REPORT_THANKS_MAX);
   if (Object.hasOwn(rep, 'evidenceUrl') && rep['evidenceUrl'] !== null) httpsUrl(rep['evidenceUrl'], `${path}.evidenceUrl`, REPORT_EVIDENCE_URL_MAX, true);
+  if (Object.hasOwn(rep, 'evidenceLabel') && !isEvidenceLabel(rep['evidenceLabel'])) {
+    fail(`${path}.evidenceLabel`, `must be plain text of 1 to ${REPORT_EVIDENCE_LABEL_MAX} characters, on one line, with no markup`);
+  }
   if (Object.hasOwn(rep, 'afterWindowMs')) {
     const ms = rep['afterWindowMs'];
     if (typeof ms !== 'number' || !Number.isInteger(ms) || ms < REPORT_AFTER_WINDOW_MIN_MS || ms > REPORT_AFTER_WINDOW_MAX_MS) {
@@ -600,6 +618,9 @@ function validateReporting(v: unknown, path: string): void {
     }
     if (Object.hasOwn(reason, 'evidence') && reason['evidence'] !== null && !isEvidenceKind(reason['evidence'])) {
       fail(`${ip}.evidence`, "must be 'chat', 'play', 'name' or null");
+    }
+    if (Object.hasOwn(reason, 'check') && reason['check'] !== null && !isReportCheck(reason['check'])) {
+      fail(`${ip}.check`, "must be 'activity' or null");
     }
   });
   const on = (r: unknown): boolean => !isPlain(r) || r['enabled'] !== false;
@@ -660,6 +681,7 @@ export function validateProfile(value: unknown): asserts value is ModerationProf
   if (Object.hasOwn(p, 'rooms')) resolveRooms(p['rooms'] as RoomsSettings, 'profile.rooms');
   if (Object.hasOwn(p, 'teamNotes')) resolveTeamNotes(p['teamNotes'] as TeamNote[], 'profile.teamNotes');
   if (Object.hasOwn(p, 'contexts')) resolveContexts(p['contexts'] as Record<string, ContextSettings>, 'profile.contexts');
+  if (Object.hasOwn(p, 'games')) resolveGames(p['games'] as GameSettings, 'profile.games');
 
   const prof = obj(p['profanity'], 'profile.profanity', PROFANITY_KEYS);
   oneOf(prof['mode'], 'profile.profanity.mode', PROFANITY_MODES, "must be 'allow', 'star' or 'refuse'");
@@ -782,6 +804,7 @@ function finalize(value: unknown): ResolvedProfile {
     setOwn(copy, 'rooms', resolveRooms(copy['rooms'] as RoomsSettings | undefined, 'profile.rooms'));
     setOwn(copy, 'teamNotes', resolveTeamNotes(copy['teamNotes'] as TeamNote[] | undefined, 'profile.teamNotes'));
     setOwn(copy, 'contexts', resolveContexts(copy['contexts'] as Record<string, ContextSettings> | undefined, 'profile.contexts'));
+    setOwn(copy, 'games', resolveGames(copy['games'] as GameSettings | undefined, 'profile.games'));
   }
   return deepFreeze(copy as ResolvedProfile);
 }
@@ -807,6 +830,7 @@ export function withDurationDefaults(p: ModerationProfile): ResolvedProfile {
     rooms: resolveRooms(p.rooms),
     teamNotes: resolveTeamNotes(p.teamNotes),
     contexts: resolveContexts(p.contexts),
+    games: resolveGames(p.games),
   };
 }
 

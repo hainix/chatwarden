@@ -50,6 +50,7 @@ export function reportsContract(name: string, make: () => Store): void {
           scope: null,
           entity: null,
           filedAfter: null,
+          gameId: null,
           handoffAt: null,
           handoffBy: null,
           escalatedTo: null,
@@ -77,6 +78,173 @@ export function reportsContract(name: string, make: () => Store): void {
         const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.filedAfter]));
         expect(listed.get('r1')).toBe(NOW - 3_600_000);
         expect(listed.get('r2')).toBeNull();
+      });
+
+      it('gameId (the game record a report cites) round-trips; a report without one reads null, and an empty list read carries it too', () => {
+        const s = make();
+        expect(s.insertReport(report({ id: 'r1', gameId: 'game_1:a-b.c' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r3', roomId: 'ROOM3', gameId: null }))).toBe(true);
+        expect(s.loadReport('r1')?.gameId).toBe('game_1:a-b.c');
+        expect(s.loadReport('r2')?.gameId).toBeNull();
+        expect(s.loadReport('r3')?.gameId).toBeNull();
+        const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.gameId]));
+        expect(listed.get('r1')).toBe('game_1:a-b.c');
+        expect(listed.get('r2')).toBeNull();
+        expect(s.listReportsByPerson([report().targetSubject], 10).find((r) => r.id === 'r1')?.gameId).toBe('game_1:a-b.c');
+      });
+
+      it('activityCheck (the check made when the report was filed) round-trips through every read; a report without one reads none', () => {
+        const s = make();
+        const check = {
+          verdict: 'supports' as const,
+          why: 'idle' as const,
+          idleStretches: 3,
+          longestIdleMs: 250_000,
+          awayMs: 61_000,
+          playedMs: 1_320_000,
+          window: { from: NOW - 1_320_000, to: NOW },
+        };
+        expect(s.insertReport(report({ id: 'r1', activityCheck: check }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r3', roomId: 'ROOM3', activityCheck: null }))).toBe(true);
+        expect(s.loadReport('r1')?.activityCheck).toEqual(check);
+        expect(s.loadReport('r2')?.activityCheck ?? null).toBeNull();
+        expect(s.loadReport('r3')?.activityCheck ?? null).toBeNull();
+        const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.activityCheck ?? null]));
+        expect(listed.get('r1')).toEqual(check);
+        expect(listed.get('r2')).toBeNull();
+        expect(s.listReportsByPerson([report().targetSubject], 10).find((r) => r.id === 'r1')?.activityCheck).toEqual(check);
+        expect(s.loadReportInScope?.('r1', ['creator:alice'])?.activityCheck ?? null).toBeNull();
+      });
+
+      it('every verdict and why the check can carry is stored as given, zeros included', () => {
+        const s = make();
+        const unclear = { verdict: 'unclear' as const, why: 'no_game' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0, window: { from: NOW, to: NOW } };
+        expect(s.insertReport(report({ id: 'r1', activityCheck: unclear }))).toBe(true);
+        expect(s.loadReport('r1')?.activityCheck).toEqual(unclear);
+        const whys = ['idle', 'away', 'left', 'timed_out', 'active', 'not_tracked', 'too_short', 'no_game'] as const;
+        whys.forEach((why, i) => {
+          const c = { ...unclear, verdict: why === 'active' ? ('contradicts' as const) : ('supports' as const), why };
+          expect(s.insertReport(report({ id: `w${i}`, roomId: `ROOMW${i}`, activityCheck: c }))).toBe(true);
+          expect(s.loadReport(`w${i}`)?.activityCheck).toEqual(c);
+        });
+      });
+
+      it('the stored check is a copy: changing what was inserted or what was read changes nothing stored', () => {
+        const s = make();
+        const check = { verdict: 'contradicts' as const, why: 'active' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 600_000, window: { from: NOW - 600_000, to: NOW } };
+        s.insertReport(report({ id: 'r1', activityCheck: check }));
+        check.playedMs = 1;
+        check.window.to = 0;
+        const read = s.loadReport('r1')!;
+        expect(read.activityCheck).toMatchObject({ playedMs: 600_000, window: { from: NOW - 600_000, to: NOW } });
+        read.activityCheck!.playedMs = 2;
+        expect(s.loadReport('r1')?.activityCheck?.playedMs).toBe(600_000);
+      });
+
+      describe('a pending activity check (fix round 1)', () => {
+        const pending = (settleAt: number) => ({
+          verdict: 'pending' as const,
+          why: 'checking' as const,
+          idleStretches: 0,
+          longestIdleMs: 0,
+          awayMs: 10_000,
+          playedMs: 600_000,
+          window: { from: NOW - 600_000, to: NOW },
+          settleAt,
+        });
+        const settled = { verdict: 'supports' as const, why: 'away' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 100_000, playedMs: 600_000, window: { from: NOW - 600_000, to: NOW } };
+
+        it('a pending check round-trips with its settleAt', () => {
+          const s = make();
+          expect(s.insertReport(report({ id: 'r1', activityCheck: pending(NOW + 90_000) }))).toBe(true);
+          expect(s.loadReport('r1')?.activityCheck).toEqual(pending(NOW + 90_000));
+        });
+
+        it('settleActivityCheck replaces a pending check, once, and answers true', () => {
+          const s = make();
+          s.insertReport(report({ id: 'r1', activityCheck: pending(NOW + 90_000) }));
+          expect(s.settleActivityCheck?.('r1', settled)).toBe(true);
+          expect(s.loadReport('r1')?.activityCheck).toEqual(settled);
+          expect(s.loadReport('r1')?.activityCheck).not.toHaveProperty('settleAt');
+        });
+
+        it('refuses to change a settled check, a report with no check, and an unknown report (false, nothing changes)', () => {
+          const s = make();
+          s.insertReport(report({ id: 'r1', activityCheck: pending(NOW + 90_000) }));
+          s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }));
+          s.insertReport(report({ id: 'r3', roomId: 'ROOM3', activityCheck: settled }));
+          const other = { ...settled, verdict: 'contradicts' as const, why: 'active' as const, awayMs: 0 };
+          expect(s.settleActivityCheck?.('r1', settled)).toBe(true);
+          expect(s.settleActivityCheck?.('r1', other)).toBe(false);
+          expect(s.settleActivityCheck?.('r2', settled)).toBe(false);
+          expect(s.settleActivityCheck?.('r3', other)).toBe(false);
+          expect(s.settleActivityCheck?.('nope', settled)).toBe(false);
+          expect(s.loadReport('r1')?.activityCheck).toEqual(settled);
+          expect(s.loadReport('r2')?.activityCheck ?? null).toBeNull();
+          expect(s.loadReport('r3')?.activityCheck).toEqual(settled);
+        });
+
+        it('touches nothing else of the report', () => {
+          const s = make();
+          s.insertReport(report({ id: 'r1', gameId: 'g1', activityCheck: pending(NOW + 90_000) }));
+          const before = s.loadReport('r1')!;
+          s.settleActivityCheck?.('r1', settled);
+          expect(s.loadReport('r1')).toEqual({ ...before, activityCheck: settled });
+        });
+
+        it('is undone with its transaction', () => {
+          const s = make();
+          s.insertReport(report({ id: 'r1', activityCheck: pending(NOW + 90_000) }));
+          expect(() =>
+            s.transaction(() => {
+              s.settleActivityCheck?.('r1', settled);
+              throw new Error('undo');
+            }),
+          ).toThrow('undo');
+          expect(s.loadReport('r1')?.activityCheck?.verdict).toBe('pending');
+        });
+
+        it('listPendingActivityChecks gives the due pending ones, oldest first, and only those', () => {
+          const s = make();
+          s.insertReport(report({ id: 'a', roomId: 'RA', createdAt: NOW - 3000, activityCheck: pending(NOW - 10) }));
+          s.insertReport(report({ id: 'b', roomId: 'RB', createdAt: NOW - 2000, activityCheck: pending(NOW) }));
+          s.insertReport(report({ id: 'c', roomId: 'RC', createdAt: NOW - 1000, activityCheck: pending(NOW + 1) }));
+          s.insertReport(report({ id: 'd', roomId: 'RD', createdAt: NOW - 2500, activityCheck: settled }));
+          s.insertReport(report({ id: 'e', roomId: 'RE', createdAt: NOW - 2400 }));
+          s.insertReport(report({ id: 'f', roomId: 'RF', createdAt: NOW - 9_000_000, activityCheck: pending(NOW - 10) }));
+          expect(ids(s.listPendingActivityChecks?.(NOW - 100_000, NOW, 10) ?? [])).toEqual(['a', 'b']);
+          expect(ids(s.listPendingActivityChecks?.(NOW - 10_000_000, NOW, 10) ?? [])).toEqual(['f', 'a', 'b']);
+          expect(ids(s.listPendingActivityChecks?.(NOW - 100_000, NOW, 1) ?? [])).toEqual(['a']);
+          expect(ids(s.listPendingActivityChecks?.(NOW - 100_000, NOW + 5, 10) ?? [])).toEqual(['a', 'b', 'c']);
+          expect(s.listPendingActivityChecks?.(NOW - 100_000, NOW - 100, 10)).toEqual([]);
+        });
+
+        it('what it lists is the whole record, with its check, and settling takes it off the list', () => {
+          const s = make();
+          s.insertReport(report({ id: 'a', createdAt: NOW - 3000, gameId: 'g9', activityCheck: pending(NOW - 10) }));
+          const [row] = s.listPendingActivityChecks?.(NOW - 100_000, NOW, 10) ?? [];
+          expect(row).toMatchObject({ id: 'a', gameId: 'g9', roomId: 'ROOM1', targetSubject: 's_tgt', activityCheck: pending(NOW - 10) });
+          s.settleActivityCheck?.('a', settled);
+          expect(s.listPendingActivityChecks?.(NOW - 100_000, NOW, 10)).toEqual([]);
+        });
+      });
+
+      it('a check does not change the duplicate check or the other columns', () => {
+        const s = make();
+        const check = { verdict: 'unclear' as const, why: 'too_short' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 5, window: { from: NOW - 5, to: NOW } };
+        expect(s.insertReport(report({ id: 'r1', gameId: 'g1', activityCheck: check }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2' }))).toBe(false);
+        expect(s.loadReport('r1')).toMatchObject({ gameId: 'g1', note: 'rude', activityCheck: check });
+      });
+
+      it('a game id does not change the duplicate check or the other columns', () => {
+        const s = make();
+        const r = report({ id: 'r1', gameId: 'g1', filedAfter: NOW - 1 });
+        expect(s.insertReport(r)).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', gameId: 'g2' }))).toBe(false);
+        expect(s.loadReport('r1')).toMatchObject({ reporterSubject: r.reporterSubject, targetSubject: r.targetSubject, gameId: 'g1', filedAfter: NOW - 1 });
       });
 
       it('a report filed after the game keeps its other columns as for any report (reporter, target, excerpt, people, tags)', () => {

@@ -25,6 +25,7 @@ export const PRIVACY_CATEGORIES = [
   'audit',
   'holds',
   'pace',
+  'game_records',
 ] as const;
 export type PrivacyCategory = (typeof PRIVACY_CATEGORIES)[number];
 
@@ -47,6 +48,7 @@ export type PrivacyClock =
   | 'appealsMs'
   | 'blockedNamesMs'
   | 'subjectsMs'
+  | 'gamesMs'
   | null;
 
 /**
@@ -291,6 +293,18 @@ export const PRIVACY_REGISTRY: readonly PrivacyRule[] = [
     subjectColumns: ['kit_pace.who'],
     subjectJsonColumns: [],
   },
+  {
+    category: 'game_records',
+    tables: ['kit_games', 'kit_game_seats'],
+    export: 'The games the person sat in (cw.games): when each began and ended, the seat they held and how it ended (won, conceded, left, timed out, forfeited, removed by the host, a vote, staff or the server, or a bot played it). Never another player, a name, the room, a vote or the chat.',
+    eraseSafety: 'The seats of the person stay in the timeline of each game they sat in, with the name replaced by [erased] and no person attached; the lookup that finds their games is deleted. The rest of the record is not about them and stays.',
+    eraseNone: 'The seats of the person stay in the timeline of each game they sat in, with the name replaced by [erased] and no person attached; the lookup that finds their games is deleted. The rest of the record is not about them and stays.',
+    retention: 'gamesMs',
+    retentionNote: 'A game record is deleted once it is older than retention.gamesMs (7 days by default) after its last event, or retention.citedGamesMs (90 days by default) after a report cited it; the later of the two applies.',
+    jsonColumns: ['kit_games.seats_json'],
+    subjectColumns: ['kit_game_seats.subject'],
+    subjectJsonColumns: [],
+  },
 ];
 
 /**
@@ -349,6 +363,8 @@ export const NO_PERSON_JSON_COLUMNS: Readonly<Record<string, string>> = {
   'kit_pace.recent_json': 'Short fingerprints (16 hex characters) of the player\'s last lines in one room, with the time of each: never the text, never a person. The row\'s own `who` column is the person, and it is erased with the person.',
   'kit_reports.tags_json': 'The room tags the game gave (mode, region): never a person.',
   'kit_evidence_snapshots.tags_json': 'The room tags the game gave when the snapshot was taken (mode, region): never a person.',
+  'kit_games.events_json': 'What the game server witnessed, by seat id (p1, p2): kinds, reason codes, times and chat snapshot ids. Seats are labels the game gave, never a subject id, a name or a line.',
+  'kit_games.tags_json': 'The room tags the game gave when it started (mode, region): never a person.',
   'kit_reports.entity_json': 'The clan, guild or team a report names (kind, the id the game gave it, label): no subject id. A label may be a name a player chose, so it is cleared when the reporter is erased and goes with the report when its target is.',
   'kit_audit.before_json': 'The earlier value of a changed setting: settings only.',
   'kit_audit.after_json': 'The new value of a changed setting: settings only.',
@@ -508,6 +524,11 @@ export interface SubjectExport {
    * line, the room, the tags, a handle or the snapshot's id. Optional (0.3.0 added it to a published shape): a store that omits it means none, and the kit's own stores always emit it.
    */
   snapshots?: Array<{ createdAt: number; lines: Array<{ ts: number; text: string }> }>;
+  /**
+   * The games the person sat in (`cw.games`), newest first, one entry per seat: when the game began and ended (null while it ran), the seat's id and how it ended (`gameSeatOutcome`). Never another
+   * player, a handle, the room, the tags, a vote, a snapshot or the game's id. Optional (0.4.0 added it to a published shape): a store that omits it means none, and the kit's own stores always emit it.
+   */
+  games?: Array<{ startedAt: number; endedAt: number | null; seat: string; outcome: string }>;
   truncated: string[];
 }
 
@@ -538,6 +559,8 @@ export interface PrivacyExport {
     pace: SubjectExport['pace'];
     /** Present when the store reports it (the kit's own stores always do). */
     snapshots?: SubjectExport['snapshots'];
+    /** Present when the store reports it (the kit's own stores always do). */
+    games?: SubjectExport['games'];
   };
   truncated: string[];
   /** What the kit does not put in an export, and why (from the registry). */

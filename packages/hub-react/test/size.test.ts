@@ -32,7 +32,11 @@ const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 // Raised to 112 KB at 0.2.0 (the urgent lane, the desk, the careful view and rooms), by the same rule: the first load gains the urgent chip and pin, the case menu and strip, the
 // staff-workflow row word, filter and Overview line, the second look's line and form, the care reader and the words of all of it (the English catalog is eager): about 6 KB over the
 // 96 KB it had reached (measured 102,330 gzipped after the desk). The "What to do" panel, the thread, Insights, the Safety, Desk and Rooms panels and the careful view's panel are lazy.
-const BUDGET = 112 * 1024;
+// Raised to 124 KB at 0.4.0 (game records, 2026-12-03), by the same rule: the first load gains the case's two game facts (the Game record link and the Activity check in plain words), the Simple card's
+// one-tap dismissal when the record shows they were playing, the routes, the Games rail and More entries, the wire types, the evidence label, and the words of all of it (the English catalog is eager): 114,136 -> 118,096
+// gzipped (about 4 KB), over a first load that had 0.5 KB of room left. The Game record, the Games lookup, the Person page's Recent games and every seat, vote and timeline part are lazy chunks.
+// Lowered from 124 to 120 KB at the 0.4.0 final review (2026-12-03): the first load measured 118,563 bytes gzipped, so the 124 KB left 6 KB of room nobody had asked for. 120 KB keeps 2.3 KB.
+const BUDGET = 120 * 1024;
 const ENTRY_BUDGET = 52 * 1024;
 
 async function bundle() {

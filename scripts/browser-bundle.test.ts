@@ -15,6 +15,10 @@
 // through `withMemorySignals`), and the plugin keeps that import, its names in `export * as core` and `withMemorySignals` out of the size build.
 // The declarations (profile.signals validation) and the pacer stay in: the profile and the chat path need them.
 //
+// The game record service (core/src/gameService.ts, `cw.games`) is server-only the same way: the kit loads it with a dynamic `import()` only for a store that has the game methods (both
+// bundled stores do, so the in-memory store loads it on a server), and the size build leaves that import out: `cw.games` is then the inert answer (core/src/gameInert.ts). The settings
+// (core/src/games.ts, the profile's `games` section) stay in: the profile validates with them.
+//
 // The AI module (core/src/ai, the fake adapter, the hub's ranking) is SERVER-ONLY: a page that shows the hub or runs the kit with no AI does not
 // carry it. So the size build leaves it out the way an adopter's bundler would: the kit loads the AI service with a dynamic `import()` only when
 // it is given an adapter, and the hub loads its ranking the same way; the plugin below keeps those (and the actor, `aiActor/service`, which the kit loads only when the code asks for acting) as dynamic imports outside the bundle, and
@@ -56,7 +60,13 @@ const CHAT_ENTRY = fileURLToPath(new URL('./browser-entry-chat.ts', import.meta.
 // Raised to 224 KB at 0.2.0 (rooms, names and languages): the chat path gains phrase books and the phrase-only room, the names path gains reserved names (the skeleton and the whole-word comparison)
 // and report entities, and the matcher gains the unspaced-script path (the runs, the clusters and the segmenter glue, about 3 KB gzip); the bundle measured 197.3 KB gzip just before this raise.
 // Still a guard against large accidental growth, not small features.
-const SIZE_BUDGET_GZIP = 224 * 1024;
+// Raised to 232 KB at 0.4.0 (game records): the 0.3.0 build measured 223.7 KB gzip, 0.3 KB under the old budget. The profile's `games` section (validation and the id grammars), the inert
+// `cw.games`, the game outcome words and the privacy registry's new category add about 2.5 KB gzip with the game service left out of the build (measured by bundling core and the in-memory
+// store from source, with and without them); the service itself would add about 5 KB more, which is why it is left out like the signal service. Still a guard against large accidental growth.
+// Raised to 248 KB at the 0.4.0 final review (2026-12-03), by the owner's rule (2026-11-12: "size doesn't really matter. just up the limit generously"): measured 233.6 KB gzip from the built
+// packages (the hub's English catalog, with the game screens' words, is part of it: about 140 KB of source). The game service is still left out of the build (checked below: it is a dynamic import,
+// not an input); the growth is words, wire types and the activity check's small reads.
+const SIZE_BUDGET_GZIP = 248 * 1024;
 
 /**
  * The browser build without the server-only AI module, as a bundler that splits at `import()` gives a page that never passes an adapter:
@@ -83,7 +93,7 @@ const withoutServerOnlyAi: Plugin = {
     }));
     // The two places that load AI code on demand are left out: the import() resolves to an empty stub (a bundler that splits would make it a
     // chunk nobody asks for; a stub keeps this one a single script that runs in the vm, with no `require` shim).
-    b.onResolve({ filter: /^\.\/(?:ai\/(?:service|rank)|aiActor\/service|signalService)\.js$/ }, (args) => (args.kind === 'dynamic-import' ? { path: args.path, namespace: LEFT_OUT } : undefined));
+    b.onResolve({ filter: /^\.\/(?:ai\/(?:service|rank)|aiActor\/service|signalService|gameService)\.js$/ }, (args) => (args.kind === 'dynamic-import' ? { path: args.path, namespace: LEFT_OUT } : undefined));
     b.onLoad({ filter: /.*/, namespace: LEFT_OUT }, () => ({ contents: 'export const leftOut = true;', loader: 'js' }));
   },
 };
@@ -427,6 +437,47 @@ describe('browser bundle: the server-only AI module', () => {
   });
 });
 
+// The game record service is server-only like the signal service, so the size build must not hold it. The markers are log event names only the service writes.
+const GAME_MARKERS = ['chatwarden.game_failed', 'chatwarden.game_signal_failed'];
+
+describe('browser bundle: the server-only game record service', () => {
+  it('the size build holds no game service, only the inert answer and the settings', () => {
+    for (const marker of GAME_MARKERS) {
+      // Booleans, so a failure never prints the bundle.
+      expect(esm.includes(marker), `${marker} in the ESM build`).toBe(false);
+      expect(iife.includes(marker), `${marker} in the IIFE build`).toBe(false);
+    }
+    const inputs = inputsOf(metafile);
+    expect(inputs).not.toContain('packages/core/dist/src/gameService.js');
+    expect(inputs).toContain('packages/core/dist/src/gameInert.js');
+    expect(inputs).toContain('packages/core/dist/src/games.js');
+  });
+
+  it('is loaded on demand: the kit reaches the service through a dynamic import() only, and nothing else imports it', () => {
+    const imports = (file: string) => metafile.inputs[file]?.imports ?? [];
+    const toService = imports('packages/core/dist/src/chatwarden.js').filter((i) => i.path.endsWith('/gameService.js'));
+    expect(toService).toMatchObject([{ path: `${LEFT_OUT}:./gameService.js`, kind: 'dynamic-import', original: './gameService.js' }]);
+    const all = Object.entries(metafile.inputs).flatMap(([file, v]) => v.imports.map((i) => ({ file, ...i })));
+    expect(all.filter((i) => /\/gameService\.js$/.test(i.path) && i.kind !== 'dynamic-import')).toEqual([]);
+    expect(esm).not.toMatch(/\bfrom\s*["']\.\/gameService\.js["']/);
+  });
+
+  it('the guard is not vacuous: the same entry built WITH the service holds the markers and the module file', () => {
+    for (const marker of GAME_MARKERS) {
+      expect(aiEsm.includes(marker), `${marker} in the ESM build with the game service`).toBe(true);
+      expect(aiIife.includes(marker), `${marker} in the IIFE build with the game service`).toBe(true);
+    }
+    expect(inputsOf(aiMetafile)).toContain('packages/core/dist/src/gameService.js');
+  });
+
+  it('with the service left out the kit still runs: cw.games answers as if there were no games', async () => {
+    const ctx = browserContext();
+    run(ctx, iife);
+    const out = JSON.parse(await run<Promise<string>>(ctx, GAMES_INERT_SCENARIO)) as { started: unknown; noted: boolean; list: unknown[] };
+    expect(out).toEqual({ started: null, noted: false, list: [] });
+  });
+});
+
 // The signal service is server-only like the AI, so the size build must not hold any of it. The markers live only in the service and the
 // in-memory store's opt-in methods (log event names the service writes, and the opt-in function's name).
 const SIGNAL_MARKERS = ['chatwarden.signal_refused', 'chatwarden.signal_age_failed', 'withMemorySignals'];
@@ -745,6 +796,24 @@ const SIGNAL_SCENARIO = `(async () => {
   const refused = cw.chat.accept('room', 'a', 'second line');
   const recorded = cw.signals.record({ kind: 'muted_by_player', subject, by: { clientKey: 'key-b' } });
   const out = { recorded, counts: cw.signals.counts(subject).map((c) => ({ kind: c.kind, distinct: c.distinct })), refused };
+  cw.close();
+  return JSON.stringify(out);
+})()`;
+
+// `cw.games` on the size build (the game service left out): the kit runs, and a game is simply not recorded.
+const GAMES_INERT_SCENARIO = `(async () => {
+  const { createChatwarden } = CW.core;
+  const { MemoryStore } = CW.storeMemory;
+  const clock = { t: 1800000000000, now() { return this.t; } };
+  const cw = await createChatwarden({ store: new MemoryStore(), secret: 'games-off', platform: { identify: (ctx) => ctx }, clock, retention: false, logger: { warn: () => undefined } });
+  cw.rooms.seat('room', 'a', { clientKey: 'key-a' }, 'A');
+  cw.rooms.seat('room', 'b', { clientKey: 'key-b' }, 'B');
+  const out = {
+    started: cw.games.start('room'),
+    noted: cw.games.note('room', { kind: 'disconnected', seat: 'a' }),
+    list: cw.games.list({}),
+  };
+  cw.rooms.close('room');
   cw.close();
   return JSON.stringify(out);
 })()`;

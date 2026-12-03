@@ -54,7 +54,7 @@ export interface ModeratorGuideOptions {
 export interface PolicyJson {
   version: 1;
   /** With `durations` and `customDuration` filled in, so a profile written for 0.1.1 reads back with the two new keys. */
-  profile: Omit<ResolvedProfile, 'ai' | 'pace' | 'signals' | 'appeals' | 'names' | 'filters' | 'desk' | 'safety' | 'rooms' | 'teamNotes'>;
+  profile: Omit<ResolvedProfile, 'ai' | 'pace' | 'signals' | 'appeals' | 'names' | 'filters' | 'desk' | 'safety' | 'rooms' | 'teamNotes' | 'games'>;
   /** Every rule, retired ones included, in number order. */
   rules: CommunityRule[];
 }
@@ -757,8 +757,8 @@ export function agentBrief(policy: DocumentPolicy): string {
  */
 export function policyJson(policy: DocumentPolicy): PolicyJson {
   const snapshot = checkPolicy(policy);
-  // The AI, pace, signal, appeal, name, filter, desk, safety and room settings are runtime switches, not policy text (the safety contact line and the team notes are for staff only): the document tools never carry them.
-  const profile: Omit<ResolvedProfile, 'ai' | 'pace' | 'signals' | 'appeals' | 'names' | 'filters' | 'desk' | 'safety' | 'rooms' | 'teamNotes'> & {
+  // The AI, pace, signal, appeal, name, filter, desk, safety, room and game record (`games`, code only) settings are runtime switches, not policy text (the safety contact line and the team notes are for staff only): the document tools never carry them.
+  const profile: Omit<ResolvedProfile, 'ai' | 'pace' | 'signals' | 'appeals' | 'names' | 'filters' | 'desk' | 'safety' | 'rooms' | 'teamNotes' | 'games'> & {
     ai?: unknown;
     pace?: unknown;
     signals?: unknown;
@@ -769,6 +769,7 @@ export function policyJson(policy: DocumentPolicy): PolicyJson {
     safety?: unknown;
     rooms?: unknown;
     teamNotes?: unknown;
+    games?: unknown;
   } =
     structuredClone(snapshot.profile);
   delete profile.ai;
@@ -781,6 +782,7 @@ export function policyJson(policy: DocumentPolicy): PolicyJson {
   delete profile.safety;
   delete profile.rooms;
   delete profile.teamNotes;
+  delete profile.games;
   return { version: 1, profile, rules: snapshot.rules.all() };
 }
 

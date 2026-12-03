@@ -11,6 +11,7 @@ const PATHS: Record<IconName, string[]> = {
   blocked: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'm6 6 12 12'],
   terms: ['M4 7h16M7 12h10M10 17h4'],
   gaps: ['M12 3v18M3 12h18'],
+  games: ['M5 5h14v14H5z', 'M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01'],
   audit: ['M6 3h9l3 3v15H6z', 'M9 11h6M9 15h6'],
   guide: ['M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z', 'M5 17a3 3 0 0 1 3-3h11'],
   settings: ['M4 7h10M18 7h2M4 17h2M10 17h10', 'M16 5v4M8 15v4'],

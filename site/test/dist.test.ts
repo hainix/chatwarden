@@ -197,7 +197,9 @@ describe('built dist', () => {
   // editors, the first-run panel and the case disclosure with their English words (eager, as above), and the kit's evidence kind, recommendations, principles block and identity age-out.
   const DEMO_JS_GZ = 240 * 1024;
   // Raised to 18 KB at 0.1.13 (same rule: raised generously, never trimmed): measured 16,495 bytes, the gate table and the do-not-automate line, and the global `.cw-scroll` rule.
-  const DEMO_CSS_GZ = 18 * 1024;
+  // Raised to 24 KB at 0.4.0 (game records, 2026-12-03), by the owner's rule (2026-11-12: "size doesn't really matter. just up the limit generously"): measured 18,514 bytes gzip. The hub's
+  // stylesheet gained the game screens' styles (the seat list, the timeline, the chips); the screens' code stays lazy (Game and Games are chunks of their own, loaded on demand).
+  const DEMO_CSS_GZ = 24 * 1024;
 
   const STAFF_AND_CLIENT_MARKERS = ['GET /changes', 'POST /cases/next', 'POST /reports/:id/decide', 'GET /policy/profile', 'POST /terms/check', '/cases/:ref/claim', 'HubError', 'The server answered with something the hub cannot read.'];
 

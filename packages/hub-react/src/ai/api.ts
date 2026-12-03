@@ -34,4 +34,6 @@ export interface AiBus {
   edit: MutableRefObject<(() => void) | null>;
   /** The moderator hid the AI on this case (set by the strip): a read that is not shown is not echoed. */
   hidden: MutableRefObject<boolean>;
+  /** The Simple card offers one tap of its own (the game's activity record shows they were playing): the AI's keys A and E do not act. Set by the card. */
+  keysHeld: MutableRefObject<boolean>;
 }

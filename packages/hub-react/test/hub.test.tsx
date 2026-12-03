@@ -71,7 +71,7 @@ describe('Hub: starting up', () => {
 });
 
 describe('Hub: tabs by role', () => {
-  it('a moderator sees Overview, Reports, Blocked, Terms, Rule gaps and Guide, and not Audit', async () => {
+  it('a moderator sees Overview, Reports, Blocked, Terms, Rule gaps and Guide, and not Audit (Games comes with the first game record: games-feature.test.tsx)', async () => {
     const w = await hubWorld({ role: 'moderator' });
     renderHub(w);
     await screen.findByRole('heading', { name: 'Overview' });

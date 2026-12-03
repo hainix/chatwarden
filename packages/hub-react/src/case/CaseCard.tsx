@@ -33,6 +33,7 @@ import { AskedLine } from './AskedLine.js';
 import { BreakNote } from './BreakNote.js';
 import { EvidenceRow } from './EvidenceRow.js';
 import { FiledAfter } from './FiledAfter.js';
+import { GameLines } from './GameFact.js';
 import { SurgeLine } from './SurgeLine.js';
 import { HiddenExcerpt } from './HiddenExcerpt.js';
 import { CaseMenu } from './CaseMenu.js';
@@ -216,7 +217,7 @@ export function CaseCard() {
   const readOnly = holder.kind === 'other';
   // What the card offers as one tap, and when it may be sent (the case is open, read, fresh, and nothing is waiting). The same rule the
   // Detailed bar uses; the card sends each through the hold and goes on to the next case.
-  const q = useQuickActions({ paused: elseOpen, refresh: true });
+  const q = useQuickActions({ paused: elseOpen, refresh: true, activity: true });
   const parts = usePreviewParts(report);
   // Simple's digits act at once unless the moderator turned Quick keys off (Ctrl+Enter stays the suggested step either way).
   const digits = useQuickKeys('simple').on;
@@ -226,6 +227,15 @@ export function CaseCard() {
   const quick = q.warning;
   // The AI's suggestion stands in for the ladder's step when it can be accepted: the same button, the same keys, the same hold.
   const aiOk = q.aiOk;
+  // The game's activity record shows they were playing: the suggestion is a one-tap dismissal with that as its reason (nothing is sent by itself).
+  const playing = q.playing;
+  c.aiBus.keysHeld.current = playing;
+  useEffect(
+    () => () => {
+      c.aiBus.keysHeld.current = false;
+    },
+    [c.aiBus],
+  );
 
   const target = people.find((p) => p.role === 'target');
   const name = target === undefined ? '' : personName(target, people, t);
@@ -333,6 +343,20 @@ export function CaseCard() {
           <Skeleton lines={2} />
         </div>
       );
+    } else if (playing) {
+      suggestion = (
+        <div className="cw-suggest" role="group" aria-labelledby={`${base}-title`}>
+          <h3 id={`${base}-title`} className="cw-sr">
+            {t('hub.decide.suggest.title')}
+          </h3>
+          <div className="cw-suggest-main">
+            <div className="cw-suggest-text">
+              <p className="cw-suggest-label">{t('hub.simple.noAction')}</p>
+              <p className="cw-hint">{q.playingReason}</p>
+            </div>
+          </div>
+        </div>
+      );
     } else if (draft.rulesState === 'failed' && draft.rulesError !== null) {
       suggestion = <ErrorBlock error={draft.rulesError} what={t('hub.state.what.rules')} onRetry={draft.reloadRules} />;
     } else if (draft.rulesState === 'denied') {
@@ -377,8 +401,9 @@ export function CaseCard() {
       );
     decision = (
       <section className="cw-scard-decision" aria-label={t('hub.decide.title')}>
-        {pick.mode !== 'none' && !aiOk && draft.status === 'ready' && <RuleField pick={pick} rules={draft.rules} report={report} />}
+        {pick.mode !== 'none' && !aiOk && !playing && draft.status === 'ready' && <RuleField pick={pick} rules={draft.rules} report={report} />}
         {suggestion}
+        {q.supported && <p className="cw-hint cw-scard-activity">{t('hub.activity.suggest.supports')}</p>}
         {sendError !== null && (
           <div className="cw-error" role="alert" tabIndex={-1} ref={failedRef}>
             <p>{decideErrorText(t, sendError)}</p>
@@ -392,23 +417,31 @@ export function CaseCard() {
         {draft.status === 'ready' && (
           <div className="cw-scard-actions">
             {aiOk && <LazyAiParts part="accept" />}
+            {playing && (
+              <button ref={primaryRef} type="button" className="cw-btn cw-btn--primary" aria-describedby={`${base}-none-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '1' } : {})} onClick={(e) => q.sendPrimary(e)}>
+                <span>{t('hub.simple.noAction')}</span>
+                {kbd('1')}
+              </button>
+            )}
             {!aiOk && one !== null && (
               <button ref={primaryRef} type="button" className="cw-btn cw-btn--primary" aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '1' } : {})} onClick={(e) => q.sendPrimary(e)}>
                 <span>{stepLabel(t, locale, one.choice)}</span>
                 {kbd('1')}
               </button>
             )}
-            <button ref={noActionRef} type="button" className="cw-btn" aria-describedby={`${base}-none-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '2' } : {})} onClick={(e) => q.sendDismiss(e)}>
-              <span>{t('hub.simple.noAction')}</span>
-              {kbd('2')}
-            </button>
+            {!playing && (
+              <button ref={noActionRef} type="button" className="cw-btn" aria-describedby={`${base}-none-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '2' } : {})} onClick={(e) => q.sendDismiss(e)}>
+                <span>{t('hub.simple.noAction')}</span>
+                {kbd('2')}
+              </button>
+            )}
             {quick !== null && (
               <button ref={quickRef} type="button" className="cw-btn" aria-describedby={`${base}-warn-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '3' } : {})} onClick={(e) => q.sendWarning(e)}>
                 <span>{stepLabel(t, locale, quick.choice)}</span>
                 {kbd('3')}
               </button>
             )}
-            <button ref={elseRef} type="button" className={one === null ? 'cw-btn cw-btn--primary' : 'cw-btn'} onClick={openElse}>
+            <button ref={elseRef} type="button" className={one === null && !playing ? 'cw-btn cw-btn--primary' : 'cw-btn'} onClick={openElse}>
               {t('hub.simple.else')}
             </button>
             <p id={`${base}-none-hint`} className="cw-sr">
@@ -421,7 +454,7 @@ export function CaseCard() {
             )}
           </div>
         )}
-        {c.aiCase?.from != null && !aiOk && draft.status === 'ready' && <LazyAiParts part="why" />}
+        {c.aiCase?.from != null && !aiOk && !playing && draft.status === 'ready' && <LazyAiParts part="why" />}
         {!aiOk && one !== null && (
           <>
             <LazyPlayerPreview op={decideOp(one.form, { target: parts.target, reporter: parts.reporter, lineOf: parts.lineOf, order: parts.order, evidence: parts.evidence })} nameOf={parts.nameOf} reporter={parts.reporter} />
@@ -455,6 +488,7 @@ export function CaseCard() {
           <SurgeLine />
           <FiledAfter block />
           <EvidenceRow />
+          <GameLines />
           <CommentsDisclosure />
           <ReporterWarning report={report} people={people} />
           <AiReadSlot read={c.aiRead} />

@@ -1,5 +1,5 @@
 import { MAX_REASON_RULES, MAX_REPORT_REASONS, OTHER_REASON_ID, defaultReporting } from '@chatwarden/core';
-import type { EvidenceKind, ReportFlow, ReportReasonInput, ReportingSettings, ResolvedReporting } from '@chatwarden/core';
+import type { EvidenceKind, ReportCheck, ReportFlow, ReportReasonInput, ReportingSettings, ResolvedReporting } from '@chatwarden/core';
 import type { Problem } from '../decision.js';
 
 // The Reporting settings are edited as a local draft, like the ladder: the draft holds what was typed or picked, and the functions here
@@ -29,6 +29,8 @@ export interface ReasonDraft {
   showResources: boolean;
   /** What a report under this reason is about: chat, play or a name; `''` is not set (neutral). Sent as `null` when not set, so a built-in reason can be switched back to neutral. */
   evidence: EvidenceKind | '';
+  /** Not edited on this screen, but carried through every save like `urgent` (0.4.0): the check a report under this reason gets (`'activity'`), `null` for an explicit none, absent for a reason that never had one. */
+  check?: ReportCheck | null;
 }
 
 export interface ReportingDraft {
@@ -55,7 +57,7 @@ export function reportingDraftOf(reporting: ResolvedReporting | undefined): Repo
   return {
     flow: r.flow,
     thanks: r.thanks,
-    reasons: ordered.map((x, i) => ({ key: `r${i}`, id: x.id, label: x.label, hint: x.hint, group: x.group, rules: [...x.rules], asksNote: x.asksNote, enabled: x.enabled, urgent: x.urgent, thanks: x.thanks, showResources: x.showResources, evidence: x.evidence ?? '' })),
+    reasons: ordered.map((x, i) => ({ key: `r${i}`, id: x.id, label: x.label, hint: x.hint, group: x.group, rules: [...x.rules], asksNote: x.asksNote, enabled: x.enabled, urgent: x.urgent, thanks: x.thanks, showResources: x.showResources, evidence: x.evidence ?? '', ...(x.check === undefined ? {} : { check: x.check }) })),
   };
 }
 
@@ -64,7 +66,7 @@ function sameness(d: ReportingDraft, newIds: boolean): string {
   return JSON.stringify([
     d.flow,
     d.thanks.trim(),
-    d.reasons.map((r) => [newIds ? r.id : r.id === '' ? '+' : r.id, r.label.trim(), r.hint.trim(), r.group.trim(), r.rules, r.asksNote, r.enabled, r.urgent, thanksOf(r.thanks), r.showResources, r.evidence]),
+    d.reasons.map((r) => [newIds ? r.id : r.id === '' ? '+' : r.id, r.label.trim(), r.hint.trim(), r.group.trim(), r.rules, r.asksNote, r.enabled, r.urgent, thanksOf(r.thanks), r.showResources, r.evidence, r.check ?? null]),
   ]);
 }
 
@@ -101,7 +103,7 @@ function inputsOf(d: ReportingDraft): ReportReasonInput[] {
       id = slugOf(r.label, taken);
       taken.add(id);
     }
-    return { id, label: r.label.trim(), hint: r.hint.trim(), group: r.group.trim(), rules: [...r.rules], asksNote: r.asksNote, enabled: isLocked({ id }) ? true : r.enabled, urgent: r.urgent, thanks: thanksOf(r.thanks), showResources: r.showResources, evidence: r.evidence === '' ? null : r.evidence };
+    return { id, label: r.label.trim(), hint: r.hint.trim(), group: r.group.trim(), rules: [...r.rules], asksNote: r.asksNote, enabled: isLocked({ id }) ? true : r.enabled, urgent: r.urgent, thanks: thanksOf(r.thanks), showResources: r.showResources, evidence: r.evidence === '' ? null : r.evidence, ...(r.check === undefined ? {} : { check: r.check }) };
   });
 }
 

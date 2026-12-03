@@ -43,6 +43,10 @@ import type {
   ListAppealsQuery,
   ListAuditQuery,
   InsightsView,
+  GameChatView,
+  GameRecordView,
+  GameSummaryRow,
+  ListGamesQuery,
   PersonLinksView,
   ContextRow,
   RoomMode,
@@ -225,6 +229,22 @@ export interface HubClient {
    * evidence buffer too. Answers how many were taken back; 404 `not_found` for a line that is too old or gone. Not a sanction.
    */
   retractLine(room: string, line: string, options?: { allFromAuthor?: boolean }): Promise<{ count: number }>;
+  /**
+   * `GET /games` (needs `games.view`; scope-aware): the game lookup, newest first, by `room` (a room id), `person` (a staff ref), `from` and `to` (epoch ms, inclusive on the start time) and `limit` (1 to 100, default 50).
+   * Summaries only: counts, no people. Rejects with `invalid_query` (400) for a bad value.
+   */
+  games(query?: ListGamesQuery): Promise<{ games: GameSummaryRow[] }>;
+  /**
+   * `GET /games/:id` (needs `games.view`; scope-aware; audited `game.view`): one game record, the seats (by `person`, the staff ref) and the timeline. 404 `not_found` for an unknown, purged or out-of-scope game.
+   */
+  game(id: string): Promise<{ game: GameRecordView }>;
+  /**
+   * `GET /games/:id/chat/:snap` (needs `games.view`; scope-aware; audited `game.view`): the chat a record kept at a removal or a vote start. `snap` must be a snapshot id the game's own timeline names on a `removed` or
+   * `vote_started` event (its `snapshot`); any other id is 404 `not_found`.
+   */
+  gameChat(id: string, snap: string): Promise<{ chat: GameChatView }>;
+  /** `GET /people/:ref/games` (needs `games.view`; scope-aware): the person's recent games (a chair they left included), newest first, as summaries. `limit` 1 to 100, default 50. */
+  personGames(ref: string, options?: { limit?: number }): Promise<{ games: GameSummaryRow[] }>;
   /** `GET /people/:ref/links` (needs `history.read`, audited): how many accounts and devices the kit has linked to the person, as counts only. */
   personLinks(ref: string): Promise<PersonLinksView>;
   /**
@@ -453,6 +473,10 @@ export function createHubClient(transport: Transport): HubClient {
     contexts: () => get<{ contexts: ContextRow[] }>('/policy/contexts'),
     setRoomMode: (room, mode, forMs) => post(`/rooms/${enc(room)}/mode`, { mode, ...(forMs === undefined ? {} : { forMs }) }),
     retractLine: (room, line, options = {}) => post<{ count: number }>(`/rooms/${enc(room)}/lines/${enc(line)}/retract`, options.allFromAuthor === true ? { allFromAuthor: true } : undefined),
+    games: (query = {}) => get<{ games: GameSummaryRow[] }>('/games', q({ room: query.room, person: query.person, from: query.from, to: query.to, limit: query.limit })),
+    game: (id) => get<{ game: GameRecordView }>(`/games/${enc(id)}`),
+    gameChat: (id, snap) => get<{ chat: GameChatView }>(`/games/${enc(id)}/chat/${enc(snap)}`),
+    personGames: (ref, options = {}) => get<{ games: GameSummaryRow[] }>(`/people/${enc(ref)}/games`, q({ limit: options.limit })),
     personLinks: (ref) => get<PersonLinksView>(`/people/${enc(ref)}/links`),
     dismissOpen: (input, options = {}) => post<DismissOpenResult>('/reports/dismiss-open', input, options),
     readAgain: (id) => post<AiReadAgainResult>(`/reports/${enc(id)}/ai/read`, undefined),

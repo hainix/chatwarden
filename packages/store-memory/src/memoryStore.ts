@@ -1,4 +1,5 @@
 import type {
+  ActivityCheck,
   AiOutcomeRow,
   AiReadRow,
   AuditListQuery,
@@ -44,6 +45,8 @@ import type {
   ErasureCounts,
   ErasureRemoved,
   ErasureRow,
+  GameListQuery,
+  GameRow,
   PrivacyCategory,
   ReportExcerptLine,
   SubjectExport,
@@ -122,6 +125,8 @@ export class MemoryStore implements Store {
   protected chatDays = new Map<string, ChatDayRow>();
   /** Evidence snapshots by id (`cw.evidence.snapshot`). */
   protected snapshots = new Map<string, EvidenceSnapshotRow>();
+  /** Game records by id (`cw.games`). Rows go in and come out as copies; the people lookup SQLite keeps in `kit_game_seats` is the seats of these rows. */
+  protected games = new Map<string, GameRow>();
   /** The shared pacer's rows by (room, person). Operational state: kept out of the undo log, so a rolled-back decision does not roll a player's pacing back. */
   protected pace = new Map<string, PaceStateRow>();
   /** Recorded decisions by key. */
@@ -744,6 +749,7 @@ export class MemoryStore implements Store {
       scope: row.scope ?? null,
       entity: row.entity ?? null,
       filedAfter: row.filedAfter ?? null,
+      gameId: row.gameId ?? null,
       handoffAt: null,
       handoffBy: null,
       escalatedTo: null,
@@ -1079,6 +1085,26 @@ export class MemoryStore implements Store {
 
   // The urgent lane, the staff workflow and Insights (synchronous, see the Store interface).
 
+  settleActivityCheck(id: string, check: ActivityCheck): boolean {
+    const r = this.reports.find((x) => x.id === id);
+    if (r === undefined || r.activityCheck?.verdict !== 'pending') return false;
+    const before = r.activityCheck;
+    r.activityCheck = structuredClone(check);
+    this.undoWith(() => {
+      r.activityCheck = before;
+    });
+    return true;
+  }
+
+  listPendingActivityChecks(since: number, now: number, limit: number): ReportRecord[] {
+    const n = Math.min(200, Math.max(1, Math.floor(limit)));
+    return this.reports
+      .filter((r) => r.createdAt >= since && r.activityCheck?.verdict === 'pending' && typeof r.activityCheck.settleAt === 'number' && r.activityCheck.settleAt <= now)
+      .sort((a, b) => a.createdAt - b.createdAt || compare(a.id, b.id))
+      .slice(0, n)
+      .map((r) => structuredClone(r));
+  }
+
   setReportUrgent(id: string, on: boolean): boolean {
     const r = this.reports.find((x) => x.id === id);
     if (r === undefined || r.status !== 'open' || r.urgent === on) return false;
@@ -1232,6 +1258,95 @@ export class MemoryStore implements Store {
     for (const [id] of gone) this.snapshots.delete(id);
     if (gone.length > 0) this.undoWith(() => gone.forEach(([id, r]) => this.snapshots.set(id, r)));
     return gone.length;
+  }
+
+  // Game records (0.4.0). Rows go in and come out as copies; each write is journaled, so an undone transaction undoes it. The people lookup (`kit_game_seats` in SQLite) is the seats of the rows.
+
+  insertGame(row: GameRow): boolean {
+    for (const field of ['startedAt', 'lastAt', 'keepUntil'] as const) {
+      if (!Number.isFinite(row[field])) throw new Error(`insertGame: ${field} must be a finite number`);
+    }
+    if (this.games.has(row.id)) return false;
+    this.games.set(row.id, structuredClone(row));
+    this.undoWith(() => this.games.delete(row.id));
+    return true;
+  }
+
+  loadGame(id: string): GameRow | null {
+    const row = this.games.get(id);
+    return row === undefined ? null : structuredClone(row);
+  }
+
+  updateGame(id: string, fn: (row: GameRow) => GameRow | null): GameRow | null {
+    const old = this.games.get(id);
+    if (old === undefined) return null;
+    const next = fn(structuredClone(old));
+    if (next === null) return null;
+    // The id is the stored one, and a deadline only moves later (a citation holds).
+    const kept: GameRow = { ...structuredClone(next), id, keepUntil: Math.max(old.keepUntil, next.keepUntil) };
+    // The activity mode is the one the game started with (as the sqlite store keeps it): an update never rewrites it.
+    if (old.activity === undefined) delete kept.activity;
+    else kept.activity = old.activity;
+    for (const field of ['startedAt', 'lastAt', 'keepUntil'] as const) {
+      if (!Number.isFinite(kept[field])) throw new Error(`updateGame: ${field} must be a finite number`);
+    }
+    this.games.set(id, kept);
+    this.undoWith(() => this.games.set(id, old));
+    return structuredClone(kept);
+  }
+
+  listGames(q: GameListQuery): GameRow[] {
+    const scope = q.scope === undefined || q.scope === null ? null : new Set(q.scope);
+    const rows = [...this.games.values()].filter(
+      (r) =>
+        (q.roomId === undefined || r.roomId === q.roomId) &&
+        (q.from === undefined || r.startedAt >= q.from) &&
+        (q.to === undefined || r.startedAt <= q.to) &&
+        (scope === null || (r.scope !== null && scope.has(r.scope))),
+    );
+    return this.newestGames(rows, q.limit);
+  }
+
+  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number, filter?: Pick<GameListQuery, 'roomId' | 'from' | 'to'>): GameRow[] {
+    const wanted = new Set(typeof subject === 'string' ? [subject] : subject);
+    const allowed = scope === undefined || scope === null ? null : new Set(scope);
+    // The room and time filters come before the limit (`newestGames`), so the newest games that match are the ones returned.
+    const rows = [...this.games.values()].filter(
+      (r) =>
+        r.seats.some((s) => seatPeople(s).some((p) => wanted.has(p))) &&
+        (allowed === null || (r.scope !== null && allowed.has(r.scope))) &&
+        (filter?.roomId === undefined || r.roomId === filter.roomId) &&
+        (filter?.from === undefined || r.startedAt >= filter.from) &&
+        (filter?.to === undefined || r.startedAt <= filter.to),
+    );
+    return this.newestGames(rows, limit);
+  }
+
+  /** Newest first by start (the larger id first among equal starts), at most `limit` (1..100, default 50), as copies. Core's `clampGameLimit`, spelled out: this package links no runtime core code. */
+  private newestGames(rows: GameRow[], limit: number | undefined): GameRow[] {
+    const n = typeof limit === 'number' && Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 50;
+    return rows
+      .sort((a, b) => b.startedAt - a.startedAt || compare(b.id, a.id))
+      .slice(0, n)
+      .map((r) => structuredClone(r));
+  }
+
+  purgeGames(now: number): number {
+    const gone = [...this.games].filter(([, r]) => r.keepUntil < now);
+    for (const [id] of gone) this.games.delete(id);
+    if (gone.length > 0) this.undoWith(() => gone.forEach(([id, r]) => this.games.set(id, r)));
+    return gone.length;
+  }
+
+  citeGame(id: string, until: number): boolean {
+    if (!Number.isFinite(until)) throw new Error('citeGame: until must be a finite number');
+    const old = this.games.get(id);
+    if (old === undefined) return false;
+    if (until > old.keepUntil) {
+      this.games.set(id, { ...old, keepUntil: until });
+      this.undoWith(() => this.games.set(id, old));
+    }
+    return true;
   }
 
   paceSweep(before: number): number {
@@ -1556,6 +1671,22 @@ export class MemoryStore implements Store {
       snapshots.set(id, { ...snap, people: lines.people, excerpt: lines.excerpt });
     }
     if (snapshots.size > 0 && [...snapshots].some(([id, r]) => r !== this.snapshots.get(id))) this.swap(this.snapshots, snapshots, (v) => (this.snapshots = v));
+    // The seats of the person in a game record keep their place in the timeline, blanked: the handle becomes the marker and no subject is attached (counted under `game_records`, by game).
+    const games = new Map(this.games);
+    for (const [id, game] of this.games) {
+      if (!game.seats.some((s) => seatPeople(s).some((p) => set.has(p)))) continue;
+      add('game_records', 1);
+      // The person in a chair now is blanked as before; a person who held it before is blanked in `held` (the time they were replaced stays).
+      games.set(id, {
+        ...game,
+        seats: game.seats.map((s) => {
+          const held = s.held?.map((h) => (h.subject !== null && set.has(h.subject) ? { subject: null, handle: ERASED_LINE, until: h.until } : h));
+          const now = s.subject !== null && set.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s;
+          return held === undefined ? now : { ...now, held };
+        }),
+      });
+    }
+    if ([...games].some(([id, g]) => g !== this.games.get(id))) this.swap(this.games, games, (v) => (this.games = v));
     if (readsGone.size > 0) {
       // A staff comment on a report that stays can quote the person: its text goes too (who wrote it and when stay: staff rows). Counted under `workflow`.
       const comments = this.comments;
@@ -1766,6 +1897,7 @@ export class MemoryStore implements Store {
     for (const a of this.auditRows) if (a.target !== null) add(a.target.ref);
     for (const r of this.pace.values()) add(r.who);
     for (const snap of this.snapshots.values()) for (const p of snap.people) add(p);
+    for (const game of this.games.values()) for (const seat of game.seats) for (const person of seatPeople(seat)) add(person);
     const hooks = this as unknown as Partial<Record<'privacyNamedBySignals' | 'privacyNamedByAppeals' | 'privacyNamedByNames' | 'privacyNamedByNoAutomation', (wanted: ReadonlySet<string>, into: Set<string>) => void>>;
     hooks.privacyNamedBySignals?.(wanted, into);
     hooks.privacyNamedByAppeals?.(wanted, into);
@@ -1922,6 +2054,7 @@ export class MemoryStore implements Store {
         workflow: { comments: 0 },
         pace: { rooms: 0 },
         snapshots: [],
+        games: [],
         truncated,
       };
     }
@@ -2044,6 +2177,21 @@ export class MemoryStore implements Store {
           lines: r.excerpt.filter((l) => l.p !== null && set.has(r.people[l.p] ?? '')).map((l) => ({ ts: l.ts, text: l.raw })),
         })),
       ),
+      // The games the person sat in, newest first, one entry per seat: when it began and ended, the seat and how it ended. Never another player, a handle, the room or the game's id.
+      games: cap(
+        'games',
+        desc(
+          [...this.games.values()].filter((g) => g.seats.some((s) => seatPeople(s).some((p) => set.has(p)))),
+          (g) => g.startedAt,
+          (g) => g.id,
+        ).flatMap((g) =>
+          g.seats.flatMap((s) => [
+            ...(s.subject !== null && set.has(s.subject) ? [{ startedAt: g.startedAt, endedAt: g.endedAt, seat: s.seatId, outcome: seatOutcome(g, s.seatId) }] : []),
+            // A person who sat there before the one in the chair now: how it ended for them before they were replaced.
+            ...(s.held ?? []).filter((h) => h.subject !== null && set.has(h.subject)).map((h) => ({ startedAt: g.startedAt, endedAt: g.endedAt, seat: s.seatId, outcome: seatOutcome(g, s.seatId, h.until) })),
+          ]),
+        ),
+      ),
       // Only that something is held: a count, never which report, why or since when.
       holds: { reports: this.listHolds().filter((h) => this.reports.some((r) => r.id === h.reportId && (set.has(r.targetSubject) || set.has(r.reporterSubject)))).length },
       truncated,
@@ -2107,6 +2255,33 @@ class DryRunRollback extends Error {}
 const EXPORT_CAP = 5000;
 /** What stands in for an erased person's line in another player's report (core's `ERASED_LINE`). */
 const ERASED_LINE = '[erased]';
+
+/** How a seat of a game ended, in an export's words (core's `gameSeatOutcome`, spelled out here: this package links no runtime core code; the contract suite holds the two to the same answers). */
+function seatOutcome(game: Pick<GameRow, 'seats' | 'events'>, seatId: string, until?: number): string {
+  let ended: string | null = null;
+  let bot: string | null = null;
+  for (const e of game.events) {
+    if (!('seat' in e) || e.seat !== seatId) continue;
+    if (until !== undefined && !(e.at < until)) continue;
+    if (e.kind === 'joined') {
+      ended = null;
+      bot = null;
+    } else if (e.kind === 'out') ended = e.reason;
+    else if (e.kind === 'removed') ended = `removed_${e.how}`;
+    else if (e.kind === 'bot_took_over') bot = `bot_${e.cause}`;
+    else if (e.kind === 'seat_reclaimed') bot = null;
+  }
+  if (until !== undefined) return ended ?? bot ?? 'replaced';
+  return ended ?? bot ?? (game.seats.find((s) => s.seatId === seatId)?.won === true ? 'won' : 'played');
+}
+
+/** Every person who ever held a seat of a game record: the one in it now and the ones in `held` (a bot and an erased person are nobody). */
+function seatPeople(seat: GameRow['seats'][number]): string[] {
+  const out: string[] = [];
+  if (seat.subject !== null) out.push(seat.subject);
+  for (const h of seat.held ?? []) if (h.subject !== null) out.push(h.subject);
+  return out;
+}
 
 /** The group id a webhook key's stored answer names (`{ groupId, refCode }`), or '' when it cannot be read. */
 function groupIdOf(resultJson: string): string {

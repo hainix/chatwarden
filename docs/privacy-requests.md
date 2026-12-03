@@ -34,6 +34,8 @@ The export is audited (`privacy.export`) before it is returned: if the audit row
 
 **Overturned appeals (0.2.1).** `kit_overturns` holds one row for each decision overturned on appeal: the group, the time, the source, the person's subject id, and the term id or filter key that made the decision, never a word, a line or a statement. The export shows the time of the overturn on the appeal (`overturnedAt`) and the fixed reason of the decision (`reasonCode`) in the appeals section; it does not list the row itself.
 
+**Game records (0.4.0).** `kit_games` holds what a game's server reported about one game (`cw.games`): the room, the room's staff scope and tags, the times, the seats, handles and subject ids of the people who sat in it, and a timeline of what the server witnessed (seat labels, reason codes, times and the ids of chat snapshots; never a line of chat). `kit_game_seats` is the lookup that finds a person's games: one row for each person who ever held a seat (a chair that changes hands keeps the earlier person in the seat's `held`, with the time they were replaced; an erase blanks that entry too). The export lists the games the person sat in (`sections.games`: when it began and ended, the person's seat and how it ended; for a person who was replaced in a seat, how it ended for them before that, or `replaced`), one entry for each seat they held, and never another player, a handle, the room, a vote or the game's id. A record is deleted by the retention pass `retention.gamesMs` (7 days by default) after its last event, or `retention.citedGamesMs` (90 days by default) after a report cited it, the later of the two.
+
 ## 3. Erase
 
 `cw.privacy.erase(person, { keep, actor })` (or "Erase data..." on the person's page, or `POST /people/:ref/privacy/erase`). The hub's dialog counts first, in words, and asks for the word
@@ -48,6 +50,7 @@ What goes, in one database transaction, then in memory:
 - Their name inside what other records stored: the entry for them in the stored decision of a report that stays (a decision can sanction a speaker or the reporter), the stored answer of a
   webhook that applied one of their sanctions (blanked), and the EOS link that pushed it. An EOS report link is only a hash of the report, names no person and ages out with the other links.
 - The person's overturn rows (`kit_overturns`): an erase removes the person's overturn rows with their appeals.
+- The person's seats in game records (`cw.games`, 0.4.0): an erase keeps the seat in the timeline with the handle `[erased]` and no subject (so the story of the game still reads, and nothing says who it was), and deletes the lookup rows in `kit_game_seats` that found the person's games. The count is games changed, under `game_records`.
 - In memory: their seats become guests, their evidence lines lose text, name and subject, and every cache forgets them. A player who is still connected and speaks again makes a new,
   unlinked person, never a row under the old id.
 

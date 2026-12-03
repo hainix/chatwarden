@@ -68,7 +68,7 @@ describe('the menu: Cases, Words, Blocked and More', () => {
     expect(within(sections()).getByRole('link', { name: 'Cases' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('More is a menu of Recent actions, Audit, Rule gaps, Guide, Steps and ladder, Reporting and AI, closed until opened', async () => {
+  it('More is a menu of Recent actions, Audit, Rule gaps, Guide, Steps and ladder, Reporting and AI (and Games, once a game is recorded: see games-feature.test.tsx), closed until opened', async () => {
     const w = await hubWorld({ role: 'owner' });
     const { user } = renderHub(w, { mode: 'simple' });
     await screen.findByRole('region', { name: 'Open cases' });
@@ -163,7 +163,7 @@ describe('the menu: Cases, Words, Blocked and More', () => {
   });
 
   it('with nothing to put under More there is no More', async () => {
-    const w = await hubWorld({ role: 'moderator', permissions: { 'history.read': 'owner', 'gaps.read': 'owner', 'policy.read': 'owner', 'audit.read': 'owner' } });
+    const w = await hubWorld({ role: 'moderator', permissions: { 'history.read': 'owner', 'gaps.read': 'owner', 'policy.read': 'owner', 'audit.read': 'owner', 'games.view': 'owner' } });
     renderHub(w, { mode: 'simple' });
     await screen.findByRole('region', { name: 'Open cases' });
     expect(within(sections()).queryByRole('button', { name: 'More' })).toBeNull();

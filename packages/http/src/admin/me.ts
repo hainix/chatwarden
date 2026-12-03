@@ -21,7 +21,14 @@ export interface MeFeatures {
   workflow: boolean;
   /** `desk.insights` is on and the store can read the rows: the Insights page. Read live. */
   insights: boolean;
+  /**
+   * The store keeps game records AND at least one exists (0.4.0): the hub shows the Games screens (the Detailed tab, the More entry, the Person page's "Recent games") only then, so a chat-only deployment
+   * has none. It is `cw.games.recorded()`: one cheap read of a single game, remembered in the process for about five minutes (a store error reads false and is not remembered), so a first game shows up within five minutes.
+   * The same answer for every caller, a scoped one included: what a caller may see in the screens is still scoped by the routes.
+   */
+  games: boolean;
 }
+
 
 /** What `GET /me` answers: who the caller is and, for each permission, whether their role holds it. */
 export interface Me {
@@ -45,9 +52,9 @@ export interface Me {
 /**
  * `GET /me` (any signed-in staff member): `{ actor, role, can }`, where `can` has a boolean for every permission under the
  * effective table (the defaults with the `permissions` option applied), so a client can hide what the server would refuse.
- * `features: { appeals, renames, keepBlocked, community?, rooms, workflow, insights }` is always there (`community`: the shared term list is wired, present only then) (appeals: the profile says so and the store
+ * `features: { appeals, renames, keepBlocked, community?, rooms, workflow, insights, games }` is always there (`community`: the shared term list is wired, present only then) (appeals: the profile says so and the store
  * can keep them; renames: `names.renames` is on and the store can release one; keepBlocked: `names.keepBlocked`, so a hub learns it without reading the policy; `rooms`: always true, the room tools are part of every kit;
- * `workflow`: `desk.workflow`; `insights`: `desk.insights` and a store that can read the rows), read live.
+ * `workflow`: `desk.workflow`; `insights`: `desk.insights` and a store that can read the rows; `games`: the store keeps game records and at least one exists, remembered for about five minutes), read live.
  * For a scoped caller `scope` and `scopedLimits` (the kinds and longest length they may apply) are there too, `can` is trimmed to what a scoped caller may do, and `features.renames` is `false`.
  * It needs no permission beyond being authenticated (401 otherwise), holds no ids or text, and writes no audit row.
  */
@@ -73,6 +80,7 @@ export function meRoutes(ctx: AdminContext, options: { community?: boolean } = {
         rooms: true,
         workflow: cw.desk.workflowEnabled(),
         insights: cw.insights.enabled(),
+        games: cw.games.recorded(),
       };
       body.features = features;
       return { status: 200, body };

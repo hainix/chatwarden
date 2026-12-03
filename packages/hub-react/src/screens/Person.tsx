@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RecordItem } from '../case/Record.js';
 import { ReporterStanding, ReporterTotals } from '../case/ReporterStanding.js';
 import { useHub } from '../context.js';
+import { useFeatures } from '../features.js';
 import { useHubData } from '../hooks.js';
 import { categoryLabel, groupName, kindLabel } from '../labels.js';
-import { LazyPersonAutomation, LazyPersonPrivacy, LazySignalLines } from '../lazyParts.js';
+import { LazyPersonAutomation, LazyPersonPrivacy, LazyRecentGames, LazySignalLines } from '../lazyParts.js';
 import { LocalReveal, NameToggle, NameValue } from '../names.js';
 import { PersonMenu } from '../person/PersonMenu.js';
 import { Revoke } from '../person/Revoke.js';
@@ -138,6 +139,7 @@ export function Person({ person }: { person: string }) {
 
 function PersonBody({ person, onMarked, history, revoking, setRevoking, onRevoked }: { person: string; onMarked: () => void; history: PersonHistory; revoking: string | null; setRevoking: (id: string | null) => void; onRevoked: () => void }) {
   const { t, can, me } = useHub();
+  const features = useFeatures();
   const standing = history.sanctions.filter((s) => s.active && s.revokedAt === null);
   const asReporter = history.asReporter as PersonHistory['asReporter'] | undefined;
   const entries = useMemo(() => timelineOf(history), [history]);
@@ -178,6 +180,7 @@ function PersonBody({ person, onMarked, history, revoking, setRevoking, onRevoke
         )}
         {Array.isArray(history.signals) && history.signals.length > 0 && <LazySignalLines signals={history.signals} />}
       </Panel>
+      {features.personGames && <LazyRecentGames person={person} />}
       {/* A scoped caller's history carries no reporter record (it spans every room): no panel. */}
       {asReporter !== undefined && (
         <Panel title={t('hub.person.reporter.title')}>

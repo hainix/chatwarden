@@ -979,4 +979,54 @@ CREATE INDEX kit_evidence_snapshots_by_created ON kit_evidence_snapshots (create
 ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;
 `,
   },
+  {
+    // Release 0.4.0. ONE migration for the whole release: each task appends a labelled block below and nobody adds a 31. Additive throughout: no row is touched and no table is rebuilt,
+    // and the runner wraps this in one savepoint with the version bump, so a failure leaves version 29.
+    //
+    // Block 1 (game records): `kit_games` is the record of one game (`cw.games`): what its server witnessed, kept for moderators. The row holds the room, the room's staff `scope` tag and
+    //   tags when it started, the times (`started_at`, `ended_at` while NULL the game runs, `last_at`, and `keep_until`, the deadline the retention pass deletes by; it only ever moves later),
+    //   the seats (`seats_json`: seat id, handle, subject, bot) and the events (`events_json`: kinds, seat ids, reason codes, times) as JSON, and `cut` (1 when later events were dropped at the
+    //   cap), `activity` (0 when the game does not track activity, 1 when the kit measures it from `waiting` and `acted`, 2 when the game's engine measures it and notes the stretches: what lets an activity check say a report is not supported) and `waited` (1 once the kit heard a `waiting` call for the game). `kit_game_seats` has one row for each person who ever held a seat (the person in it now and each one in the seat's `held`; a bot and an erased person have none): it is how a person's games are found, and what an erase and the identity age-out
+    //   read. It is kept in step with `seats_json` by the store and deleted with its game. The privacy registry claims both tables in the `game_records` category: an erase blanks the person's seats
+    //   (handle `[erased]`, no subject), an export lists their games, and the identity age-out keeps a person while a seat names them. `kit_games_by_room` serves the list by room, `kit_games_by_started`
+    //   the list by time, `kit_games_by_keep` the retention delete (`retention.gamesMs`, 7 days after the last event; `retention.citedGamesMs`, 90 days after a report cites it).
+    // Block 2 (reports carry the game): `kit_reports.game_id` is the id of the game record a report cites (the room's current game when it was filed, or the game it was filed after); NULL on every
+    //   existing row and on a report with no game. No CHECK, no default, no foreign key (the game record is deleted on its own clock). It holds no text and no person; the table is still claimed by the
+    //   report categories of the privacy registry.
+    // Block 2 also holds `kit_reports.activity_check`: the activity check made when a report under an `activity` check reason was filed (a JSON object: verdict, why, counts and the window; no text, no
+    //   person), NULL on every existing row and on a report that asked for none. Written at filing, and once more when a pending check settles (a settled check is never rewritten).
+    version: 30,
+    sql: `
+-- Block 1 (game records)
+CREATE TABLE kit_games (
+  id          TEXT PRIMARY KEY,
+  room_id     TEXT    NOT NULL,
+  scope       TEXT,
+  tags_json   TEXT    NOT NULL,
+  started_at  INTEGER NOT NULL,
+  ended_at    INTEGER,
+  last_at     INTEGER NOT NULL,
+  keep_until  INTEGER NOT NULL,
+  seats_json  TEXT    NOT NULL,
+  events_json TEXT    NOT NULL,
+  cut         INTEGER NOT NULL DEFAULT 0,
+  activity    INTEGER NOT NULL DEFAULT 0,
+  waited      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX kit_games_by_room ON kit_games (room_id, started_at);
+CREATE INDEX kit_games_by_started ON kit_games (started_at);
+CREATE INDEX kit_games_by_keep ON kit_games (keep_until);
+CREATE TABLE kit_game_seats (
+  game_id TEXT NOT NULL,
+  seat_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  PRIMARY KEY (game_id, seat_id, subject)
+);
+CREATE INDEX kit_game_seats_by_subject ON kit_game_seats (subject);
+
+-- Block 2 (reports carry the game)
+ALTER TABLE kit_reports ADD COLUMN game_id TEXT;
+ALTER TABLE kit_reports ADD COLUMN activity_check TEXT;
+`,
+  },
 ];

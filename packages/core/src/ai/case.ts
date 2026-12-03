@@ -57,7 +57,7 @@ export function prepareCase(args: PrepareArgs): Prepared {
   const reasonId = report.reportedReason ?? null;
   const reason = reasonId === null ? null : { id: reasonId, label: reasonLabel(args.reasons, reasonId) ?? reasonId };
   const build = (examples: readonly AIExampleInput[], signals?: readonly AISignal[], cautions?: BuildAIInputArgs['cautions']): AIReadInput =>
-    buildAIInput({ policy, reason, chosen, examples, ...(signals === undefined ? {} : { signals }), ...(cautions === undefined ? {} : { cautions }) });
+    buildAIInput({ policy, reason, chosen, examples, ...(signals === undefined ? {} : { signals }), ...(cautions === undefined ? {} : { cautions }), activity: report.activityCheck ?? null });
   const input = build([]);
   let confirmInput: AIReadInput | undefined;
   const confirmHashes = new Map<string, string>();

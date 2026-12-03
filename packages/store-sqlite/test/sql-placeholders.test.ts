@@ -44,6 +44,8 @@ import {
   REPORT_ESCALATION_SET_SQL,
   REPORT_HANDOFF_SET_SQL,
   REPORT_INSERT_SQL,
+  REPORT_ACTIVITY_PENDING_SQL,
+  REPORT_ACTIVITY_SETTLE_SQL,
   REPORT_URGENT_SET_SQL,
   URGENT_COUNT_SQL,
   filterHitArgs,
@@ -181,17 +183,21 @@ describe('the filter statements (migration 26) bind exactly as many values as th
     category: 'spam', reportedReason: 'spam', note: null, lineId: null, excerpt: [], people: [], status: 'open', origin: 'filter', originKey: 'link.unlisted',
   };
 
-  it('the report insert has one plain ? for each of its 24 columns and 24 values, the origin pair, then urgent, the evidence ref, the scope, the entity and the room time of a report filed after the game last (0, null, null, null and null when the report has none)', () => {
-    expect(placeholders(REPORT_INSERT_SQL)).toBe(24);
-    expect(reportInsertArgs(stored)).toHaveLength(24);
-    expect(reportInsertArgs(stored).slice(-7)).toEqual(['filter', 'link.unlisted', 0, null, null, null, null]);
+  it('the report insert has one plain ? for each of its 26 columns and 26 values, the origin pair, then urgent, the evidence ref, the scope, the entity, the room time of a report filed after the game, the game id and the activity check last (0, then null for the rest when the report has none)', () => {
+    expect(placeholders(REPORT_INSERT_SQL)).toBe(26);
+    expect(reportInsertArgs(stored)).toHaveLength(26);
+    expect(reportInsertArgs(stored).slice(-9)).toEqual(['filter', 'link.unlisted', 0, null, null, null, null, null, null]);
     const entity = { kind: 'clan', ref: 'clan-1', label: 'Blue Wolves' };
-    expect(reportInsertArgs({ ...stored, urgent: true, evidenceRef: 'm_1', scope: 'creator:alice', entity }).slice(-5)).toEqual([1, 'm_1', 'creator:alice', JSON.stringify(entity), null]);
-    expect(reportInsertArgs({ ...stored, filedAfter: 1_800_000_000_000 }).at(-1)).toBe(1_800_000_000_000);
+    expect(reportInsertArgs({ ...stored, urgent: true, evidenceRef: 'm_1', scope: 'creator:alice', entity }).slice(-7)).toEqual([1, 'm_1', 'creator:alice', JSON.stringify(entity), null, null, null]);
+    expect(reportInsertArgs({ ...stored, filedAfter: 1_800_000_000_000 }).at(-3)).toBe(1_800_000_000_000);
+    expect(reportInsertArgs({ ...stored, gameId: 'game_1' }).at(-2)).toBe('game_1');
+    const check = { verdict: 'unclear' as const, why: 'no_game' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0, window: { from: 1, to: 1 } };
+    expect(reportInsertArgs({ ...stored, activityCheck: check }).at(-1)).toBe(JSON.stringify(check));
+    expect(reportInsertArgs({ ...stored, activityCheck: null }).at(-1)).toBeNull();
     const plain = { ...stored } as Partial<StoredReport>;
     delete plain.origin;
     delete plain.originKey;
-    expect(reportInsertArgs(plain as StoredReport).slice(-7)).toEqual([null, null, 0, null, null, null, null]);
+    expect(reportInsertArgs(plain as StoredReport).slice(-9)).toEqual([null, null, 0, null, null, null, null, null, null]);
     expect(reportInsertArgs(plain as StoredReport)).toHaveLength(placeholders(REPORT_INSERT_SQL));
     expect(REPORT_INSERT_SQL).not.toMatch(/\?\d/);
   });
@@ -217,6 +223,8 @@ describe('the desk statements (migration 26, the urgent-lane block) bind exactly
   it('each statement has the number of plain ? placeholders its method binds', () => {
     const counts: Array<[string, string, number]> = [
       ['REPORT_URGENT_SET_SQL', REPORT_URGENT_SET_SQL, 3],
+      ['REPORT_ACTIVITY_SETTLE_SQL', REPORT_ACTIVITY_SETTLE_SQL, 2],
+      ['REPORT_ACTIVITY_PENDING_SQL', REPORT_ACTIVITY_PENDING_SQL, 3],
       ['REPORT_HANDOFF_SET_SQL', REPORT_HANDOFF_SET_SQL, 3],
       ['REPORT_ESCALATION_SET_SQL', REPORT_ESCALATION_SET_SQL, 7],
       ['URGENT_COUNT_SQL', URGENT_COUNT_SQL, 0],

@@ -6,6 +6,7 @@ import type { AiPartsProps } from './case/AiParts.js';
 import type { CaseHoldProps } from './case/Hold.js';
 import type { PersonAutomationProps } from './person/Automation.js';
 import type { PersonPrivacyProps } from './person/Privacy.js';
+import type { RecentGamesProps } from './person/RecentGames.js';
 import type { PlayerPreviewProps } from './preview/PlayerPreview.js';
 import type { ReportTermProps } from './terms/ReportTerm.js';
 import type { ShareTermProps } from './terms/ShareTerm.js';
@@ -76,6 +77,7 @@ export const partLoaders: {
   reportTerm: () => Promise<ComponentType<ReportTermProps>>;
   personAutomation: () => Promise<ComponentType<PersonAutomationProps>>;
   personPrivacy: () => Promise<ComponentType<PersonPrivacyProps>>;
+  recentGames: () => Promise<ComponentType<RecentGamesProps>>;
   caseHold: () => Promise<ComponentType<CaseHoldProps>>;
   playerPreview: () => Promise<ComponentType<PlayerPreviewProps>>;
   whatToDo: () => Promise<ComponentType<{ id: string }>>;
@@ -104,6 +106,7 @@ export const partLoaders: {
   reportTerm: () => import('./terms/ReportTerm.js').then((m) => m.ReportTerm),
   personAutomation: () => import('./person/Automation.js').then((m) => m.PersonAutomation),
   personPrivacy: () => import('./person/Privacy.js').then((m) => m.PersonPrivacy),
+  recentGames: () => import('./person/RecentGames.js').then((m) => m.RecentGames),
   caseHold: () => import('./case/Hold.js').then((m) => m.CaseHold),
   playerPreview: () => import('./preview/PlayerPreview.js').then((m) => m.PlayerPreview),
   whatToDo: () => import('./case/WhatToDo.js').then((m) => m.WhatToDo),
@@ -184,6 +187,7 @@ const shareTerm = lazyPart(() => partLoaders.shareTerm(), true);
 const reportTerm = lazyPart(() => partLoaders.reportTerm(), true);
 const personAutomation = lazyPart(() => partLoaders.personAutomation(), true);
 const personPrivacy = lazyPart(() => partLoaders.personPrivacy(), true);
+const recentGames = lazyPart(() => partLoaders.recentGames(), true);
 const caseHold = lazyPart(() => partLoaders.caseHold(), true);
 // "What the player sees": until its code arrives the slot holds one line of height, so the form below it does not jump (an empty hint line, hidden from a screen reader).
 // If its code cannot be fetched the slot says so in one short line (a moderator who sends with no preview should know), and the next drawing asks again.
@@ -256,6 +260,9 @@ export const LazyPersonAutomation = personAutomation.Part;
 /** The Person page's "Data requests" (export and erase, the owner's): loaded when the owner opens a person; an optional extra, never an error. */
 export const LazyPersonPrivacy = personPrivacy.Part;
 
+/** The Person page's "Recent games" panel: loaded when a role that may read game records opens a person; an optional extra, never an error. */
+export const LazyRecentGames = recentGames.Part;
+
 /** The case's "Legal hold" line and its `...` items: loaded when a case is held, or when someone who may hold it opens one; an optional extra, never an error. */
 export const LazyCaseHold = caseHold.Part;
 
@@ -299,6 +306,7 @@ export function resetLazyParts(): void {
   reportTerm.reset();
   personAutomation.reset();
   personPrivacy.reset();
+  recentGames.reset();
   caseHold.reset();
   playerPreview.reset();
   whatToDo.reset();

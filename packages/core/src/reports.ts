@@ -1,15 +1,20 @@
+import { analyseActivity, computeActivityCheck, publicActivityCheck } from './activityCheck.js';
 import { scopeOfTags } from './contexts.js';
 import { randomId } from './crypto.js';
 import type { EvidenceBuffer, RoomRoster } from './evidence.js';
 import { FILTER_LIMITS } from './filters.js';
+import { reporterInGame, snapshotAt, targetInGame } from './gameReport.js';
+import { GAME_IDLE_MS_DEFAULT, GAME_MIN_CHECK_MS_DEFAULT, isGameId } from './games.js';
 import type { Limits } from './limits.js';
 import { safeWarn } from './log.js';
-import { defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
+import { checkOfReason, defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
 import type { ResolvedReporting } from './reporting.js';
 import { hasSnapshotMethods } from './storeCapability.js';
 import type { SubjectIndex } from './subjects.js';
 import type {
+  ActivityCheck,
   Clock,
+  GameRow,
   Logger,
   RawWho,
   ReportCategory,
@@ -29,6 +34,9 @@ export type { StoredReport } from './types.js';
 
 const DAY_MS = 24 * 3_600_000;
 const WEEK_MS = 7 * DAY_MS;
+
+/** How long a game record is kept after a report cites it when the service is given no retention: 90 days (the default `retention.citedGamesMs`). */
+const CITED_GAMES_DEFAULT_MS = 90 * DAY_MS;
 
 /** How far in the future a report filed after the game may put the room time: one minute of clock skew between the game's server and the kit. */
 const AFTER_SKEW_MS = 60_000;
@@ -136,6 +144,41 @@ export interface ReportInput {
  * the report is refused `not_player`.
  */
 export type AfterWho = (RawWho & { handle: string }) | { subject: SubjectId; handle: string };
+
+/**
+ * Who reports in the game form of `submitAfter` ({@link AfterGameReportInput}): a {@link RawWho} or `{ subject }`, found and never created. A `handle` is not needed (the record has the name).
+ */
+export type AfterGameWho = RawWho | { subject: SubjectId };
+
+/**
+ * A report filed after the game from a game record (`cw.reports.submitAfter` with a `gameId`), the second accepted shape; the one without a `gameId` ({@link AfterReportInput}) is unchanged. The kit
+ * reads the record (`cw.games`) instead of taking the game's word:
+ *
+ * - the reporter is an {@link AfterGameWho} that must be a person who sat in the game: the person in a seat now, or an earlier holder of one (a person who left and was replaced still counts);
+ * - the reported person is whoever held `targetSeat` at the room time, so a report about a seat that changed hands names the one who was there;
+ * - `roomId` is the record's room, and the room time (`roomAt`, shown to staff as "filed after the game") is the reporter's own removal or out time when the record has one, else the game's last event;
+ * - the excerpt is the record's chat snapshot nearest at or before the room time (a `removed` or `vote_started` event keeps one), else what a report after the game falls back to (the room's live buffer, if
+ *   it still has one);
+ * - the report carries `gameId` and keeps the record `retention.citedGamesMs` (90 days by default) from the filing.
+ *
+ * Refusals, in this order: `off` (moderation is off, the input is malformed, the store keeps no games, or the game is unknown), `reason_required` and `reason_unknown`, `too_late` (the room time is older than
+ * `reporting.afterWindowMs`), `not_player` (the reporter never sat in the game, the seat is not in the record, a bot sits in it, or its person was erased), `self`, then `suspended`, `rate` and `duplicate` as for
+ * every report (a live report in the same game and a report after it are one pair).
+ */
+export interface AfterGameReportInput {
+  /** The game record's id (`cw.games.start`). */
+  gameId: string;
+  /** Who is reporting. */
+  reporter: AfterGameWho;
+  /** The seat reported (a seat id of the record). */
+  targetSeat: string;
+  /** As {@link ReportInput.reason}. */
+  reason?: string | null;
+  /** As {@link ReportInput.note}. */
+  note?: string;
+  /** As {@link ReportInput.evidenceRef}. */
+  evidenceRef?: string | null;
+}
 
 /** A report filed after the room is gone, by the game's server (`cw.reports.submitAfter`). */
 export interface AfterReportInput {
@@ -284,6 +327,21 @@ export interface ReportServiceDeps {
    * it a report filed after the game can name a person only by `subject`.
    */
   resolveWho?: (who: RawWho) => SubjectId | null;
+  /** The person behind a raw identity, FOUND and never created (or null). Used by the game form of `submitAfter`: the reporter must already be a person the kit knows. Without it a raw reporter is not a person. */
+  lookupWho?: (who: RawWho) => SubjectId | null;
+  /** The game the room is recording now (`cw.games.current`), or null. A live report cites it. Read per call, fenced. */
+  currentGame?: (roomId: string) => string | null;
+  /** How long a game record is kept after a report cites it, ms (`retention.citedGamesMs`). Read per call. Default 90 days. */
+  citedGamesMs?: () => number;
+  /**
+   * Store the seat's open idle stretch so far before a live report's activity check reads the record (`cw.games`'s open waits are in memory). Fenced: a failure is logged and the check goes on without it.
+   * Without it a live check reads only what is stored.
+   */
+  flushActivity?: (roomId: string, seat: string, gameId?: string) => number | null;
+  /** Did the seat answer, while still under `games.idleMs`, the wait that began at `since` (this process only)? What tells "they answered" from "the wait was lost" when a pending check settles. */
+  waitAnswered?: (gameId: string, seat: string, since: number) => boolean;
+  /** The `games.idleMs`, `games.minCheckMs` and `games.settleMs` in force, read per call (the activity check). Defaults to the built-in 60 s, 5 minutes and 90 s. */
+  activitySettings?: () => { idleMs: number; minCheckMs: number; settleMs: number };
 }
 
 const newId = (): string => randomId(16);
@@ -317,6 +375,8 @@ const copyReport = (r: StoredReport): StoredReport => ({
   tags: { ...r.tags },
   excerpt: r.excerpt.map((l) => ({ ...l, audience: l.audience === null ? null : [...l.audience] })),
   people: [...r.people],
+  // The settle's own fields stay in storage.
+  ...(r.activityCheck === undefined || r.activityCheck === null ? {} : { activityCheck: publicActivityCheck(r.activityCheck) }),
 });
 
 /**
@@ -350,11 +410,23 @@ export class ReportService {
   private readonly flagCap: () => number;
   private readonly onSystemReport: ReportServiceDeps['onSystemReport'];
   private readonly resolveWho: ReportServiceDeps['resolveWho'];
+  private readonly lookupWho: ReportServiceDeps['lookupWho'];
+  private readonly currentGame: ReportServiceDeps['currentGame'];
+  private readonly citedGamesMs: () => number;
+  private readonly flushActivity: ReportServiceDeps['flushActivity'];
+  private readonly waitAnswered: ReportServiceDeps['waitAnswered'];
+  private readonly activitySettings: NonNullable<ReportServiceDeps['activitySettings']>;
 
   constructor(deps: ReportServiceDeps) {
+    this.flushActivity = deps.flushActivity;
+    this.waitAnswered = deps.waitAnswered;
+    this.activitySettings = deps.activitySettings ?? ((): { idleMs: number; minCheckMs: number; settleMs: number } => ({ idleMs: GAME_IDLE_MS_DEFAULT, minCheckMs: GAME_MIN_CHECK_MS_DEFAULT, settleMs: GAME_IDLE_MS_DEFAULT + 30_000 }));
     this.flagCap = deps.flagCap ?? (() => FILTER_LIMITS.flagCapDefault);
     this.onSystemReport = deps.onSystemReport;
     this.resolveWho = deps.resolveWho;
+    this.lookupWho = deps.lookupWho;
+    this.currentGame = deps.currentGame;
+    this.citedGamesMs = deps.citedGamesMs ?? ((): number => CITED_GAMES_DEFAULT_MS);
     this.roster = deps.roster;
     this.buffer = deps.buffer;
     this.subjects = deps.subjects;
@@ -661,6 +733,7 @@ export class ReportService {
     const targetPerson = this.subjects.canonical(target.subject);
     if (targetPerson === reporter) return refuse('self');
 
+    const gameId = this.liveGame(roomId);
     return this.intake({
       roomId,
       reporter,
@@ -676,8 +749,159 @@ export class ReportService {
       targetHandle: target.handle,
       lineId: line === undefined ? null : line.lineId,
       filedAfter: null,
+      gameId,
       evidence: () => ({ ...this.snapshotOf(roomId), tags: this.roster.tags(roomId) }),
+      activity: this.wantsActivity(given.id) ? () => this.liveActivity(roomId, target.seat, targetPerson, gameId) : undefined,
     });
+  }
+
+  /** Does the reason ask for the activity check? */
+  private wantsActivity(reasonId: string | null): boolean {
+    return checkOfReason(this.reporting().reasons, reasonId) === 'activity';
+  }
+
+  /**
+   * The activity check of a live report, made when it is filed: the target's open idle stretch is stored first (so "idle right now for 3 minutes" counts), then the record the report cites is read and
+   * the check computed up to now. A report with no game is `unclear` / `no_game`. Null (no check is stored) when the record cannot be read: a store failure never refuses a report.
+   *
+   * A check that could still change is not made final: when the target has an open wait the kit is measuring (of any length) or an open disconnect at the filing, or the record's activity is measured
+   * by the game's engine (which may report a stretch late), and the check does not support the report already, it is stored `pending` with `settleAt` (see {@link ReportService.settleActivity}). A check that
+   * supports can only keep supporting, so it is final at once. A store that cannot settle never gets a pending check.
+   */
+  private liveActivity(roomId: string, seat: string, target: SubjectId, gameId: string | null): ActivityCheck | null {
+    const now = this.clock.now();
+    if (gameId === null) return computeActivityCheck(null, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+    return this.unsettledActivity(roomId, [seat], target, gameId, now, now);
+  }
+
+  /**
+   * The check of a report whose record may still change (a live report, or the game form on a game that is running or an engine game that only just ended): the open waits of the target's `seats` are
+   * stored first, then the check is made up to `to` (the filing, or the room time of the report) with an open disconnect followed to `awayUntil`, and stored `pending` when it could still change (see
+   * {@link ReportService.liveActivity}). `settleAt` is always `settleMs` after now.
+   */
+  private unsettledActivity(roomId: string, seats: readonly string[], target: SubjectId, gameId: string, to: number, awayUntil: number): ActivityCheck | null {
+    const now = this.clock.now();
+    const settings = this.activitySettings();
+    const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+    try {
+      let waitFrom: number | null = null;
+      for (const seat of seats) {
+        try {
+          const open = this.flushActivity?.(roomId, seat, gameId) ?? null;
+          if (open !== null && (waitFrom === null || open < waitFrom)) waitFrom = open;
+        } catch (err) {
+          this.warn('reports.activity_failed', { error: errName(err) });
+        }
+      }
+      const game = this.store.loadGame?.(gameId) ?? null;
+      const { check, openAway } = analyseActivity(game, target, to, settings, canonical, awayUntil);
+      if (game === null || check.verdict === 'supports' || check.why === 'no_game') return check;
+      if (!(waitFrom !== null || openAway || game.activity === 'engine')) return check;
+      // It could still change. A store that cannot settle it cannot be trusted to clear anyone on what is known now: unclear, never contradicts.
+      if (typeof this.store.settleActivityCheck !== 'function') return { ...check, verdict: 'unclear', why: 'not_tracked' };
+      const base = { ...check, verdict: 'pending' as const, why: 'checking' as const, settleAt: now + settings.settleMs };
+      if (waitFrom !== null) return { ...base, pendingFor: 'wait', waitFrom };
+      return { ...base, pendingFor: openAway ? 'away' : 'engine' };
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
+  /**
+   * Settle a report's pending activity check once it is due (`settleAt` has passed): the check is made again with the SAME window (up to the filing) from the record as it is now, so what the game's engine
+   * reported since counts, the target's open wait the kit is measuring is stored first (only when it reached `games.idleMs`) and a disconnect that began by the filing is followed up to `settleAt`. The result
+   * is final, written once (a store that has the method refuses to overwrite a settled check) and returned; null when the check is not pending, not due yet, or the settle failed (it stays pending and is
+   * tried on the next read). A record that is gone, or a store without `settleActivityCheck`, settles to `unclear` / `no_game`. Never throws.
+   */
+  settleActivity(r: { id: string; roomId: string; targetSubject: SubjectId; gameId?: string | null; activityCheck?: ActivityCheck | null }): ActivityCheck | null {
+    try {
+      const c = r.activityCheck;
+      if (c === undefined || c === null || c.verdict !== 'pending') return null;
+      const to = c.window.to;
+      const settleAt = typeof c.settleAt === 'number' ? c.settleAt : to;
+      if (this.clock.now() < settleAt) return null;
+      const store = this.store;
+      const settings = this.activitySettings();
+      const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+      if (typeof store.settleActivityCheck !== 'function') return computeActivityCheck(null, null, to, settings, canonical);
+      let result: ActivityCheck;
+      try {
+        let game = r.gameId === undefined || r.gameId === null ? null : (store.loadGame?.(r.gameId) ?? null);
+        if (game === null) result = computeActivityCheck(null, null, to, settings, canonical);
+        else {
+          const person = canonical(r.targetSubject);
+          const seats: string[] = [];
+          let stillOpen = false;
+          for (const seat of game.seats) {
+            if (seat.bot || seat.subject === null || canonical(seat.subject) !== person) continue;
+            seats.push(seat.seatId);
+            try {
+              // Only the wait that was filed keeps the check open: a NEW wait on the seat (the room came back after a close or a restart) began after the filing and says nothing of it.
+              if (this.flushActivity?.(r.roomId, seat.seatId, game.id) === c.waitFrom && typeof c.waitFrom === 'number') stillOpen = true;
+            } catch (err) {
+              this.warn('reports.activity_failed', { error: errName(err) });
+            }
+          }
+          game = store.loadGame?.(game.id) ?? game;
+          result = analyseActivity(game, person, to, settings, canonical, settleAt).check;
+          // The check waited for a wait the kit was measuring. If that wait is no longer open, was not stored and was not answered in this process (the room closed, a restart), nobody knows how long it
+          // lasted: a lost wait never clears the target.
+          if (c.pendingFor === 'wait' && result.verdict === 'contradicts' && typeof c.waitFrom === 'number' && !stillOpen) {
+            const from = c.waitFrom;
+            const stored = game.events.some((e) => e.kind === 'idle' && e.at === from && seats.includes(e.seat));
+            const answered = seats.some((s) => this.waitAnswered?.(game!.id, s, from) === true);
+            if (!stored && !answered) result = { ...result, verdict: 'unclear', why: 'not_tracked' };
+          }
+        }
+        if (store.settleActivityCheck(r.id, result)) return result;
+      } catch (err) {
+        this.warn('reports.activity_failed', { error: errName(err) });
+        return null;
+      }
+      // Somebody settled it first: theirs stands.
+      const now = store.loadReport(r.id)?.activityCheck;
+      return now !== undefined && now !== null && now.verdict !== 'pending' ? now : null;
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
+  /** Settle the reports whose pending check came due (the retention pass): the ones filed in the last 7 days, at most `limit`. A check older than that is still settled by the read that finds it. Returns how many. */
+  settleDue(limit = 50): number {
+    try {
+      const store = this.store;
+      if (typeof store.listPendingActivityChecks !== 'function' || typeof store.settleActivityCheck !== 'function') return 0;
+      const now = this.clock.now();
+      let n = 0;
+      for (const r of store.listPendingActivityChecks(now - WEEK_MS, now, limit)) if (this.settleActivity(r) !== null) n += 1;
+      return n;
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return 0;
+    }
+  }
+
+  /**
+   * The activity check of a report filed from a game record: up to the room time. A finished record is complete: it is read whole (a disconnect open at the room time is followed to the end of the game)
+   * and the check is final. A record that is still running, or an engine-measured one that ended less than `settleMs` ago (its engine may still be reporting the last stretch), takes the live path: the
+   * target's open waits are stored, and a check that could still change is `pending` and settles like a live one. Null (no check is stored) when it cannot be computed.
+   */
+  private gameActivity(game: GameRow, target: SubjectId, roomAt: number): ActivityCheck | null {
+    try {
+      const settings = this.activitySettings();
+      const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+      const { endedAt } = game;
+      if (endedAt === null || (game.activity === 'engine' && this.clock.now() - endedAt < settings.settleMs)) {
+        const seats = game.seats.filter((s) => !s.bot && s.subject !== null && canonical(s.subject) === target).map((s) => s.seatId);
+        return this.unsettledActivity(game.roomId, seats, target, game.id, roomAt, endedAt ?? roomAt);
+      }
+      return analyseActivity(game, target, roomAt, settings, canonical, endedAt).check;
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
   }
 
   /**
@@ -693,8 +917,10 @@ export class ReportService {
    *
    * The excerpt is the stored snapshot named by `snapshotId` when it is a snapshot of this `roomId`; else the room's live buffer if it still has one; else none. The report carries `filedAfter`
    * (`roomAt`) and the snapshot's room tags (so its staff scope), has no seat, and has no follow-up window (`detailUntil` is absent). It is announced and handed to `onReport` like any report.
+   *
+   * A second form, told apart by a `gameId`, reads the people, the room, the time and the chat from a game record ({@link AfterGameReportInput}).
    */
-  async submitAfter(input: AfterReportInput): Promise<ReportResult> {
+  async submitAfter(input: AfterReportInput | AfterGameReportInput): Promise<ReportResult> {
     try {
       return this.runAfter(input);
     } catch (err) {
@@ -703,9 +929,12 @@ export class ReportService {
     }
   }
 
-  private runAfter(input: AfterReportInput): ReportResult {
+  private runAfter(raw: AfterReportInput | AfterGameReportInput): ReportResult {
     if (!this.enabled()) return refuse('off');
-    if (typeof input !== 'object' || input === null) return refuse('off');
+    if (typeof raw !== 'object' || raw === null) return refuse('off');
+    // The game form is told apart by the presence of a `gameId`; a `gameId` that is not a game id is a malformed one (off), never the 0.3.0 form.
+    if ((raw as { gameId?: unknown }).gameId !== undefined) return this.runAfterGame(raw as AfterGameReportInput);
+    const input = raw as AfterReportInput;
     const { roomId, roomAt } = input;
     if (typeof roomId !== 'string' || roomId === '' || typeof roomAt !== 'number' || !Number.isFinite(roomAt)) return refuse('off');
     const sides = [input.reporter, input.target];
@@ -740,8 +969,132 @@ export class ReportService {
       lineId: null,
       filedAfter: roomAt,
       evidence: () => this.afterEvidence(roomId, input.snapshotId),
+      // No game record to read: a check reason says so (unclear, no game) rather than saying nothing.
+      activity: this.wantsActivity(given.id) ? () => computeActivityCheck(null, targetPerson, roomAt, this.activitySettings(), (s) => this.subjects.canonical(s)) : undefined,
       withDetailWindow: false,
     });
+  }
+
+  /**
+   * The game form of `submitAfter`. The refusal order is the 0.3.0 one with the record in front: an unknown game (off), the reason, the time (against the room time the record gives), then the people.
+   * The reporter is only FOUND (never created): they must already be a person of the game, so a stale or unknown report creates nobody.
+   */
+  private runAfterGame(input: AfterGameReportInput): ReportResult {
+    const store = this.store;
+    const { gameId, targetSeat } = input;
+    if (!isGameId(gameId) || typeof store.loadGame !== 'function' || typeof store.citeGame !== 'function') return refuse('off');
+    if (typeof targetSeat !== 'string') return refuse('off');
+    const who: unknown = input.reporter;
+    if (typeof who !== 'object' || who === null || Array.isArray(who)) return refuse('off');
+    const game = store.loadGame(gameId);
+    if (game === null) return refuse('off');
+
+    const given = this.readReason(input);
+    if (given === 'required') return refuse('reason_required');
+    if (given === 'unknown') return refuse('reason_unknown');
+
+    const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+    const reporter = this.findPerson(who as AfterGameWho);
+    const seen = reporterInGame(game, reporter, canonical);
+    const roomAt = seen.roomAt;
+    const now = this.clock.now();
+    if (roomAt < now - this.reporting().afterWindowMs || roomAt > now + AFTER_SKEW_MS) return refuse('too_late');
+
+    if (reporter === null || !seen.seated) return refuse('not_player');
+    const target = targetInGame(game, targetSeat, roomAt, canonical);
+    if (target === null) return refuse('not_player');
+    if (target.subject === reporter) return refuse('self');
+
+    return this.intake({
+      roomId: game.roomId,
+      reporter,
+      targetPerson: target.subject,
+      reasonId: given.id,
+      note: input.note,
+      evidenceRef: input.evidenceRef,
+      urgentExtra: false,
+      entity: null,
+      reporterSeat: '',
+      reporterHandle: seen.handle,
+      targetSeat: '',
+      targetHandle: target.handle,
+      lineId: null,
+      filedAfter: roomAt,
+      gameId: game.id,
+      evidence: () => this.gameEvidence(game, roomAt),
+      activity: this.wantsActivity(given.id) ? () => this.gameActivity(game, target.subject, roomAt) : undefined,
+      withDetailWindow: false,
+    });
+  }
+
+  /** The canonical person behind the reporter of the game form, FOUND and never created, or null when it is not a person the kit knows. */
+  private findPerson(who: AfterGameWho): SubjectId | null {
+    if (Object.hasOwn(who, 'subject')) {
+      const subject = (who as { subject?: unknown }).subject;
+      return typeof subject === 'string' && present(subject) && this.subjects.knows(subject) ? this.subjects.canonical(subject) : null;
+    }
+    const found = this.lookupWho?.(who as RawWho) ?? null;
+    return present(found) ? this.subjects.canonical(found) : null;
+  }
+
+  /**
+   * What a report filed from a game record keeps of the room: the record's chat snapshot nearest at or before the room time (when it names a stored snapshot of this room), else what a 0.3.0 report after the game
+   * falls back to, the live buffer, but only while it is this game's chat: the room's current game, or the room's latest game when it has ended and none started since. After another game has started in the room the
+   * buffer is not this game's chat: no excerpt. The tags are the record's (stamped
+   * when the game started, so its staff scope is the game's and not whatever the room holds now), else the snapshot's, else the room's.
+   */
+  private gameEvidence(game: GameRow, roomAt: number): { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> } {
+    const kept = (t: Record<string, string>): boolean => Object.keys(t).length > 0;
+    const id = snapshotAt(game, roomAt);
+    if (id !== null && hasSnapshotMethods(this.store)) {
+      try {
+        const snap = this.store.loadEvidenceSnapshot?.(id) ?? null;
+        if (snap !== null && snap.roomId === game.roomId) return { excerpt: snap.excerpt, people: snap.people, tags: kept(game.tags) ? game.tags : kept(snap.tags) ? snap.tags : this.roster.tags(game.roomId) };
+      } catch (err) {
+        this.warn('reports.snapshot_load_failed', { error: errName(err) });
+      }
+    }
+    const tags = kept(game.tags) ? game.tags : this.roster.tags(game.roomId);
+    return this.isLatestGame(game) ? { ...this.snapshotOf(game.roomId), tags } : { excerpt: [], people: [], tags };
+  }
+
+  /**
+   * Is this game the room's latest, so the room's live chat is its chat (and a little after)? True while it is the room's current game, or when the room has no current game and it is the newest game
+   * recorded for the room (it ended and nothing started since). False once another game has started in the room, or when the store cannot say.
+   */
+  private isLatestGame(game: GameRow): boolean {
+    const current = this.currentGameOf(game.roomId);
+    if (current !== null) return current === game.id;
+    try {
+      return this.store.listGames?.({ roomId: game.roomId, limit: 1 })[0]?.id === game.id;
+    } catch (err) {
+      this.warn('reports.game_failed', { error: errName(err) });
+      return false;
+    }
+  }
+
+  /** The game the room is recording now, or null (also when the lookup fails or the service was given none). */
+  private currentGameOf(roomId: string): string | null {
+    try {
+      return this.currentGame?.(roomId) ?? null;
+    } catch (err) {
+      this.warn('reports.game_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
+  /** The game a live report cites: the room's current game when the store still has its record (and can keep a citation), else null. Fenced: a failure is logged by class and the report simply carries no game. */
+  private liveGame(roomId: string): string | null {
+    try {
+      const id = this.currentGame?.(roomId) ?? null;
+      if (id === null) return null;
+      const store = this.store;
+      if (typeof store.loadGame !== 'function' || typeof store.citeGame !== 'function') return null;
+      return store.loadGame(id) === null ? null : id;
+    } catch (err) {
+      this.warn('reports.game_failed', { error: errName(err) });
+      return null;
+    }
   }
 
   /** The canonical person behind one side of a report filed after the game, or null when it is not a person (see {@link AfterWho}). */
@@ -789,7 +1142,11 @@ export class ReportService {
     targetHandle: string;
     lineId: string | null;
     filedAfter: number | null;
+    /** The game record the report cites, already read from the store (live: the room's current game; after the game: the record named). It is kept longer in the same transaction as the insert. */
+    gameId?: string | null;
     evidence: () => { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> };
+    /** The activity check of the report, for a reason that asks for it (read only once the limits pass, like `evidence`). Absent for a reason with none; null: it could not be made. */
+    activity?: () => ActivityCheck | null;
     /** Default true: the reporter may add one follow-up from their seat. A report filed after the game has no seat. */
     withDetailWindow?: boolean;
   }): ReportResult {
@@ -802,6 +1159,7 @@ export class ReportService {
       remaining = Math.max(0, this.limits.perDay - limits.used - 1);
 
       const { excerpt, people, tags } = a.evidence();
+      const activityCheck = a.activity === undefined ? null : a.activity();
 
       row = {
         id: newId(),
@@ -827,9 +1185,16 @@ export class ReportService {
         scope: scopeOfTags(tags),
         entity: a.entity,
         ...(a.filedAfter === null ? {} : { filedAfter: a.filedAfter }),
+        ...(a.gameId === undefined || a.gameId === null ? {} : { gameId: a.gameId }),
+        ...(activityCheck === null ? {} : { activityCheck }),
       };
       const toStore = row;
-      const written = this.store.transaction(() => this.store.insertReport(toStore));
+      // The citation (the game record is kept `retention.citedGamesMs` from now) is made in the same transaction as the report: both happen or neither.
+      const written = this.store.transaction(() => {
+        const inserted = this.store.insertReport(toStore);
+        if (inserted && toStore.gameId !== undefined && toStore.gameId !== null) this.store.citeGame?.(toStore.gameId, now + this.citedGamesMs());
+        return inserted;
+      });
       // The UNIQUE index is the backstop for a repeat the pair check missed.
       if (!written) return refuse('duplicate');
     } catch (err) {

@@ -117,6 +117,8 @@ describe('adminRoutes: shape', () => {
       'GET /people/:ref/history',
       'GET /people/:ref/links',
       'GET /people/:ref/privacy/export',
+      // The game records (0.4.0): their own checks are in admin.games.test.ts.
+      'GET /people/:ref~ref/games',
       'GET /reports',
       'GET /reports/:id',
       'GET /reports/:id/bundle',

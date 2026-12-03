@@ -43,6 +43,8 @@ export type Role = (typeof ROLES)[number];
  * the game's safety team), `report.comment`, `report.comment_remove` and `report.escalate` (the staff comment thread and the second look) point at the `report` and need it;
  * `room.mode` (a lock or an emergency) and `room.retract` (taking a line back) point at the `room` and need it (see {@link roomAuditRef}); `insights.view` points at nothing.
  * None of them carries a detail: a comment, a note, a line or a room mode's reason never reaches the trail.
+ *
+ * `game.view` (0.4.0, appended last) is a staff read of one game record or of a chat it kept; it points at the `game` and needs it (see {@link gameAuditRef}), and carries no detail.
  */
 export const AUDIT_ACTIONS = [
   'report.view',
@@ -95,6 +97,7 @@ export const AUDIT_ACTIONS = [
   'room.mode',
   'room.retract',
   'insights.view',
+  'game.view',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -138,11 +141,14 @@ const TARGET_REQUIRED: readonly string[] = [
   'report.escalate',
   'room.mode',
   'room.retract',
+  'game.view',
 ];
 
 /** The desk actions that point at a report (and only at one), and the room actions that point at a room (and only at one). `insights.view` points at nothing. */
 const DESK_REPORT_ACTIONS: readonly string[] = ['report.urgent', 'report.handoff', 'report.comment', 'report.comment_remove', 'report.escalate'];
 const ROOM_ACTIONS: readonly string[] = ['room.mode', 'room.retract'];
+/** The one action that points at a game (and only at one). */
+const GAME_ACTIONS: readonly string[] = ['game.view'];
 
 /** The privacy actions that point at a person, the legal ones that point at a report, and the one that points at nothing. */
 const PRIVACY_PERSON_ACTIONS: readonly string[] = ['privacy.export', 'privacy.erase'];
@@ -154,8 +160,8 @@ const AI_ACTOR_PREFIX = 'ai:';
 /** The actions whose row carries an {@link AuditDetail}, and the only ones that may. */
 const DETAIL_ACTIONS: readonly string[] = ['policy.update', 'policy.reset', 'ai.acting', 'ai.undo_all'];
 
-/** What an entry points at: a report id, a sanction group id, a person (a staff ref), a term id, an exception id, a saved reason id, an appeal id, a release version or a room (see {@link roomAuditRef}). */
-export const AUDIT_TARGET_TYPES = ['report', 'sanction', 'person', 'term', 'exception', 'reason', 'appeal', 'release', 'room'] as const;
+/** What an entry points at: a report id, a sanction group id, a person (a staff ref), a term id, an exception id, a saved reason id, an appeal id, a release version, a room (see {@link roomAuditRef}) or a game (see {@link gameAuditRef}). */
+export const AUDIT_TARGET_TYPES = ['report', 'sanction', 'person', 'term', 'exception', 'reason', 'appeal', 'release', 'room', 'game'] as const;
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
 export interface AuditTarget {
@@ -280,6 +286,15 @@ export function roomAuditRef(roomId: string, hasher: Hasher): string {
   return `h-${hasher.clientKey(`audit-room:${roomId}`).slice(0, 16)}`;
 }
 
+/**
+ * The audit ref of a game, for the `game.view` rows. A game's own id is 1 to 128 of `A-Z a-z 0-9 _ . : -`, which may be longer than a ref allows (64): the id itself when it fits, else `h-` and 16 hex
+ * characters of a keyed hash (stable, and it does not hold the id). An id that itself looks like a hashed ref is hashed too, so a ref starting `h-` is always a hash.
+ */
+export function gameAuditRef(gameId: string, hasher: Hasher): string {
+  if (REF_RE.test(gameId) && !HASHED_REF_RE.test(gameId)) return gameId;
+  return `h-${hasher.clientKey(`audit-game:${gameId}`).slice(0, 16)}`;
+}
+
 /** The opaque cursor for "older than this entry": base64url of `at:id`. */
 export function encodeAuditCursor(at: number, id: string): string {
   return b64urlEncode(`${at}:${id}`);
@@ -348,6 +363,7 @@ function parse(input: unknown): AuditRecordInput | null {
   if (LEGAL_REPORT_ACTIONS.includes(action) && type !== 'report') return null;
   if (DESK_REPORT_ACTIONS.includes(action) && type !== 'report') return null;
   if (ROOM_ACTIONS.includes(action) && type !== 'room') return null;
+  if (GAME_ACTIONS.includes(action) !== (type === 'game')) return null;
   return { actor, role: roleOut, action, target: { type, ref }, ...extra };
 }
 

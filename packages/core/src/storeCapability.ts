@@ -33,6 +33,22 @@ export function hasSnapshotMethods(store: Store): boolean {
   return missingSnapshotMethods(store).length === 0;
 }
 
+// The game-record methods (0.4.0). A store without all seven cannot keep a game: `cw.games.start` answers null and a report carries no game.
+
+/** The optional store methods game records use. */
+export const GAME_STORE_METHODS = ['insertGame', 'loadGame', 'updateGame', 'listGames', 'listGamesBySubject', 'purgeGames', 'citeGame'] as const;
+
+/** The game-record methods this store does not have, in the order of {@link GAME_STORE_METHODS}. Empty for both first-party stores. */
+export function missingGameMethods(store: Store): string[] {
+  const s = store as unknown as Record<string, unknown>;
+  return GAME_STORE_METHODS.filter((m) => typeof s[m] !== 'function');
+}
+
+/** True when the store has every method game records use. */
+export function hasGameMethods(store: Store): boolean {
+  return missingGameMethods(store).length === 0;
+}
+
 /**
  * Thrown when a call needs an optional store method the store does not have (today: `cases.setUrgent` and `cases.handoff` over a store without the urgent lane). The message names the call
  * and the missing methods; `missing` lists them. It is an `Error`, not a `TypeError`: the HTTP layer answers it 501 `not_supported`, and a log line shows the class `StoreCapabilityError`.

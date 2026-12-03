@@ -9,6 +9,7 @@ export const TABS: ReadonlyArray<{ tab: TabName; route: Route; label: HubText; p
   { tab: 'blocked', route: { name: 'blocked' }, label: 'hub.nav.blocked', permission: 'blocked.read' },
   { tab: 'terms', route: { name: 'terms' }, label: 'hub.nav.terms', permission: 'terms.read' },
   { tab: 'gaps', route: { name: 'gaps' }, label: 'hub.nav.gaps', permission: 'gaps.read' },
+  { tab: 'games', route: { name: 'games' }, label: 'hub.nav.games', permission: 'games.view' },
   { tab: 'audit', route: { name: 'audit' }, label: 'hub.nav.audit', permission: 'audit.read' },
   { tab: 'guide', route: { name: 'guide' }, label: 'hub.nav.guide', permission: 'policy.read' },
   { tab: 'settings', route: { name: 'settings', section: 'ladder' }, label: 'hub.nav.settings', permission: 'policy.read' },
@@ -36,6 +37,9 @@ export function permissionFor(route: Route): PermissionKey | null {
       return 'gaps.read';
     case 'audit':
       return 'audit.read';
+    case 'games':
+    case 'game':
+      return 'games.view';
     case 'appeals':
     case 'appeal':
       return 'appeals.read';

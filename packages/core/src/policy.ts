@@ -158,6 +158,8 @@ export class PolicyService {
   private readonly appealsKept: boolean;
   /** Whether the store has the comment and escalation methods. Without them a layer cannot turn `desk.workflow` on: it is refused when saved, and read as off. */
   private readonly workflowKept: boolean;
+  /** Has the kit recorded games (`cw.games.recorded()`)? The preview of the report dialog says a reason is checked against the game record only then. */
+  private readonly gamesRecorded: () => boolean;
   private readonly appealsWarn: ThrottledWarn;
   /** Whether a Community Rule number is an active rule of the registry: the filters may cite only those, checked when a layer is saved or previewed. */
   private readonly isActiveRule: (rule: number) => boolean;
@@ -167,7 +169,8 @@ export class PolicyService {
   private setupDismissed: number | null = null;
   private readonly setupWarn: ThrottledWarn;
 
-  constructor(deps: { store: Store; clock: Clock; logger: Logger | undefined; base: ResolvedProfile; signalsMs?: () => number; chatRate?: { count: number; windowMs: number }; appealsKept?: boolean; workflowKept?: boolean; isActiveRule?: (rule: number) => boolean; ruleExists?: (rule: number) => boolean; accountAge?: boolean }) {
+  constructor(deps: { store: Store; clock: Clock; logger: Logger | undefined; base: ResolvedProfile; signalsMs?: () => number; chatRate?: { count: number; windowMs: number }; appealsKept?: boolean; workflowKept?: boolean; isActiveRule?: (rule: number) => boolean; ruleExists?: (rule: number) => boolean; accountAge?: boolean; gamesRecorded?: () => boolean }) {
+    this.gamesRecorded = deps.gamesRecorded ?? ((): boolean => false);
     this.isActiveRule = deps.isActiveRule ?? (() => true);
     this.ruleExists = deps.ruleExists ?? (() => true);
     this.appealsKept = deps.appealsKept ?? true;
@@ -524,6 +527,6 @@ export class PolicyService {
       }
       samples[sample] = levels;
     }
-    return { ok: true, samples, reporting: playerReporting(candidate.reporting, candidate.safety) };
+    return { ok: true, samples, reporting: playerReporting(candidate.reporting, candidate.safety, { games: this.gamesRecorded() }) };
   }
 }

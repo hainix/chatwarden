@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { world } from './world.js';
 
-// R4: what GET /reports/:id gains: `surge` (only with desk.surge on and the person over the threshold), `evidence: { ref, url } | null`, and on each excerpt line `retracted` and `removable`. The queue summary carries none
+// R4: what GET /reports/:id gains: `surge` (only with desk.surge on and the person over the threshold), `evidence: { ref, url, label? } | null`, `game: { id } | null`, and on each excerpt line `retracted` and `removable`. The queue summary carries none
 // of them. The raw evidenceRef column never appears under its own name.
 
 type W = Awaited<ReturnType<typeof world>>;
@@ -59,14 +59,14 @@ describe('evidence', () => {
     expect((await detail(none, (await fileWith(none)).id)).evidence).toBeNull();
     expect((await detail(none, (await fileWith(none, { evidenceRef: 'match_42' })).id)).evidence).toEqual({ ref: 'match_42', url: null });
     const tpl = await world({ overrides: { reporting: { evidenceUrl: 'https://replays.example.test/m/{ref}' } } });
-    expect((await detail(tpl, (await fileWith(tpl, { evidenceRef: 'match_42:t-1' })).id)).evidence).toEqual({ ref: 'match_42:t-1', url: 'https://replays.example.test/m/match_42%3At-1' });
+    expect((await detail(tpl, (await fileWith(tpl, { evidenceRef: 'match_42:t-1' })).id)).evidence).toEqual({ ref: 'match_42:t-1', url: 'https://replays.example.test/m/match_42%3At-1', label: 'Match or replay' });
   });
 
   it('the raw evidenceRef column is not in the body under its own name', async () => {
     const w = await world({ overrides: { reporting: { evidenceUrl: 'https://replays.example.test/m/{ref}' } } });
     const report = await detail(w, (await fileWith(w, { evidenceRef: 'match_9' })).id);
     expect(Object.keys(report)).not.toContain('evidenceRef');
-    expect(report.evidence).toEqual({ ref: 'match_9', url: 'https://replays.example.test/m/match_9' });
+    expect(report.evidence).toEqual({ ref: 'match_9', url: 'https://replays.example.test/m/match_9', label: 'Match or replay' });
   });
 
   it('the ref is in no event the case read raises and in no audit row', async () => {

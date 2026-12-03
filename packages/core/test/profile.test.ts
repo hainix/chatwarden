@@ -20,6 +20,7 @@ import { resolveRooms } from '../src/roomSettings.js';
 import { resolveSafety } from '../src/safety.js';
 import { resolveNames } from '../src/names.js';
 import { resolveSignals } from '../src/signals.js';
+import { resolveGames } from '../src/games.js';
 import { CONDUCT_LEVELS } from '../src/types.js';
 import type { ConductLevel } from '../src/types.js';
 
@@ -493,7 +494,7 @@ describe('defineProfile', () => {
   it('round-trips a custom profile', () => {
     const d = defineProfile(custom);
     // A profile with no reporting section gets the default reporting settings.
-    expect(d).toEqual({ ...custom, reporting: defaultReporting(), ai: { level: 0, learn: true, dailyCalls: 5000 }, pace: { slowModeMs: null, burst: null, duplicateWindowMs: null }, signals: resolveSignals(undefined), appeals: resolveAppeals(undefined), names: resolveNames(undefined), filters: resolveFilters(undefined), desk: resolveDesk(undefined), safety: resolveSafety(undefined), rooms: resolveRooms(undefined), teamNotes: [], contexts: {} });
+    expect(d).toEqual({ ...custom, reporting: defaultReporting(), ai: { level: 0, learn: true, dailyCalls: 5000 }, pace: { slowModeMs: null, burst: null, duplicateWindowMs: null }, signals: resolveSignals(undefined), appeals: resolveAppeals(undefined), names: resolveNames(undefined), filters: resolveFilters(undefined), desk: resolveDesk(undefined), safety: resolveSafety(undefined), rooms: resolveRooms(undefined), teamNotes: [], contexts: {}, games: resolveGames(undefined) });
     expect(d.id).toBe('mygame');
     expect(resolveProfile(d, { name: 'Renamed' }).name).toBe('Renamed');
     expect(resolveProfile(d)).toEqual(d);

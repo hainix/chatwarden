@@ -74,7 +74,7 @@ describe('GET /me features and appeals; GET /changes has appeals only for a call
   it('keepBlocked is a boolean whatever the setting says, never a count or the setting object', async () => {
     const w = await appealsWorld({ names: { keepBlocked: true, maskInHub: false } });
     const f = (await meRaw(w)).features;
-    expect(Object.keys(f).sort()).toEqual(['appeals', 'insights', 'keepBlocked', 'renames', 'rooms', 'workflow']);
+    expect(Object.keys(f).sort()).toEqual(['appeals', 'games', 'insights', 'keepBlocked', 'renames', 'rooms', 'workflow']);
     for (const value of Object.values(f)) expect(typeof value).toBe('boolean');
     expect(typeof f.keepBlocked).toBe('boolean');
   });

@@ -16,12 +16,15 @@ const full = fileURLToPath(new URL('../../src/index.ts', import.meta.url));
 // Raised to 38 KB at 0.1.13 (same rule): measured 34,850 bytes, the gate and do-not-automate types and the client methods the headless entry carries.
 // Raised to 48 KB at 0.2.0 (names, filters, privacy, the urgent lane, the desk and rooms), by the release's rule to raise budgets generously: the client methods and wire types of five
 // themes, the urgent pin and the urgent read in the live queue, and the session's safety read. Measured 39,658 bytes after the urgent lane (U8).
-const BUDGET = 48 * 1024;
+// Raised to 56 KB at 0.4.0 (game records, 2026-12-03), by the owner's rule (2026-11-12: "size doesn't really matter. just up the limit generously"): measured 49,192 bytes. No game screen or
+// game source file is in this bundle (checked: none of its inputs is under game/); the growth is the English catalog (the game screens' words are eager) and the client methods and wire types of the game routes.
+const BUDGET = 56 * 1024;
 /** The same, for everything: the first fetch plus the chunks loaded on demand (the AI's ranking, 0.7 KB when this was set: the first-fetch budget plus that, rounded up). A bundler that does not split puts them in one file, so this is the ceiling for such an adopter. */
 // Raised to 36 KB at 0.1.8 with the first-fetch budget above (measured 30,953 bytes in all).
 // Raised to 40 KB at 0.1.13 with the first-fetch budget above.
 // Raised to 56 KB at 0.2.0 with the first-fetch budget above (measured 41,252 bytes in all after the urgent lane).
-const TOTAL_BUDGET = 56 * 1024;
+// Raised to 64 KB at 0.4.0 with the first-fetch budget above.
+const TOTAL_BUDGET = 64 * 1024;
 
 /** React, React DOM, the JSX runtime and the scheduler do not exist: resolving any of them is an error. */
 const noReact: Plugin = {
