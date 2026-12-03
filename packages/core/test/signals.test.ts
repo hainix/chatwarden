@@ -289,6 +289,27 @@ describe('the signals section of the profile', () => {
     expect(cw.profile.signals.kinds.muted_by_player?.label).toBe('Zorbak muted');
   });
 
+  // The `games` section is code only too (and holds its own `signals` switch): the document tools carry none of it, the words a game declares included.
+  it('policyJson and agentBrief carry nothing of the games section (its own signals switch, kinds, reason words and numbers)', async () => {
+    const { cw } = await world({ overrides: { games: { signals: false, idleMs: 45_000, minCheckMs: 120_000, settleMs: 60_000, kinds: { muted: { label: '{seat} was muted by Quissel' } }, reasons: { abuse: 'Abusive Drakkuun' } } } });
+    const json = cw.documents.policyJson();
+    const text = JSON.stringify(json);
+    expect(Object.keys(json.profile)).not.toContain('games');
+    for (const needle of ['"games"', 'idleMs', 'minCheckMs', 'settleMs', 'blipMs', 'minPeople', 'Quissel', 'Drakkuun', '"signals"']) expect(text, needle).not.toContain(needle);
+    const brief = cw.documents.agentBrief();
+    for (const needle of ['Quissel', 'Drakkuun', 'idleMs', 'minCheckMs', 'settleMs']) expect(brief, needle).not.toContain(needle);
+    // and it is still in force
+    expect(cw.profile.games.signals).toBe(false);
+    expect(cw.profile.games.idleMs).toBe(45_000);
+  });
+
+  it('what policyJson hands back still builds a profile (no games key to refuse, the defaults apply)', async () => {
+    const { cw } = await world({ overrides: { games: { idleMs: 45_000 } } });
+    const rebuilt = defineProfile(cw.documents.policyJson().profile as never);
+    expect(rebuilt.games?.idleMs ?? 60_000).toBe(60_000);
+    expect(resolveProfile(rebuilt as never).games.idleMs).toBe(60_000);
+  });
+
   it('a layer cannot declare a kind or a guard (they are code only)', () => {
     const base = PRESETS.standard;
     expect(failure(() => applyPolicyLayer(base, { signals: { kinds: { x: kind() } } } as never)).path).toBe('layer.signals.kinds');
