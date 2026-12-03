@@ -229,6 +229,13 @@ export function CaseCard() {
   const aiOk = q.aiOk;
   // The game's activity record shows they were playing: the suggestion is a one-tap dismissal with that as its reason (nothing is sent by itself).
   const playing = q.playing;
+  c.aiBus.keysHeld.current = playing;
+  useEffect(
+    () => () => {
+      c.aiBus.keysHeld.current = false;
+    },
+    [c.aiBus],
+  );
 
   const target = people.find((p) => p.role === 'target');
   const name = target === undefined ? '' : personName(target, people, t);

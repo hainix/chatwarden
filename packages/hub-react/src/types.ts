@@ -114,21 +114,25 @@ export interface GameSeatHolderView {
   person: SubjectId | null;
   handle: string;
   until: number;
+  /** The server flags the handle (`names.maskInHub`): the page hides it until shown. Absent otherwise, and from an older server. */
+  handleFlagged?: true;
 }
 /**
  * A seat of a game record as `GET /games/:id` sends it: the staff ref in `person` (null for a bot and for an erased person, whose `handle` is `[erased]`), how the seat ended for the holder now (`outcome`: `won`,
  * `conceded`, `left`, `timed_out`, `forfeit`, `removed_host`, `removed_vote`, `removed_staff`, `removed_server`, `bot_left`, `bot_conceded`, `bot_away`, `bot_host`, `bot_other`, `played`...), what the record
  * witnessed of them (`activity`, absent for a bot) and the people who held the chair before (`held`, oldest first, absent when it never changed hands).
  */
-export type GameSeatView = Omit<StaffGameSeat, 'subject' | 'held'> & { person: SubjectId | null; held?: GameSeatHolderView[] };
+export type GameSeatView = Omit<StaffGameSeat, 'subject' | 'held'> & { person: SubjectId | null; held?: GameSeatHolderView[]; /** The server flags `handle` (`names.maskInHub`): the page hides it until shown. */ handleFlagged?: true };
 /** `GET /games/:id`: the game record. The timeline (`events`) names seats and carries the snapshot ids `GET /games/:id/chat/:snap` reads; it names no person and holds no chat text. */
 export type GameRecordView = Omit<StaffGameRecord, 'scope' | 'seats'> & {
   seats: GameSeatView[];
   /** The owner's evidence link for this game (`reporting.evidenceUrl` with the game id as the ref, named by `reporting.evidenceLabel`), or null with no template. Absent from an older server. */
   evidence?: { ref: string; url: string; label: string } | null;
+  /** The game's own words for its reason codes and custom kinds (`games.reasons`, `games.kinds`; a kind's label may hold `{seat}` and `{by}`). Absent from an older server: codes show as words. */
+  labels?: { reasons: Record<string, string>; kinds: Record<string, string> };
 };
 /** `GET /games/:id/chat/:snap`: the chat the record kept at a removal or a vote start, in the shape of a report's excerpt (`lines[].p` indexes `people`, the staff refs). */
-export type GameChatView = StaffGameChat;
+export type GameChatView = Omit<StaffGameChat, 'lines'> & { lines: Array<ReportExcerptLine & { handleFlagged?: true }> };
 /** What `GET /games` takes. All optional: `room` (a room id), `person` (a staff ref), `from` and `to` (epoch ms, inclusive on the start time) and `limit` (1 to 100, default 50). */
 export interface ListGamesQuery {
   room?: string;

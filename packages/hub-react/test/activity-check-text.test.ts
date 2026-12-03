@@ -104,3 +104,30 @@ describe('activityVerdictOf', () => {
     expect(activityVerdictOf(check({ verdict: 'contradicts', why: 'idle' }))).toBe('unclear');
   });
 });
+
+describe('the threshold the check was made with', () => {
+  const contra = (more: Partial<ActivityCheck>) => text(check({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, ...more })).body;
+
+  it('a minute reads "a minute", whole minutes "{n} minutes", anything else in seconds', () => {
+    expect(contra({ idleMs: 60_000 })).toBe('Over 22 minutes of play they never kept the table waiting a minute and stayed connected.');
+    expect(contra({ idleMs: 120_000 })).toBe('Over 22 minutes of play they never kept the table waiting 2 minutes and stayed connected.');
+    expect(contra({ idleMs: 30_000 })).toBe('Over 22 minutes of play they never kept the table waiting 30 seconds and stayed connected.');
+    expect(contra({ idleMs: 90_000 })).toBe('Over 22 minutes of play they never kept the table waiting 90 seconds and stayed connected.');
+    expect(contra({ idleMs: 600_000 })).toBe('Over 22 minutes of play they never kept the table waiting 10 minutes and stayed connected.');
+  });
+
+  it('with time away it still names the threshold', () => {
+    expect(contra({ idleMs: 60_000, awayMs: 20_000 })).toBe('Over 22 minutes of play they never kept the table waiting a minute and were away only briefly (20s in total).');
+  });
+
+  it('a check made before the threshold was kept (or one that is not a number) falls back to the wording with no number', () => {
+    expect(contra({})).toContain('never kept the table waiting for long');
+    for (const idleMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '60000' as never]) expect(contra({ idleMs }), String(idleMs)).toContain('never kept the table waiting for long');
+  });
+
+  it('a supports check by waiting says the waits were over the threshold', () => {
+    expect(text(check({ idleMs: 60_000 })).body).toBe('The table waited on them 3 times for over a minute (longest 4m 10s); connected the whole time.');
+    expect(text(check({ idleMs: 60_000, idleStretches: 1, longestIdleMs: 90_000 })).body).toBe('The table waited on them once for over a minute (1m 30s); connected the whole time.');
+    expect(text(check({ idleMs: 30_000, awayMs: 200_000 })).body).toBe('The table waited on them 3 times for over 30 seconds (longest 4m 10s); disconnected for 3m 20s in total.');
+  });
+});

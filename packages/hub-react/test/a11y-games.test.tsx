@@ -20,7 +20,7 @@ describe.each(['light', 'dark'] as const)('axe on the game screens, %s theme', (
     const g = richGame(w);
     const { container, user } = renderHub(w, { theme, path: `/games/${g.id}` });
     await screen.findByRole('list', { name: 'Seats in this game' });
-    for (const b of screen.getAllByRole('button', { name: 'Chat captured' })) await user.click(b);
+    for (const b of screen.getAllByRole('button', { name: /^Chat captured/ })) await user.click(b);
     await screen.findAllByText('bye then');
     expect(await violations(container)).toEqual([]);
   });
@@ -59,8 +59,8 @@ describe.each(['light', 'dark'] as const)('axe on the game screens, %s theme', (
   it('the case with an activity check has no violations, Detailed and Simple', async () => {
     for (const mode of ['detailed', 'simple'] as const) {
       const w = await hubWorld();
-      w.cw.rooms.seat('a11y-room', 'p1', { clientKey: 'a11y-1' }, 'Zorbak');
-      w.cw.rooms.seat('a11y-room', 'p2', { clientKey: 'a11y-2' }, 'Vlemmo');
+      w.cw.rooms.seat('a11y-room', 'p1', { clientKey: 'a11y-1' }, 'Mallory');
+      w.cw.rooms.seat('a11y-room', 'p2', { clientKey: 'a11y-2' }, 'Ann');
       w.cw.games.start('a11y-room', { id: 'a11y-game', activity: true });
       w.cw.games.waiting('a11y-room', []);
       w.clock.t += 22 * 60_000;

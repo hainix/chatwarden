@@ -195,7 +195,7 @@ export function CaseProvider({ reportId, children }: { reportId: string; childre
   const aiRead = detail.data?.ai ?? null;
   const [aiFirst, setAiFirst] = useState<DecisionForm | null>(null);
   const [aiDecided, setAiDecided] = useState(false);
-  const aiBus = useMemo<AiBus>(() => ({ first: setAiFirst, decided: setAiDecided, publish: setAiCase, edit: { current: null }, hidden: { current: false } }), []);
+  const aiBus = useMemo<AiBus>(() => ({ first: setAiFirst, decided: setAiDecided, publish: setAiCase, edit: { current: null }, hidden: { current: false }, keysHeld: { current: false } }), []);
   // A part chunk that never arrives must not hold the form: after a few seconds it opens as the ladder's (a read that lands later takes over, see AiCase).
   const waitsForAi = aiRead?.recommendation != null && !aiDecided;
   useEffect(() => {

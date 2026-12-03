@@ -293,7 +293,7 @@ describe('the captured chat', () => {
       if (req.path === `/games/${record.id}/chat/snap-x`) return ok ? { status: 200, body: { chat: { snapshot: 'snap-x', roomId: 'fake-room', at: at(5), lines: [], people: [] } } } : { status: 500, body: { error: 'boom' } };
       return req.path === `/games/${record.id}` ? { status: 200, body: { game: record } } : undefined;
     };
-    await user.click(screen.getByRole('button', { name: 'Chat captured' }));
+    await user.click(screen.getByRole('button', { name: /^Chat captured/ }));
     expect(await screen.findByText(/Could not load the captured chat/)).toBeInTheDocument();
     ok = true;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -302,6 +302,6 @@ describe('the captured chat', () => {
 
   it('a snapshot event with no snapshot id offers no button', async () => {
     await show([seat('p1', { handle: 'Zorbak' })], [{ kind: 'removed', seat: 'p1', how: 'host', snapshot: null, at: at(5) }]);
-    expect(screen.queryByRole('button', { name: 'Chat captured' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Chat captured/ })).toBeNull();
   });
 });

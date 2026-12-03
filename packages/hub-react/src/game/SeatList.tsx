@@ -2,7 +2,7 @@ import { useHub } from '../context.js';
 import { absoluteTime, preciseDuration } from '../format.js';
 import type { GameRecordView, GameSeatView } from '../types.js';
 import { Empty } from '../ui.js';
-import { activityOf, chipsOf, whoAt } from './model.js';
+import { activityOf, chipsOf, whoAt, whoOfHolder } from './model.js';
 import type { Chip } from './model.js';
 import { WhoName, whoText } from './names.js';
 import { chipText } from './words.js';
@@ -44,7 +44,7 @@ export function SeatList({ game }: { game: GameRecordView }) {
         {game.seats.map((seat) => (
           <li key={seat.seatId} className="cw-gseat">
             <div className="cw-gseat-head">
-              <WhoName who={whoAt(game, seat.seatId, Number.POSITIVE_INFINITY)} />
+              <WhoName who={whoAt(game, seat.seatId, Number.POSITIVE_INFINITY)} place={`seat:${seat.seatId}`} />
               <span className="cw-gseat-chips">
                 {chipsOf(game, seat).map((chip) => (
                   <ChipTag key={chip.key} chip={chip}>
@@ -53,9 +53,9 @@ export function SeatList({ game }: { game: GameRecordView }) {
                 ))}
               </span>
             </div>
-            {(seat.held ?? []).map((h) => (
-              <p key={`${h.until}:${h.handle}`} className="cw-hint cw-gseat-earlier">
-                {t('hub.game.earlier', { name: h.person === null || h.handle === '[erased]' ? whoText(t, { name: h.handle, person: null, bot: false, erased: true }) : h.handle, time: absoluteTime(h.until, locale) })}
+            {(seat.held ?? []).map((h, i) => (
+              <p key={`${i}:${h.until}`} className="cw-hint cw-gseat-earlier">
+                {t('hub.game.earlier', { name: whoText(t, whoOfHolder(h)), time: absoluteTime(h.until, locale) })}
               </p>
             ))}
             <ActivityLine seat={seat} />

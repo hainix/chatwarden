@@ -5,7 +5,7 @@ import { ChatCaptured } from './ChatCaptured.js';
 import { whoAt } from './model.js';
 import type { TimelineEntry } from './model.js';
 import { WhoName, whoText } from './names.js';
-import { codeWords } from './words.js';
+import { reasonWords } from './words.js';
 
 // A vote is one block: who started it, who it was about and why, who could vote, each ballot, and how it ended. Every person is the one in the seat when the vote began.
 
@@ -28,7 +28,7 @@ export function VoteBlock({ game, vote }: { game: GameRecordView; vote: Vote }) 
       </p>
       <p className="cw-hint">
         {t('hub.game.vote.by', { name: whoText(t, who(start.starter)) })}
-        {typeof start.reason === 'string' && start.reason !== '' && <> {t('hub.game.ev.reason', { reason: codeWords(start.reason) })}</>}
+        {typeof start.reason === 'string' && start.reason !== '' && <> {t('hub.game.ev.reason', { reason: reasonWords(game, start.reason) })}</>}
       </p>
       {rows.length > 0 && (
         <ul className="cw-gballots" aria-label={t('hub.game.vote.ballots')}>
@@ -40,8 +40,8 @@ export function VoteBlock({ game, vote }: { game: GameRecordView; vote: Vote }) 
           ))}
         </ul>
       )}
-      {end !== undefined && typeof end.reason === 'string' && end.reason !== '' && <p className="cw-hint">{t('hub.game.ev.reason', { reason: codeWords(end.reason) })}</p>}
-      {typeof start.snapshot === 'string' && start.snapshot !== '' && <ChatCaptured gameId={game.id} snapshot={start.snapshot} />}
+      {end !== undefined && typeof end.reason === 'string' && end.reason !== '' && <p className="cw-hint">{t('hub.game.ev.reason', { reason: reasonWords(game, end.reason) })}</p>}
+      {typeof start.snapshot === 'string' && start.snapshot !== '' && <ChatCaptured gameId={game.id} snapshot={start.snapshot} context={t('hub.game.chat.atVote', { target: whoText(t, target) })} />}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import type { HubWorld } from './world.js';
 // timeout, a bot taking a seat over and the person taking it back, short drops, and activity tracked. `fakeRecord` is a record body to answer a request with, for the cases the kit cannot produce on demand (an
 // erased seat, a chair that changed hands, an outcome from a newer kit). Synthetic names only.
 
-export const NAMES = ['Zorbak', 'Vlemmo', 'Quissel', 'Drakkuun', 'Fenrisk', 'Tarvo', 'Snerp', 'Glarn'] as const;
+export const NAMES = ['Mallory', 'Ann', 'Bea', 'Cal', 'Dev', 'Eli', 'Fay', 'Gus'] as const;
 
 export interface RichGame {
   id: string;
@@ -18,11 +18,11 @@ export interface RichGame {
 }
 
 /** Seats `NAMES.length` people (p1..p8) in a room (the first tagged `mode: ranked`). */
-export function seatTable(w: HubWorld, room: string, prefix = 'gk'): Record<string, string> {
+export function seatTable(w: HubWorld, room: string, prefix = 'gk', handles: Record<string, string> = {}): Record<string, string> {
   const subjects: Record<string, string> = {};
   NAMES.forEach((name, i) => {
     const seat = `p${i + 1}`;
-    w.cw.rooms.seat(room, seat, { clientKey: `${prefix}-${room}-${seat}` }, name, i === 0 ? { mode: 'ranked' } : undefined);
+    w.cw.rooms.seat(room, seat, { clientKey: `${prefix}-${room}-${seat}` }, handles[seat] ?? name, i === 0 ? { mode: 'ranked' } : undefined);
     subjects[seat] = w.cw.rooms.subjectAt(room, seat) as string;
   });
   return subjects;
@@ -32,9 +32,9 @@ export function seatTable(w: HubWorld, room: string, prefix = 'gk'): Record<stri
  * One whole game. p1 hosts and wins; p2 is voted out (the vote is p1's, p4 never votes); p3 drops and a bot plays the seat; p4 is removed by the host; p5 times out; p6 concedes; p7 leaves; p8 loses the seat to a bot and takes it
  * back. p4 had two short drops. Chat at the vote and at the removal. The game has ended.
  */
-export function richGame(w: HubWorld, o: { id?: string; room?: string; end?: boolean } = {}): RichGame {
+export function richGame(w: HubWorld, o: { id?: string; room?: string; end?: boolean; handles?: Record<string, string> } = {}): RichGame {
   const room = o.room ?? 'ranked-room-7';
-  const subjects = seatTable(w, room);
+  const subjects = seatTable(w, room, 'gk', o.handles);
   const id = w.cw.games.start(room, { id: o.id ?? 'game-rich-1', bots: [{ seatId: 'b1', handle: 'Botty' }], activity: true });
   if (id === null) throw new Error('start refused');
   const note = (event: Parameters<HubWorld['cw']['games']['note']>[1], after = MINUTE): void => {

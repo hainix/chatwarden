@@ -10,6 +10,28 @@ import { whoText } from './names.js';
 /** A reason or kind code as words: `afk_vote` is "afk vote". */
 export const codeWords = (code: string): string => code.replaceAll('_', ' ');
 
+/** The words for a reason code: the game's own label for it (`games.reasons`), else the code with spaces. Own entries only, so `constructor` is never a label. */
+export function reasonWords(game: Pick<GameRecordView, 'labels'>, code: string): string {
+  const labels = game.labels?.reasons;
+  return labels !== undefined && Object.hasOwn(labels, code) && typeof labels[code] === 'string' && labels[code] !== '' ? (labels[code] as string) : codeWords(code);
+}
+
+/**
+ * A custom event of a kind the game declared, in the game's own words: its label with `{seat}` and `{by}` filled in ("{seat} was muted by the table"). A kind with no label (an older server, or one the game never declared)
+ * reads as its id with spaces, then the seat's name. `seat` and `by` are the names (already the hidden label for a flagged person); a placeholder with nobody to fill it is left out.
+ */
+export function customWords(t: HubT, game: Pick<GameRecordView, 'labels'>, id: string, seat: string | null, by: string | null): string {
+  const kinds = game.labels?.kinds;
+  const label = kinds !== undefined && Object.hasOwn(kinds, id) && typeof kinds[id] === 'string' && kinds[id] !== '' ? (kinds[id] as string) : null;
+  if (label === null) return seat === null ? t('hub.game.ev.customAlone', { kind: codeWords(id) }) : t('hub.game.ev.custom', { kind: codeWords(id), name: seat });
+  return label
+    .replace(/\{seat\}/g, () => seat ?? '')
+    .replace(/\{by\}/g, () => by ?? '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:!?)])/g, '$1')
+    .trim();
+}
+
 /** The chip's words. */
 export function chipText(t: HubT, chip: Chip): string {
   switch (chip.key) {
@@ -37,6 +59,7 @@ export function chipText(t: HubT, chip: Chip): string {
       return t('hub.game.chip.unknown', { outcome: chip.raw ?? '' });
     case 'won':
     case 'played':
+    case 'finished':
     case 'reclaimed':
     case 'conceded':
     case 'left':
@@ -81,7 +104,7 @@ export function eventWords(t: HubT, locale: string, game: GameRecordView, e: Sto
         default: {
           // A reason a newer kit adds: its words, so the line is never blank.
           const other = e as { reason: unknown; seat: string };
-          return done(t('hub.game.ev.custom', { kind: codeWords(String(other.reason)), name: name(other.seat) }));
+          return done(t('hub.game.ev.custom', { kind: reasonWords(game, String(other.reason)), name: name(other.seat) }));
         }
       }
     }
@@ -92,7 +115,7 @@ export function eventWords(t: HubT, locale: string, game: GameRecordView, e: Sto
       else if (e.how === 'vote') text = t('hub.game.ev.removedVote', { name: who });
       else if (e.how === 'staff') text = t('hub.game.ev.removedStaff', { name: who });
       else text = t('hub.game.ev.removedServer', { name: who });
-      if (typeof e.reason === 'string' && e.reason !== '') notes.push(t('hub.game.ev.reason', { reason: codeWords(e.reason) }));
+      if (typeof e.reason === 'string' && e.reason !== '') notes.push(t('hub.game.ev.reason', { reason: reasonWords(game, e.reason) }));
       if (e.connected === false) notes.push(t('hub.game.ev.offline'));
       if (Array.isArray(e.standing)) notes.push(t('hub.game.ev.standing', { count: e.standing.length }));
       return done(text, asSnapshot(e.snapshot));
@@ -111,7 +134,7 @@ export function eventWords(t: HubT, locale: string, game: GameRecordView, e: Sto
     case 'idle':
       return done(t(e.connected === false ? 'hub.game.ev.idleOffline' : 'hub.game.ev.idle', { name: name(e.seat), length: preciseDuration(e.ms, locale) }));
     case 'custom':
-      return done(typeof e.seat === 'string' ? t('hub.game.ev.custom', { kind: codeWords(e.id), name: name(e.seat) }) : t('hub.game.ev.customAlone', { kind: codeWords(e.id) }));
+      return done(customWords(t, game, e.id, typeof e.seat === 'string' ? name(e.seat) : null, typeof e.by === 'string' ? name(e.by) : null));
     case 'ballot':
       return done(t(e.allow ? 'hub.game.ev.ballotFor' : 'hub.game.ev.ballotAgainst', { name: name(e.seat) }));
     case 'vote_ended':

@@ -4660,6 +4660,13 @@
   font-weight: var(--cw-weight-strong, var(--cwd-weight-strong));
   overflow-wrap: anywhere;
 }
+.cw-hub .cw-gnamerow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--cw-space-2, var(--cwd-space-2));
+  min-width: 0;
+}
 .cw-hub .cw-gseat-chips {
   display: inline-flex;
   flex-wrap: wrap;

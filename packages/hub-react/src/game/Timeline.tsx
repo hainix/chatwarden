@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { useHub } from '../context.js';
 import { absoluteTime, preciseDuration, timeOfDay } from '../format.js';
-import type { GameRecordView } from '../types.js';
+import type { HubT } from '../i18n.js';
+import type { GameRecordView, StoredGameEvent } from '../types.js';
 import { Empty } from '../ui.js';
 import { ChatCaptured } from './ChatCaptured.js';
 import { buildTimeline, whoAt } from './model.js';
@@ -22,6 +23,13 @@ function When({ at, startedAt }: { at: number; startedAt: number }) {
       <span className="cw-hint">+{preciseDuration(at - startedAt, locale)}</span>
     </span>
   );
+}
+
+/** Where a captured chat was taken: at the removal of the person who was removed, or at the vote on its target. */
+function chatContext(t: HubT, game: GameRecordView, e: StoredGameEvent): string {
+  if (e.kind === 'removed') return t('hub.game.chat.atRemoval', { name: whoText(t, whoAt(game, e.seat, e.at)) });
+  if (e.kind === 'vote_started') return t('hub.game.chat.atVote', { target: whoText(t, whoAt(game, e.target, e.at)) });
+  return t('hub.game.chat.show');
 }
 
 export function Timeline({ game }: { game: GameRecordView }) {
@@ -58,7 +66,7 @@ export function Timeline({ game }: { game: GameRecordView }) {
                   {note}
                 </p>
               ))}
-              {words.snapshot !== null && <ChatCaptured gameId={game.id} snapshot={words.snapshot} />}
+              {words.snapshot !== null && <ChatCaptured gameId={game.id} snapshot={words.snapshot} context={chatContext(t, game, e.event)} />}
             </div>
           </li>
         );

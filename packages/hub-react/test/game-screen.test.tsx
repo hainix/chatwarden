@@ -50,14 +50,14 @@ describe('the Game record screen', () => {
     const g = richGame(w);
     await open(w, g.id);
     const chip = (name: string): string[] => [...seatRow(name).querySelectorAll('.cw-gchip')].map((c) => c.textContent ?? '');
-    expect(chip('Zorbak')).toEqual(['Won']);
-    expect(chip('Vlemmo')).toEqual(['Removed by vote']);
-    expect(chip('Quissel')).toEqual(['Bot playing (dropped)']);
-    expect(chip('Drakkuun')).toEqual(['Removed by host (Zorbak)']);
-    expect(chip('Fenrisk')).toEqual(['Timed out']);
-    expect(chip('Tarvo')).toEqual(['Conceded']);
-    expect(chip('Snerp')).toEqual(['Left']);
-    expect(chip('Glarn')).toEqual(['Took the seat back']);
+    expect(chip('Mallory')).toEqual(['Won']);
+    expect(chip('Ann')).toEqual(['Removed by vote']);
+    expect(chip('Bea')).toEqual(['Bot playing (dropped)']);
+    expect(chip('Cal')).toEqual(['Removed by host (Mallory)']);
+    expect(chip('Dev')).toEqual(['Timed out']);
+    expect(chip('Eli')).toEqual(['Conceded']);
+    expect(chip('Fay')).toEqual(['Left']);
+    expect(chip('Gus')).toEqual(['Took the seat back']);
     expect(chip('Botty')).toEqual(['Bot']);
   });
 
@@ -67,15 +67,15 @@ describe('the Game record screen', () => {
     await open(w, g.id);
     const tone = (name: string): string | null => seatRow(name).querySelector('.cw-gchip')?.getAttribute('data-tone') ?? null;
     const cls = (name: string): string => seatRow(name).querySelector('.cw-gchip')?.className ?? '';
-    expect(cls('Vlemmo')).toContain('cw-tag--bad');
-    expect(cls('Drakkuun')).toContain('cw-tag--bad');
-    expect(cls('Fenrisk')).toContain('cw-tag--warn');
-    for (const name of ['Tarvo', 'Snerp', 'Quissel', 'Botty', 'Glarn']) {
+    expect(cls('Ann')).toContain('cw-tag--bad');
+    expect(cls('Cal')).toContain('cw-tag--bad');
+    expect(cls('Dev')).toContain('cw-tag--warn');
+    for (const name of ['Eli', 'Fay', 'Bea', 'Botty', 'Gus']) {
       expect(tone(name), name).toBe('quiet');
       expect(cls(name), name).toContain('cw-tag--idle');
     }
-    expect(tone('Zorbak')).toBe('plain');
-    expect(cls('Zorbak')).toContain('cw-tag--idle');
+    expect(tone('Mallory')).toBe('plain');
+    expect(cls('Mallory')).toContain('cw-tag--idle');
   });
 
   it("each person's seat has one quiet activity line: what was played, the waits, short drops", async () => {
@@ -83,8 +83,8 @@ describe('the Game record screen', () => {
     const g = richGame(w);
     await open(w, g.id);
     const line = (name: string): string => seatRow(name).querySelector('.cw-gseat-act')?.textContent ?? '';
-    expect(line('Zorbak')).toMatch(/^Played .*Never kept the table waiting\./);
-    expect(line('Drakkuun')).toContain('2 short drops.');
+    expect(line('Mallory')).toMatch(/^Played .*Never kept the table waiting\./);
+    expect(line('Cal')).toContain('2 short drops.');
     // a bot has no activity line
     expect(seatRow('Botty').querySelector('.cw-gseat-act')).toBeNull();
   });
@@ -94,7 +94,7 @@ describe('the Game record screen', () => {
     const g = richGame(w);
     await open(w, g.id);
     const text = within(timeline()).getAllByRole('listitem').map((li) => li.textContent ?? '');
-    const order = ['Vote to remove Vlemmo', 'Vlemmo was removed by vote.', 'A bot took Quissel\'s seat (they dropped).', 'Drakkuun was removed by the host, Zorbak.', 'Fenrisk timed out.', 'Tarvo conceded.', 'Snerp left the game.', 'Glarn took the seat back.'];
+    const order = ['Vote to remove Ann', 'Ann was removed by vote.', 'A bot took Bea\'s seat (they dropped).', 'Cal was removed by the host, Mallory.', 'Dev timed out.', 'Eli conceded.', 'Fay left the game.', 'Gus took the seat back.'];
     let from = -1;
     for (const want of order) {
       const i = text.findIndex((x, n) => n > from && x.includes(want));
@@ -110,12 +110,12 @@ describe('the Game record screen', () => {
     const blocks = [...timeline().querySelectorAll('.cw-gvote')] as HTMLElement[];
     expect(blocks).toHaveLength(1);
     const block = within(blocks[0] as HTMLElement);
-    expect(block.getByText('Vote to remove Vlemmo')).toBeInTheDocument();
+    expect(block.getByText('Vote to remove Ann')).toBeInTheDocument();
     expect(block.getByText('Passed')).toBeInTheDocument();
-    expect(block.getByText(/Started by Zorbak\./)).toBeInTheDocument();
+    expect(block.getByText(/Started by Mallory\./)).toBeInTheDocument();
     expect(block.getByText(/Reason: afk/)).toBeInTheDocument();
     const ballots = within(block.getByRole('list', { name: 'Ballots' })).getAllByRole('listitem').map((li) => li.textContent);
-    expect(ballots).toEqual(['ZorbakFor', 'QuisselFor', 'DrakkuunDid not vote']);
+    expect(ballots).toEqual(['MalloryFor', 'BeaFor', 'CalDid not vote']);
     // no loose ballot or "vote ended" lines beside the block
     expect(within(timeline()).queryByText(/voted for the removal|A vote ended/)).toBeNull();
   });
@@ -124,7 +124,7 @@ describe('the Game record screen', () => {
     const w = await hubWorld();
     const g = richGame(w);
     await open(w, g.id);
-    expect(within(timeline()).getAllByText('Drakkuun: 2 short drops.')).toHaveLength(1);
+    expect(within(timeline()).getAllByText('Cal: 2 short drops.')).toHaveLength(1);
     expect(within(timeline()).queryByText(/lost connection|reconnected/)).toBeNull();
   });
 
@@ -136,21 +136,23 @@ describe('the Game record screen', () => {
     w.clock.t += 200_000;
     w.cw.games.note(g.room, { kind: 'reconnected', seat: 'p6' });
     await open(w, g.id);
-    expect(within(timeline()).getByText(/Tarvo lost connection\./)).toBeInTheDocument();
-    expect(within(timeline()).getByText('Tarvo reconnected after 3m 20s.')).toBeInTheDocument();
+    expect(within(timeline()).getByText(/Eli lost connection\./)).toBeInTheDocument();
+    expect(within(timeline()).getByText('Eli reconnected after 3m 20s.')).toBeInTheDocument();
   });
 
   it('"Chat captured" on a removal opens the snapshot the kit took then, drawn like the case\'s chat', async () => {
     const w = await hubWorld();
     const g = richGame(w);
     const { user } = await open(w, g.id);
-    const item = within(timeline()).getAllByRole('listitem').find((li) => li.textContent?.includes('Vlemmo was removed by vote.')) as HTMLElement;
+    const item = within(timeline()).getAllByRole('listitem').find((li) => li.textContent?.includes('Ann was removed by vote.')) as HTMLElement;
     expect(within(item).queryByText('bye then')).toBeNull();
-    await user.click(within(item).getByRole('button', { name: 'Chat captured' }));
+    await user.click(within(item).getByRole('button', { name: /^Chat captured/ }));
     expect(await within(item).findByText('bye then')).toBeInTheDocument();
     expect(within(item).getByText('gg everyone')).toBeInTheDocument();
-    expect(within(item).getByRole('button', { name: 'Hide chat' })).toHaveAttribute('aria-expanded', 'true');
-    await user.click(within(item).getByRole('button', { name: 'Hide chat' }));
+    // the button's words do not change; aria-expanded says it is open
+    expect(within(item).getByRole('button', { name: /^Chat captured/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(item).getByRole('button', { name: /^Chat captured/ })).toHaveTextContent(/^Chat captured$/);
+    await user.click(within(item).getByRole('button', { name: /^Chat captured/ }));
     expect(within(item).queryByText('bye then')).toBeNull();
     // the read is audited by the server (a game.view of the snapshot)
     expect(w.sent.filter((r) => r.path === `/games/${g.id}/chat/${g.snapshots.removed}`)).toHaveLength(1);
@@ -160,8 +162,8 @@ describe('the Game record screen', () => {
     const w = await hubWorld();
     const g = richGame(w);
     const { user } = await open(w, g.id);
-    const item = within(timeline()).getAllByRole('listitem').find((li) => li.textContent?.includes('Vlemmo was removed by vote.')) as HTMLElement;
-    await user.click(within(item).getByRole('button', { name: 'Chat captured' }));
+    const item = within(timeline()).getAllByRole('listitem').find((li) => li.textContent?.includes('Ann was removed by vote.')) as HTMLElement;
+    await user.click(within(item).getByRole('button', { name: /^Chat captured/ }));
     await within(item).findByText('bye then');
     expect(within(item).queryByText('you are all zorbak')).toBeNull();
     expect(within(item).getByText('Blocked words, hidden')).toBeInTheDocument();
@@ -174,7 +176,7 @@ describe('the Game record screen', () => {
     const g = richGame(w);
     const { user } = await open(w, g.id);
     const block = timeline().querySelector('.cw-gvote') as HTMLElement;
-    await user.click(within(block).getByRole('button', { name: 'Chat captured' }));
+    await user.click(within(block).getByRole('button', { name: /^Chat captured/ }));
     expect(await within(block).findByText('where did he go')).toBeInTheDocument();
     expect(w.sent.some((r) => r.path === `/games/${g.id}/chat/${g.snapshots.vote}`)).toBe(true);
   });
@@ -183,7 +185,7 @@ describe('the Game record screen', () => {
     const w = await hubWorld();
     const g = richGame(w);
     const { router, user } = await open(w, g.id);
-    await user.click(within(seatRow('Vlemmo')).getByRole('link', { name: 'Vlemmo' }));
+    await user.click(within(seatRow('Ann')).getByRole('link', { name: 'Ann' }));
     expect(router.path).toBe(`/people/${g.subjects.p2}`);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activityOf, buildTimeline, chipsOf, chipsOfPerson, whoAt } from '../../src/game/model.js';
+import { activityOf, buildTimeline, chipsOf, chipsOfSummary, whoAt } from '../../src/game/model.js';
 import type { GameRecordView, GameSeatView, StoredGameEvent } from '../../src/types.js';
 
 // The pure reading of a game record: who a seat was at a time (the chair may change hands), how each seat ended (the chip), the timeline with a vote as one block and the short drops folded.
@@ -232,38 +232,26 @@ describe('buildTimeline', () => {
   });
 });
 
-describe('chipsOfPerson: how a game went for one person', () => {
-  const held = [{ person: 'ref_early', handle: 'Early', until: at(100) }];
-  const seats = [seat('p1', { handle: 'Now', person: 'ref_now', outcome: 'conceded', held }), seat('p2', { handle: 'Host', person: 'ref_host' }), seat('b1', { bot: true, person: null })];
-
-  it('the seat they hold is its chips', () => {
-    const g = game(seats, []);
-    expect(chipsOfPerson(g, 'ref_now')?.map((c) => c.key)).toEqual(['conceded']);
-    expect(chipsOfPerson(g, 'ref_host')?.map((c) => c.key)).toEqual(['played']);
+describe('chipsOfSummary: how a game went for the person of a list by person', () => {
+  const keys = (g: { outcome?: string; endedAt: number | null }) => chipsOfSummary(g).map((c) => [c.key, c.tone]);
+  it('is the chip of the outcome the server sent', () => {
+    expect(keys({ outcome: 'won', endedAt: 5 })).toEqual([['won', 'plain']]);
+    expect(keys({ outcome: 'conceded', endedAt: 5 })).toEqual([['conceded', 'quiet']]);
+    expect(keys({ outcome: 'removed_vote', endedAt: 5 })).toEqual([['removed_vote', 'bad']]);
+    expect(keys({ outcome: 'timed_out', endedAt: 5 })).toEqual([['timed_out', 'warn']]);
+    expect(keys({ outcome: 'bot_away', endedAt: 5 })).toEqual([['bot_away', 'quiet']]);
+    expect(keys({ outcome: 'replaced', endedAt: 5 })).toEqual([['replaced', 'quiet']]);
   });
-
-  it('an earlier holder is read from the events before they were replaced, not the holder now', () => {
-    const g = game(seats, [
-      { kind: 'out', seat: 'p1', reason: 'left', at: at(50) },
-      { kind: 'joined', seat: 'p1', at: at(100) },
-      { kind: 'out', seat: 'p1', reason: 'conceded', at: at(150) },
-    ]);
-    expect(chipsOfPerson(g, 'ref_early')?.map((c) => c.key)).toEqual(['left']);
+  it('a game that is over with nothing ended for them is "Played", one still running is "Playing"', () => {
+    expect(keys({ outcome: 'played', endedAt: 5 })).toEqual([['finished', 'plain']]);
+    expect(keys({ outcome: 'played', endedAt: null })).toEqual([['played', 'plain']]);
   });
-
-  it('an earlier holder removed by the host names the host', () => {
-    const g = game(seats, [{ kind: 'removed', seat: 'p1', how: 'host', by: 'p2', at: at(50) }]);
-    const [chip] = chipsOfPerson(g, 'ref_early') ?? [];
-    expect(chip).toMatchObject({ key: 'removed_host', tone: 'bad' });
-    expect(chip?.by?.name).toBe('Host');
+  it('a removal by the host names no host (the summary has none), and an outcome of a newer kit is its words', () => {
+    expect(chipsOfSummary({ outcome: 'removed_host', endedAt: 5 })[0]?.by).toBeUndefined();
+    expect(chipsOfSummary({ outcome: 'muted_by_table', endedAt: 5 })[0]).toMatchObject({ key: 'other', raw: 'muted by table' });
   });
-
-  it('an earlier holder a bot had, and one nothing ended', () => {
-    expect(chipsOfPerson(game(seats, [{ kind: 'bot_took_over', seat: 'p1', cause: 'away', at: at(50) }]), 'ref_early')?.map((c) => c.key)).toEqual(['bot_away']);
-    expect(chipsOfPerson(game(seats, []), 'ref_early')?.map((c) => c.key)).toEqual(['replaced']);
-  });
-
-  it('a person the record has no seat of is none', () => {
-    expect(chipsOfPerson(game(seats, []), 'ref_nobody')).toBeNull();
+  it('no outcome (an older server) is no chip', () => {
+    expect(chipsOfSummary({ endedAt: 5 })).toEqual([]);
+    expect(chipsOfSummary({ outcome: '', endedAt: 5 })).toEqual([]);
   });
 });

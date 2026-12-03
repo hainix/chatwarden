@@ -34,6 +34,13 @@ function playedWords(ms: number, locale: string): string {
   return minutes >= 120 ? unit(Math.floor(minutes / 60), 'hour') : unit(minutes, 'minute');
 }
 
+/** The threshold a check was made with as words, "a minute", "2 minutes", "30 seconds"; null for a check made before it was kept (or a value that is not a usable number). */
+function waitWords(t: HubT, idleMs: unknown): string | null {
+  if (typeof idleMs !== 'number' || !Number.isFinite(idleMs) || idleMs <= 0) return null;
+  if (idleMs % MIN === 0) return t('hub.activity.wait.minutes', { count: idleMs / MIN });
+  return t('hub.activity.wait.seconds', { count: Math.round(idleMs / 1000) });
+}
+
 export interface ActivityWords {
   /** "Activity check: supports the report." */
   head: string;
@@ -50,8 +57,10 @@ export function activityCheckText(t: HubT, locale: string, check: ActivityCheck,
       const head = t('hub.activity.head.supports');
       switch (check.why) {
         case 'idle': {
-          const key = check.awayMs > 0 ? 'hub.activity.idle.away' : 'hub.activity.idle.connected';
-          return { head, body: t(key, { count: check.idleStretches, longest: preciseDuration(check.longestIdleMs, locale), away }) };
+          const wait = waitWords(t, check.idleMs);
+          const params = { count: check.idleStretches, longest: preciseDuration(check.longestIdleMs, locale), away };
+          if (wait !== null) return { head, body: t(check.awayMs > 0 ? 'hub.activity.idleOver.away' : 'hub.activity.idleOver.connected', { ...params, wait }) };
+          return { head, body: t(check.awayMs > 0 ? 'hub.activity.idle.away' : 'hub.activity.idle.connected', params) };
         }
         case 'away':
           return { head, body: t('hub.activity.away', { away }) };
@@ -63,11 +72,16 @@ export function activityCheckText(t: HubT, locale: string, check: ActivityCheck,
           return { head, body: '' };
       }
     }
-    case 'contradicts':
-      return {
-        head: t('hub.activity.head.contradicts'),
-        body: t(check.awayMs > 0 ? 'hub.activity.active.brief' : 'hub.activity.active.connected', { played: playedWords(check.playedMs, locale), away }),
-      };
+    case 'contradicts': {
+      const played = playedWords(check.playedMs, locale);
+      const wait = waitWords(t, check.idleMs);
+      const brief = check.awayMs > 0;
+      const body =
+        wait === null
+          ? t(brief ? 'hub.activity.active.brief' : 'hub.activity.active.connected', { played, away })
+          : t(brief ? 'hub.activity.activeAfter.brief' : 'hub.activity.activeAfter.connected', { played, away, wait });
+      return { head: t('hub.activity.head.contradicts'), body };
+    }
     case 'pending': {
       const left = typeof check.settleAt === 'number' && Number.isFinite(check.settleAt) ? check.settleAt - now : 0;
       if (left <= 0) return { head: t('hub.activity.head.pending'), body: '' };

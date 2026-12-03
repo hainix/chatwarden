@@ -13,11 +13,19 @@ export interface Who {
   bot: boolean;
   /** The person was erased: show "Erased player", not the placeholder. */
   erased: boolean;
+  /** The server flags the handle (`names.maskInHub`): it is the hidden label until a moderator shows it. Never set for an erased person. */
+  flagged: boolean;
   /** The record has no such seat (an id from an older or damaged record): `name` is the id. */
   unknown?: true;
 }
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** A person who held a chair before the one in it now, as a {@link Who}. */
+export function whoOfHolder(h: { person: string | null; handle: string; handleFlagged?: true }): Who {
+  const erased = h.person === null || h.handle === ERASED_HANDLE;
+  return { name: h.handle, person: h.person, bot: false, erased, flagged: !erased && h.handleFlagged === true };
+}
 
 /**
  * Who held a seat at a time: the first earlier holder (`held`, oldest first) whose `until` is later than `at`, else the holder now (the same rule as the kit's `holderAt`). An event of a seat is attributed to
@@ -25,18 +33,20 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
  */
 export function whoAt(game: Pick<GameRecordView, 'seats'>, seatId: string, at: number): Who {
   const seat = game.seats.find((s) => s.seatId === seatId);
-  if (seat === undefined) return { name: seatId, person: null, bot: false, erased: false, unknown: true };
+  if (seat === undefined) return { name: seatId, person: null, bot: false, erased: false, flagged: false, unknown: true };
   if (finite(at)) {
     for (const h of seat.held ?? []) {
-      if (at < h.until) return { name: h.handle, person: h.person, bot: false, erased: h.person === null || h.handle === ERASED_HANDLE };
+      if (at < h.until) return whoOfHolder(h);
     }
   }
-  return { name: seat.handle, person: seat.person, bot: seat.bot, erased: !seat.bot && (seat.erased || seat.person === null || seat.handle === ERASED_HANDLE) };
+  const erased = !seat.bot && (seat.erased || seat.person === null || seat.handle === ERASED_HANDLE);
+  return { name: seat.handle, person: seat.person, bot: seat.bot, erased, flagged: !erased && seat.handleFlagged === true };
 }
 
 export type ChipKey =
   | 'won'
   | 'played'
+  | 'finished'
   | 'reclaimed'
   | 'conceded'
   | 'left'
@@ -72,6 +82,7 @@ const TONES: Record<Exclude<ChipKey, 'other'>, ChipTone> = {
   replaced: 'quiet',
   won: 'plain',
   played: 'plain',
+  finished: 'plain',
   reclaimed: 'quiet',
   conceded: 'quiet',
   left: 'quiet',
@@ -105,6 +116,15 @@ function chipOfOutcome(key: string, by?: Who): Chip {
 }
 
 /**
+ * How a game went for a person, from the summary of a list by person (`seat`, `outcome`): the chip of that outcome, "Played" for a game that is over and nothing ended for them; none when the server sent no outcome (an
+ * older server). A removal by the host does not name the host here (the record does).
+ */
+export function chipsOfSummary(g: { outcome?: string | undefined; endedAt: number | null }): Chip[] {
+  if (typeof g.outcome !== 'string' || g.outcome === '') return [];
+  return [chipOfOutcome(g.outcome === 'played' && g.endedAt !== null ? 'finished' : g.outcome)];
+}
+
+/**
  * How a seat ended, as the chips beside it: one for most seats; a bot seat is "Bot" (and "Won" when it won). A seat the person played on after a bot had it reads "took the seat back". The words and colours are the
  * components'; the tone says which colour: a removal is red, a timeout or a forfeit yellow, a seat given up or played by a bot quiet.
  */
@@ -127,38 +147,6 @@ export function chipsOf(game: GameRecordView, seat: GameSeatView): Chip[] {
     if (removal?.kind === 'removed' && typeof removal.by === 'string' && removal.by !== seat.seatId) chip.by = whoAt(game, removal.by, removal.at);
   }
   return [chip];
-}
-
-/**
- * How a game ended for one person (a staff ref): the chips of the seat they hold, or, for a person who held a chair before someone else, how it was for them up to the moment they were replaced (an `out` or a removal of theirs,
- * a bot playing it, or "seat handed on" when nothing ended it). Null when the record has no seat of theirs. The same reading as the kit's `gameSeatOutcome`.
- */
-export function chipsOfPerson(game: GameRecordView, ref: string): Chip[] | null {
-  const now = game.seats.find((s) => s.person === ref);
-  if (now !== undefined) return chipsOf(game, now);
-  for (const seat of game.seats) {
-    const held = (seat.held ?? []).find((h) => h.person === ref);
-    if (held === undefined) continue;
-    let ended: string | null = null;
-    let bot: string | null = null;
-    let by: Who | undefined;
-    for (const e of game.events) {
-      if (!('seat' in e) || e.seat !== seat.seatId || !(e.at < held.until)) continue;
-      if (e.kind === 'joined') {
-        ended = null;
-        bot = null;
-      } else if (e.kind === 'out') ended = e.reason;
-      else if (e.kind === 'removed') {
-        ended = `removed_${e.how}`;
-        by = e.how === 'host' && typeof e.by === 'string' && e.by !== seat.seatId ? whoAt(game, e.by, e.at) : undefined;
-      } else if (e.kind === 'bot_took_over') bot = `bot_${e.cause}`;
-      else if (e.kind === 'seat_reclaimed') bot = null;
-    }
-    const key = ended ?? bot;
-    if (key === null) return [{ key: 'replaced', tone: 'quiet' }];
-    return [chipOfOutcome(key, ended?.startsWith('removed_host') === true ? by : undefined)];
-  }
-  return null;
 }
 
 /** What a record witnessed of a seat's holder, for one quiet line; null when it has nothing (a bot's seat). `waits` is null when the record did not track activity (then it says nothing of waiting). */
