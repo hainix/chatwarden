@@ -2329,7 +2329,6 @@ export const en = {
   'hub.games.row.running': 'Still running',
   'hub.games.row.cut': 'Cut short',
   'hub.person.games.title': 'Recent games',
-  'hub.person.games.none': 'No games on record for this person.',
   'hub.person.games.all': 'All their games',
   'hub.case.game.link': 'Game record',
   'hub.activity.label': 'Activity check',

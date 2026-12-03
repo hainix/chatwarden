@@ -57,20 +57,20 @@ function Captured({ chat }: { chat: GameChatView }) {
   if (lines.length === 0) return <Empty>{t('hub.game.chat.none')}</Empty>;
   return (
     <NameRevealContext.Provider value={nameReveal}>
-    <div className="cw-transcript cw-scard-lines cw-gchat-lines">
-      <p className="cw-hint">{t('hub.game.chat.label', { time: absoluteTime(chat.at, locale) })}</p>
-      {anyBlocked && (
-        <label className="cw-check cw-tr-reveal">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-          <span>{t(anyName ? 'hub.mask.allNames' : 'hub.mask.all')}</span>
-        </label>
-      )}
-      <ol className="cw-lines" aria-label={t('hub.report.excerpt.label')}>
-        {lines.map((l) => (
-          <Line key={l.id} line={l} picks={null} name={none} simple={{ whole: true, theirs: false }} reveal={reveal} />
-        ))}
-      </ol>
-    </div>
+      <div className="cw-transcript cw-scard-lines cw-gchat-lines">
+        <p className="cw-hint">{t('hub.game.chat.label', { time: absoluteTime(chat.at, locale) })}</p>
+        {anyBlocked && (
+          <label className="cw-check cw-tr-reveal">
+            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+            <span>{t(anyName ? 'hub.mask.allNames' : 'hub.mask.all')}</span>
+          </label>
+        )}
+        <ol className="cw-lines" aria-label={t('hub.report.excerpt.label')}>
+          {lines.map((l) => (
+            <Line key={l.id} line={l} picks={null} name={none} simple={{ whole: true, theirs: false }} reveal={reveal} />
+          ))}
+        </ol>
+      </div>
     </NameRevealContext.Provider>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent } from 'react';
 import { useHub } from '../context.js';
 import { onPage } from '../dom.js';
+import { useFeatures } from '../features.js';
 import type { HubText } from '../i18n.js';
 import type { Route } from '../router.js';
 import type { PermissionKey } from '../types.js';
@@ -15,6 +16,8 @@ interface Entry {
   route: Route;
   label: HubText;
   permission: PermissionKey | null;
+  /** Shown only where the server holds game records (`GET /me` `features.games`). */
+  games?: true;
 }
 
 const MAIN: readonly Entry[] = [
@@ -25,7 +28,7 @@ const MAIN: readonly Entry[] = [
 
 const MORE: ReadonlyArray<Omit<Entry, 'id'>> = [
   { route: { name: 'actions' }, label: 'hub.overview.recent.title', permission: 'history.read' },
-  { route: { name: 'games' }, label: 'hub.nav.games', permission: 'games.view' },
+  { route: { name: 'games' }, label: 'hub.nav.games', permission: 'games.view', games: true },
   { route: { name: 'audit' }, label: 'hub.nav.audit', permission: 'audit.read' },
   { route: { name: 'gaps' }, label: 'hub.nav.gaps', permission: 'gaps.read' },
   { route: { name: 'guide' }, label: 'hub.nav.guide', permission: 'policy.read' },
@@ -63,12 +66,13 @@ function currentOf(route: Route): 'cases' | 'terms' | 'blocked' | 'more' | null 
 
 export function SimpleNav({ route }: { route: Route }) {
   const { t, can } = useHub();
+  const features = useFeatures();
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const here = currentOf(route);
-  const allowed = (e: Omit<Entry, 'id'>): boolean => e.permission === null || can(e.permission);
+  const allowed = (e: Omit<Entry, 'id'>): boolean => (e.permission === null || can(e.permission)) && (e.games !== true || features.games);
   const more = MORE.filter(allowed);
 
   // Moving anywhere closes the menu; so does a click or a key press away from it.

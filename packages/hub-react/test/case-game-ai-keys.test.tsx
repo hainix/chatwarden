@@ -48,11 +48,23 @@ describe('the AI keys on a card whose activity check does not support the report
     expect(decides(w)).toHaveLength(0);
   });
 
-  it('E does not open the editor either', async () => {
-    await simple('contradicts', 'active');
+  it('E still opens the editor (it sends nothing; the moderator may want it on a dismissal card), and still sends nothing by itself', async () => {
+    const { w } = await simple('contradicts', 'active');
     press('e');
     await settle();
-    expect(screen.queryByRole('radio', { name: 'Fair' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Fair' })).toBeInTheDocument());
+    await flushHold();
+    expect(decides(w)).toHaveLength(0);
+  });
+
+  it('A and E are not alike: with the editor open from E, A still does not accept', async () => {
+    const { w } = await simple('contradicts', 'active');
+    press('e');
+    await settle();
+    press('a');
+    await settle();
+    await flushHold();
+    expect(decides(w)).toHaveLength(0);
   });
 
   it('1 is the dismissal with the record\'s reason, and nothing else is sent', async () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { endOfDay, startOfDay } from '../src/screens/Games.js';
 import { renderHub } from './render.js';
 import { DAY, hubWorld } from './world.js';
+import type { HubWorld } from './world.js';
 import { richGame, seatTable } from './gameFixtures.js';
 
 // The Games lookup: a form (room, day range; a person arrives from the Person page), the search is an address, results are summaries that open the record.
@@ -186,14 +187,23 @@ describe('the Games lookup', () => {
   });
 });
 
+/** A game on the record, so the server says it has games (`features.games`) and the hub draws the way to the lookup. */
+function recorded(w: HubWorld): void {
+  w.cw.rooms.seat('where-room', 'p1', { clientKey: 'where-key-1' }, 'Zorbak');
+  w.cw.rooms.seat('where-room', 'p2', { clientKey: 'where-key-2' }, 'Vlemmo');
+  w.cw.games.start('where-room', { id: 'where-game' });
+}
+
 describe('where the Games lookup is', () => {
   it('is in the Detailed rail for a role that holds games.view, and not for one that does not', async () => {
     const w = await hubWorld();
+    recorded(w);
     const { unmount } = renderHub(w, { path: '/' });
     const rail = await screen.findByRole('navigation', { name: 'Moderator hub sections' });
     expect(within(rail).getByRole('link', { name: 'Games' })).toBeInTheDocument();
     unmount();
     const locked = await hubWorld({ permissions: { 'games.view': 'senior' } });
+    recorded(locked);
     renderHub(locked, { path: '/' });
     const rail2 = await screen.findByRole('navigation', { name: 'Moderator hub sections' });
     expect(within(rail2).queryByRole('link', { name: 'Games' })).toBeNull();
@@ -201,6 +211,7 @@ describe('where the Games lookup is', () => {
 
   it('is behind More in Simple, not in the main menu', async () => {
     const w = await hubWorld();
+    recorded(w);
     const { user, router } = renderHub(w, { path: '/', mode: 'simple' });
     const nav = await screen.findByRole('navigation', { name: 'Moderator hub sections' });
     expect(within(nav).queryByRole('link', { name: 'Games' })).toBeNull();

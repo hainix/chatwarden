@@ -430,10 +430,10 @@ export function CaseCard() {
               </button>
             )}
             {!playing && (
-            <button ref={noActionRef} type="button" className="cw-btn" aria-describedby={`${base}-none-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '2' } : {})} onClick={(e) => q.sendDismiss(e)}>
-              <span>{t('hub.simple.noAction')}</span>
-              {kbd('2')}
-            </button>
+              <button ref={noActionRef} type="button" className="cw-btn" aria-describedby={`${base}-none-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '2' } : {})} onClick={(e) => q.sendDismiss(e)}>
+                <span>{t('hub.simple.noAction')}</span>
+                {kbd('2')}
+              </button>
             )}
             {quick !== null && (
               <button ref={quickRef} type="button" className="cw-btn" aria-describedby={`${base}-warn-hint`} aria-disabled={!fresh || !q.cooled} {...(fresh && !q.cooled ? { 'data-cooling': 'true' } : {})} {...(keyed ? { 'aria-keyshortcuts': '3' } : {})} onClick={(e) => q.sendWarning(e)}>

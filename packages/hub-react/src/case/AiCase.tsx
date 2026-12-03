@@ -129,11 +129,12 @@ export function AiCase() {
     return listen((e, hub) => {
       const L = live.current;
       if (e.defaultPrevented || e.isComposing || e.repeat || !L.usable || !L.keysOn || L.aiFrom === null) return;
-      // A card whose game record shows the person was playing offers one tap, the dismissal; the AI's keys do not act against it (the card's own keys 1 and 2 do).
-      if (aiBus.keysHeld.current) return;
       if (e.ctrlKey || e.metaKey || e.altKey || modalIn(hub) !== null || isTypingTarget(e)) return;
       const key = e.key.toLowerCase();
       if (key !== AI_KEYS.accept && key !== AI_KEYS.edit) return;
+      // A card whose game record shows the person was playing offers one tap, the dismissal: A would apply the AI's recommendation against them, so it does nothing (the card's own keys 1 and 2 do act). E only opens the editor, which
+      // the moderator may still want.
+      if (key === AI_KEYS.accept && aiBus.keysHeld.current) return;
       if (!L.c.settled() || actsBlocked(hub)) return;
       e.preventDefault();
       if (key === AI_KEYS.edit) aiBus.edit.current?.();

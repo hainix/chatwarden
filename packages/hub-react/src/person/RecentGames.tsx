@@ -5,7 +5,7 @@ import { ChipTag } from '../game/SeatList.js';
 import { chipText } from '../game/words.js';
 import { useHubData } from '../hooks.js';
 import type { GameSummaryRow } from '../types.js';
-import { Empty, Fetched, Link, Panel } from '../ui.js';
+import { Fetched, Link, Panel } from '../ui.js';
 
 // The Person page's "Recent games": the last few games the person sat in, newest first, each with how it went for them and a way to the record. The list is the person's games (a chair they left included) and each row
 // carries the person's own outcome, so one read of the list is all it takes (no record is read, and so no audited record view, until a row is opened). Its own chunk, loaded with the person.
@@ -44,27 +44,25 @@ export interface RecentGamesProps {
 export function RecentGames({ person }: RecentGamesProps) {
   const { client, t } = useHub();
   const state = useHubData(`person-games:${person}`, () => client.personGames(person, { limit: RECENT_GAMES }).then((r) => r.games));
+  // A person with no games has no panel (an empty box says nothing); a list that could not be read still says so.
+  if (state.data !== undefined && state.data.length === 0 && state.error === null) return null;
   return (
     <Panel title={t('hub.person.games.title')}>
       <Fetched state={state} what={t('hub.state.what.recentGames')}>
-        {(games) =>
-          games.length === 0 ? (
-            <Empty>{t('hub.person.games.none')}</Empty>
-          ) : (
-            <>
-              <ul className="cw-recs cw-panel-pad">
-                {games.map((g) => (
-                  <Entry key={g.id} game={g} />
-                ))}
-              </ul>
-              <p className="cw-panel-pad">
-                <Link to={{ name: 'games', person }} className="cw-link">
-                  {t('hub.person.games.all')}
-                </Link>
-              </p>
-            </>
-          )
-        }
+        {(games) => (
+          <>
+            <ul className="cw-recs cw-panel-pad">
+              {games.map((g) => (
+                <Entry key={g.id} game={g} />
+              ))}
+            </ul>
+            <p className="cw-panel-pad">
+              <Link to={{ name: 'games', person }} className="cw-link">
+                {t('hub.person.games.all')}
+              </Link>
+            </p>
+          </>
+        )}
       </Fetched>
     </Panel>
   );

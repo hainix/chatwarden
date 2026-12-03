@@ -66,12 +66,15 @@ describe('Recent games on the Person page', () => {
     expect(router.path).toBe(`/games?person=${person}`);
   });
 
-  it('has an empty state for a person with no games on record', async () => {
+  it('draws nothing for a person with no games on record (the kit has games, they have none)', async () => {
     const w = await hubWorld();
+    games(w, 1, 'someone-else');
     const f = await w.file({ target: 'Mallory' });
     renderHub(w, { path: `/people/${f.person}` });
-    expect(await within(await screen.findByRole('region', { name: 'Recent games' })).findByText('No games on record for this person.')).toBeInTheDocument();
-    expect(within(panel()).queryByRole('link', { name: 'All their games' })).toBeNull();
+    await waitFor(() => expect(w.sent.some((r) => r.path === `/people/${f.person}/games`)).toBe(true));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByRole('region', { name: 'Recent games' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'All their games' })).toBeNull();
   });
 
   it('shows how it ended for the chair they left, not for the one who came after', async () => {

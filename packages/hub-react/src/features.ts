@@ -15,6 +15,10 @@ export interface Features {
   workflow: boolean;
   /** `desk.insights` is on and the role may read it: the Insights page, its Overview link and its command-bar entry. */
   insights: boolean;
+  /** The server holds game records (`GET /me` says `features.games`: the store keeps them and one exists) and this role may view them: the Games tab and More entry, and the Person page's "Recent games". */
+  games: boolean;
+  /** `games`, and the role may also read a person's history: the Person page's "Recent games" (a list of one person's games is a read of their history). */
+  personGames: boolean;
 }
 
 /** What a scoped caller may apply when the server did not say (an older server): what a kit's default is. */
@@ -32,5 +36,14 @@ export function useScopedLimits(): ChoiceLimits | undefined {
 export function useFeatures(): Features {
   const { me, can } = useHub();
   const appeals = me.features?.appeals === true && can('appeals.read');
-  return { appeals, renames: me.scope === undefined && me.features?.renames === true && can('sanctions.apply'), community: me.features?.community === true && can('terms.read'), workflow: me.features?.workflow === true, insights: me.features?.insights === true && can('insights.read') };
+  const games = me.features?.games === true && can('games.view');
+  return {
+    appeals,
+    renames: me.scope === undefined && me.features?.renames === true && can('sanctions.apply'),
+    community: me.features?.community === true && can('terms.read'),
+    workflow: me.features?.workflow === true,
+    insights: me.features?.insights === true && can('insights.read'),
+    games,
+    personGames: games && can('history.read'),
+  };
 }

@@ -19,6 +19,7 @@ import { NameRevealContext, NameToggle, NameValue } from '../names.js';
 import type { NameReveal } from '../names.js';
 import type { AiReadView, ContextRow, DecideInput, PersonHistory, ReportDetail } from '../types.js';
 import { QUICK_ACT_COOLDOWN_MS, hasAged, monotonicNow } from './actGuard.js';
+import { activityVerdictOf } from './activityText.js';
 import { useCareOpen } from './useCare.js';
 import type { CareOpen } from './useCare.js';
 import { useDecisionForm } from './useDecisionForm.js';
@@ -162,10 +163,13 @@ export function CaseProvider({ reportId, children }: { reportId: string; childre
   const shownAt = useRef<number | null>(null);
   const hasData = detail.data !== undefined;
   if (hasData && shownAt.current === null) shownAt.current = monotonicNow();
-  // The AI's suggestion appearing or leaving changes what 1, A and Ctrl+Enter send: the quick-act wait starts again, as for a new case.
-  const armedFor = useRef(aiOk);
-  if (armedFor.current !== aiOk) {
-    armedFor.current = aiOk;
+  // The game's activity record turning out not to support the report (a check that was pending settles) changes what 1, Ctrl+Enter and the primary button send, in place of the ladder's step: a dismissal.
+  const contradicts = activityVerdictOf(report?.activityCheck) === 'contradicts';
+  // The AI's suggestion appearing or leaving, or the check settling to "does not support", changes what 1, A and Ctrl+Enter send: the quick-act wait starts again, as for a new case.
+  const armedFor = useRef(`${aiOk}|${contradicts}`);
+  const armedNow = `${aiOk}|${contradicts}`;
+  if (armedFor.current !== armedNow) {
+    armedFor.current = armedNow;
     if (shownAt.current !== null) shownAt.current = monotonicNow();
   }
   // What the buttons are drawn from: set by a timer that re-reads the same guard clock `settled()` reads, never by the timer alone, so a
@@ -183,7 +187,7 @@ export function CaseProvider({ reportId, children }: { reportId: string; childre
     };
     id = setTimeout(tick, QUICK_ACT_COOLDOWN_MS);
     return () => clearTimeout(id);
-  }, [hasData, aiOk]);
+  }, [hasData, aiOk, contradicts]);
   const settled = useCallback(() => hasAged(shownAt.current), []);
 
   const claim = group !== null ? group.claim : (detail.data?.claim ?? null);

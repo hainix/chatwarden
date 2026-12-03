@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { QUICK_ACT_COOLDOWN_MS } from '../src/case/useQuickActions.js';
 import type { TransportRequest } from '../src/transport.js';
-import { useExactGuardClock } from './guardTime.js';
+import { advanceGuardTime, useExactGuardClock } from './guardTime.js';
 import { renderHub } from './render.js';
 import { MINUTE, hubWorld } from './world.js';
 import type { HubWorld } from './world.js';
@@ -415,5 +415,78 @@ describe('Simple: the card', () => {
     await user.keyboard('1');
     await pageHides();
     expect(decides(w)[0]!.body).toMatchObject({ reason: 'El registro de actividad de la partida muestra que estaba jugando' });
+  });
+});
+
+// Final review U1: a check that settles to "does not support" changes what key 1, Ctrl+Enter and the primary button send (the one-tap dismissal in place of the ladder's step). The quick-act wait starts again, as it
+// does when the AI's suggestion appears, so a tap meant for the ladder's step cannot land on the dismissal.
+describe('Simple: the wait starts again when a pending check settles to "does not support"', () => {
+  /** The first read of the case says "checking"; the next reads say what the kit settled it to. */
+  function pendingThen(w: HubWorld, id: string, settled: 'real' | 'supports' = 'real') {
+    let reads = 0;
+    w.intercept.fn = async (req) => {
+      if (req.method !== 'GET' || req.path !== `/reports/${id}`) return undefined;
+      reads += 1;
+      const real = await w.direct.getReport(id);
+      if (reads > 1) {
+        return settled === 'real' ? { status: 200, body: real } : { status: 200, body: { ...real, report: { ...real.report, activityCheck: { ...real.report.activityCheck, verdict: 'supports', why: 'idle' } } } };
+      }
+      return { status: 200, body: { ...real, report: { ...real.report, activityCheck: { ...real.report.activityCheck, verdict: 'pending', why: 'checking', settleAt: w.now() + 300 } } } };
+    };
+  }
+  /** How many decisions have been sent (a decision is held for its Undo; the page hiding sends it). */
+  const sent = async (w: HubWorld): Promise<number> => {
+    await pageHides();
+    return decides(w).length;
+  };
+
+  it('an immediate key 1 after the flip is refused by the wait, and works once it has passed', async () => {
+    const w = await hubWorld();
+    const c = await afk(w, 'contradicts');
+    pendingThen(w, c.id);
+    const { user } = await card(w, c.id);
+    // the card is old enough for the ladder's step; the check is still pending
+    expect(within(decision()).queryByText("The game's activity record shows they were playing")).toBeNull();
+    await waitFor(() => expect(within(decision()).getByText("The game's activity record shows they were playing")).toBeInTheDocument(), { timeout: 3000 });
+    await user.keyboard('1');
+    expect(await sent(w)).toBe(0);
+    advanceGuardTime(QUICK_ACT_COOLDOWN_MS - 1);
+    await user.keyboard('1');
+    expect(await sent(w)).toBe(0);
+    advanceGuardTime(1);
+    await user.keyboard('1');
+    expect(await sent(w)).toBe(1);
+    expect(decides(w)[0]!.body).toMatchObject({ verdict: 'no_action', reason: "The game's activity record shows they were playing" });
+  });
+
+  it('Ctrl+Enter is held by the same wait', async () => {
+    const w = await hubWorld();
+    const c = await afk(w, 'contradicts');
+    pendingThen(w, c.id);
+    const { user } = await card(w, c.id);
+    await waitFor(() => expect(within(decision()).getByText("The game's activity record shows they were playing")).toBeInTheDocument(), { timeout: 3000 });
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(await sent(w)).toBe(0);
+    advanceGuardTime(QUICK_ACT_COOLDOWN_MS + 1);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(await sent(w)).toBe(1);
+  });
+
+  it('a check that settles to supports does not change what the keys send, so the wait is not started again', async () => {
+    const w = await hubWorld();
+    const c = await afk(w, 'contradicts');
+    pendingThen(w, c.id, 'supports');
+    const { user } = await card(w, c.id);
+    await waitFor(() => expect(within(decision()).getByText("The game's activity record supports this report.")).toBeInTheDocument(), { timeout: 3000 });
+    await user.keyboard('1');
+    expect(await sent(w)).toBe(1);
+  });
+
+  it('a case that is already "does not support" when it opens has the ordinary wait, once', async () => {
+    const w = await hubWorld();
+    const c = await afk(w, 'contradicts');
+    const { user } = await card(w, c.id);
+    await user.keyboard('1');
+    expect(await sent(w)).toBe(1);
   });
 });

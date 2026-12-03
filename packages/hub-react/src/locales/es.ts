@@ -2264,7 +2264,6 @@ export const es = {
   'hub.games.row.running': 'Sigue en curso',
   'hub.games.row.cut': 'Registro cortado',
   'hub.person.games.title': 'Partidas recientes',
-  'hub.person.games.none': 'No hay partidas registradas de esta persona.',
   'hub.person.games.all': 'Todas sus partidas',
   'hub.case.game.link': 'Registro de la partida',
   'hub.activity.label': 'Comprobaci\u00f3n de actividad',
