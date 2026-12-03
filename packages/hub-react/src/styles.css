@@ -4625,3 +4625,138 @@
 .cw-hub .cw-person-links p {
   margin: 0;
 }
+
+/* ---- Game records (0.4.0) ---------------------------------------------------------------------------------------- */
+/* The seats of a game and how each ended, the timeline with a vote as one block, the chat the kit captured, and the case's game lines. Calm by default: a row has a hairline above it and a chip; the chip's colour is the only
+   colour here (red a removal, yellow a timeout or a forfeit, quiet a seat given up or played by a bot), and the words always say it too. */
+.cw-hub .cw-gseats,
+.cw-hub .cw-gtimeline {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.cw-hub .cw-gseat {
+  display: grid;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+  min-width: 0;
+  padding: var(--cw-space-3, var(--cwd-space-3)) var(--cw-space-4, var(--cwd-space-4));
+}
+.cw-hub .cw-gseat + .cw-gseat,
+.cw-hub .cw-gev + .cw-gev {
+  border-top: var(--cw-border-width, var(--cwd-border-width)) solid var(--cw-border, var(--cwd-border));
+}
+.cw-hub .cw-gseat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cw-space-1, var(--cwd-space-1)) var(--cw-space-3, var(--cwd-space-3));
+  min-width: 0;
+}
+.cw-hub .cw-gname {
+  min-width: 0;
+  font-weight: var(--cw-weight-strong, var(--cwd-weight-strong));
+  overflow-wrap: anywhere;
+}
+.cw-hub .cw-gseat-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+}
+.cw-hub .cw-gchip {
+  white-space: normal;
+}
+.cw-hub .cw-gchip[data-tone='quiet'] {
+  border-color: transparent;
+  background: var(--cw-surface-sunken, var(--cwd-surface-sunken));
+  color: var(--cw-ink-faint, var(--cwd-ink-faint));
+}
+.cw-hub .cw-gseat-earlier,
+.cw-hub .cw-gseat-act {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cw-hub .cw-gev {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--cw-space-1, var(--cwd-space-1)) var(--cw-space-3, var(--cwd-space-3));
+  min-width: 0;
+  padding: var(--cw-space-2, var(--cwd-space-2)) var(--cw-space-4, var(--cwd-space-4));
+}
+.cw-hub .cw-gev-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--cw-space-2, var(--cwd-space-2));
+}
+.cw-hub .cw-gev-body,
+.cw-hub .cw-gvote {
+  display: grid;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cw-hub .cw-gev p,
+.cw-hub .cw-gvote p {
+  margin: 0;
+}
+.cw-hub .cw-gvote {
+  gap: var(--cw-space-2, var(--cwd-space-2));
+  padding: var(--cw-space-3, var(--cwd-space-3));
+  border: var(--cw-border-width, var(--cwd-border-width)) solid var(--cw-border, var(--cwd-border));
+  border-radius: var(--cw-radius-m, var(--cwd-radius-m));
+  background: var(--cw-surface-sunken, var(--cwd-surface-sunken));
+}
+.cw-hub .cw-gballots {
+  display: grid;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cw-hub .cw-gballots li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--cw-space-3, var(--cwd-space-3));
+}
+.cw-hub .cw-gchat {
+  display: grid;
+  justify-items: start;
+  gap: var(--cw-space-2, var(--cwd-space-2));
+  min-width: 0;
+}
+.cw-hub .cw-gchat > div {
+  width: 100%;
+  min-width: 0;
+}
+.cw-hub .cw-gchat-lines {
+  display: grid;
+  gap: var(--cw-space-2, var(--cwd-space-2));
+}
+.cw-hub .cw-gamelines {
+  display: grid;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+  min-width: 0;
+}
+.cw-hub .cw-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--cw-space-1, var(--cwd-space-1)) var(--cw-space-3, var(--cwd-space-3));
+}
+.cw-hub .cw-scard-activity {
+  margin: 0;
+}
+@media (max-width: 40rem) {
+  .cw-hub .cw-gev {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cw-hub .cw-gseat,
+  .cw-hub .cw-gev {
+    padding-inline: var(--cw-space-3, var(--cwd-space-3));
+  }
+}

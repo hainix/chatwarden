@@ -168,5 +168,7 @@ export const LazyAiSettings = lazyScreen('hub.state.what.settings', () => import
 export const LazyAdvancedSettings = lazyScreen('hub.state.what.advanced', () => import('./AdvancedSettings.js').then((m) => m.AdvancedSettingsScreen));
 export const LazyInsights = lazyScreen('hub.state.what.insights', () => import('./Insights.js').then((m) => m.Insights));
 export const LazyAppealCard = lazyScreen('hub.state.what.appeal', () => import('../case/AppealCard.js').then((m) => m.AppealScreen));
+export const LazyGame = lazyScreen('hub.state.what.game', () => import('./Game.js').then((m) => m.Game));
+export const LazyGames = lazyScreen('hub.state.what.games', () => import('./Games.js').then((m) => m.Games));
 export const LazyAppeals = lazyScreen('hub.state.what.appeals', () => import('./Appeals.js').then((m) => m.Appeals));
 export const LazyReportingSettings = lazyScreen('hub.state.what.reportingSettings', () => import('./ReportingSettings.js').then((m) => m.ReportingSettingsScreen));

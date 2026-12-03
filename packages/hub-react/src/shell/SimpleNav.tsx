@@ -25,6 +25,7 @@ const MAIN: readonly Entry[] = [
 
 const MORE: ReadonlyArray<Omit<Entry, 'id'>> = [
   { route: { name: 'actions' }, label: 'hub.overview.recent.title', permission: 'history.read' },
+  { route: { name: 'games' }, label: 'hub.nav.games', permission: 'games.view' },
   { route: { name: 'audit' }, label: 'hub.nav.audit', permission: 'audit.read' },
   { route: { name: 'gaps' }, label: 'hub.nav.gaps', permission: 'gaps.read' },
   { route: { name: 'guide' }, label: 'hub.nav.guide', permission: 'policy.read' },
@@ -48,6 +49,8 @@ function currentOf(route: Route): 'cases' | 'terms' | 'blocked' | 'more' | null 
     case 'blocked':
       return route.name;
     case 'actions':
+    case 'games':
+    case 'game':
     case 'audit':
     case 'gaps':
     case 'guide':

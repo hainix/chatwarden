@@ -30,8 +30,10 @@ import { bundle } from '../build/build.mjs';
 // privacy parts) count in full, whichever one a page uses: +74 KB gzipped, +312 KB raw (measured 377,273 gzipped, 1,446,564 raw). The script was already past the old caps before them (302,958 gzipped,
 // 1,133,896 raw, measured with the catalogues left out): the urgent desk, the rooms, the privacy parts, the filters and the community list all landed since the last raise and this test was not run
 // without a built hub. The module export, `dist/index.js`, is the same single file (no code splitting), so a page that wants one language and a small download uses `@chatwarden/hub-react` with its own bundler, where each catalogue is a lazy chunk.
-const BUDGET_GZIP = 400 * 1024;
-const BUDGET_RAW = 1536 * 1024;
+// Raised to 440 KB gzipped at 0.4.0 (game records, 2026-12-03): the standalone script inlines every lazy chunk, so the Game record, the Games lookup, the Person page's Recent games, the case's activity-check words
+// and their es and pt catalogues count in full (measured 415,297 gzipped, 1,594,127 raw: the raw cap goes from 1.5 MB to 1.75 MB), by the standing rule to raise a size budget generously with a comment, never to trim for bytes.
+const BUDGET_GZIP = 440 * 1024;
+const BUDGET_RAW = 1792 * 1024;
 
 interface Built {
   standalone: { text: string; bytes: number; gzip: number };

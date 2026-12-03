@@ -122,7 +122,11 @@ export interface GameSeatHolderView {
  */
 export type GameSeatView = Omit<StaffGameSeat, 'subject' | 'held'> & { person: SubjectId | null; held?: GameSeatHolderView[] };
 /** `GET /games/:id`: the game record. The timeline (`events`) names seats and carries the snapshot ids `GET /games/:id/chat/:snap` reads; it names no person and holds no chat text. */
-export type GameRecordView = Omit<StaffGameRecord, 'scope' | 'seats'> & { seats: GameSeatView[] };
+export type GameRecordView = Omit<StaffGameRecord, 'scope' | 'seats'> & {
+  seats: GameSeatView[];
+  /** The owner's evidence link for this game (`reporting.evidenceUrl` with the game id as the ref, named by `reporting.evidenceLabel`), or null with no template. Absent from an older server. */
+  evidence?: { ref: string; url: string; label: string } | null;
+};
 /** `GET /games/:id/chat/:snap`: the chat the record kept at a removal or a vote start, in the shape of a report's excerpt (`lines[].p` indexes `people`, the staff refs). */
 export type GameChatView = StaffGameChat;
 /** What `GET /games` takes. All optional: `room` (a room id), `person` (a staff ref), `from` and `to` (epoch ms, inclusive on the start time) and `limit` (1 to 100, default 50). */

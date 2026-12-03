@@ -77,7 +77,7 @@ describe('the menu: Cases, Words, Blocked and More', () => {
     expect(within(sections()).queryByRole('link', { name: 'Audit' })).toBeNull();
     await user.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
-    expect([...sections().querySelectorAll('.cw-snav-menu a')].map((a) => a.textContent)).toEqual(['Recent actions', 'Audit', 'Rule gaps', 'Guide', 'Steps and ladder', 'Reporting', 'AI']);
+    expect([...sections().querySelectorAll('.cw-snav-menu a')].map((a) => a.textContent)).toEqual(['Recent actions', 'Games', 'Audit', 'Rule gaps', 'Guide', 'Steps and ladder', 'Reporting', 'AI']);
   });
 
   it.each(MORE)('%s opens its screen from More, and More closes', async (name, _permission, path) => {
@@ -163,7 +163,7 @@ describe('the menu: Cases, Words, Blocked and More', () => {
   });
 
   it('with nothing to put under More there is no More', async () => {
-    const w = await hubWorld({ role: 'moderator', permissions: { 'history.read': 'owner', 'gaps.read': 'owner', 'policy.read': 'owner', 'audit.read': 'owner' } });
+    const w = await hubWorld({ role: 'moderator', permissions: { 'history.read': 'owner', 'gaps.read': 'owner', 'policy.read': 'owner', 'audit.read': 'owner', 'games.view': 'owner' } });
     renderHub(w, { mode: 'simple' });
     await screen.findByRole('region', { name: 'Open cases' });
     expect(within(sections()).queryByRole('button', { name: 'More' })).toBeNull();

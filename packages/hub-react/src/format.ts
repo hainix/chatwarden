@@ -60,6 +60,21 @@ export function formatDuration(ms: number, locale: string): string {
 }
 
 /**
+ * A span of play or waiting for a person to read: the two largest units that are not zero, `4m 10s`, `1h 5m`, `40s` (seconds are dropped once there are hours). Never negative, never blank.
+ */
+export function preciseDuration(ms: number, locale: string): string {
+  const loc = safeLocale(locale);
+  const unit = (value: number, u: 'second' | 'minute' | 'hour'): string => new Intl.NumberFormat(loc, { style: 'unit', unit: u, unitDisplay: 'narrow', maximumFractionDigits: 0 }).format(value);
+  const total = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return minutes > 0 ? `${unit(hours, 'hour')} ${unit(minutes, 'minute')}` : unit(hours, 'hour');
+  if (minutes > 0) return seconds > 0 ? `${unit(minutes, 'minute')} ${unit(seconds, 'second')}` : unit(minutes, 'minute');
+  return unit(seconds, 'second');
+}
+
+/**
  * A length of a sanction in words: `2 days`, `36 hours`, `90 minutes`, in the locale; the largest unit that holds it whole (days only from
  * two), else the short form. For lengths no menu key names.
  */

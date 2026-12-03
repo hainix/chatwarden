@@ -19,6 +19,8 @@ export type Route =
   | { name: 'settings'; section: SettingsSection }
   | { name: 'actions' }
   | { name: 'insights' }
+  | { name: 'games'; room?: string; person?: string; from?: string; to?: string }
+  | { name: 'game'; id: string }
   | { name: 'notFound'; path: string };
 
 /** The sections of the settings screen (`#/settings/ladder`, `#/settings/reporting`, `#/settings/ai`). A later section is another entry here and another section component on the screen. */
@@ -26,7 +28,7 @@ export type SettingsSection = 'ladder' | 'reporting' | 'ai' | 'advanced' | 'comm
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['ladder', 'reporting', 'ai', 'advanced', 'community'];
 
 /** The tabs. A report and a person live under Reports. */
-export type TabName = 'overview' | 'reports' | 'blocked' | 'terms' | 'gaps' | 'audit' | 'guide' | 'settings';
+export type TabName = 'overview' | 'reports' | 'blocked' | 'terms' | 'gaps' | 'games' | 'audit' | 'guide' | 'settings';
 
 /**
  * How the hub learns where it is and moves. The default is the URL hash (`#/reports`). To use your own router, pass an
@@ -44,6 +46,21 @@ export interface HubRouter {
 const STATUSES: readonly QueueStatus[] = ['open', 'actioned', 'dismissed', 'all'];
 // What the server accepts for an id or a person ref in a path (RouteParams): letters, digits, underscore and hyphen, 1-64.
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+// A game's own id (`cw.games.start`): 1 to 128 of letters, digits and `_ . : -`, never only dots (the server's `:id~game`).
+const GAME_ID = /^(?!\.+$)[A-Za-z0-9_.:-]{1,128}$/;
+// A day in the Games lookup, `2026-12-03`; the day must exist.
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** True for a `YYYY-MM-DD` that is a real calendar day. */
+export function isDay(value: string): boolean {
+  const m = DAY.exec(value);
+  if (m === null) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const at = new Date(Date.UTC(y, mo - 1, d));
+  return at.getUTCFullYear() === y && at.getUTCMonth() === mo - 1 && at.getUTCDate() === d;
+}
+// A room id as the lookup takes it: 1 to 128 characters, no control character (what `GET /games?room=` accepts).
+// eslint-disable-next-line no-control-regex
+const ROOM = /^[^\u0000-\u001f\u007f]{1,128}$/;
 
 /**
  * `#/reports?x=1` -> `/reports?x=1`; an empty path is `/`.
@@ -107,6 +124,24 @@ export function parseRoute(path: string): Route {
     case 'actions':
     case 'insights':
       return second === undefined ? { name: first } : notFound;
+    case 'games': {
+      if (second === undefined) {
+        const q = new URLSearchParams(query);
+        const room = q.get('room');
+        const person = q.get('person');
+        const from = q.get('from');
+        const to = q.get('to');
+        return {
+          name: 'games',
+          ...(room !== null && ROOM.test(room) ? { room } : {}),
+          ...(person !== null && ID.test(person) ? { person } : {}),
+          ...(from !== null && isDay(from) ? { from } : {}),
+          ...(to !== null && isDay(to) ? { to } : {}),
+        };
+      }
+      const id = decode(second);
+      return id !== null && GAME_ID.test(id) ? { name: 'game', id } : notFound;
+    }
     case 'settings': {
       if (second === undefined) return { name: 'settings', section: 'ladder' };
       const section = SETTINGS_SECTIONS.find((x) => x === second);
@@ -136,6 +171,17 @@ export function buildPath(route: Route): string {
       return route.path;
     case 'settings':
       return `/settings/${route.section}`;
+    case 'game':
+      return `/games/${encodeURIComponent(route.id)}`;
+    case 'games': {
+      const q = new URLSearchParams();
+      for (const key of ['room', 'person', 'from', 'to'] as const) {
+        const value = route[key];
+        if (value !== undefined) q.set(key, value);
+      }
+      const text = q.toString();
+      return text === '' ? '/games' : `/games?${text}`;
+    }
     default:
       return `/${route.name}`;
   }
@@ -163,6 +209,9 @@ export function tabOf(route: Route): TabName | null {
     case 'guide':
     case 'settings':
       return route.name;
+    case 'games':
+    case 'game':
+      return 'games';
     case 'notFound':
       return null;
   }

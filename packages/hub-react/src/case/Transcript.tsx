@@ -8,7 +8,8 @@ import { LazyAiParts } from '../lazyParts.js';
 import { NameToggle, NameValue } from '../names.js';
 import type { StaffReport } from '../types.js';
 import { Empty, Masked, Notice, Segmented, Tag } from '../ui.js';
-import { useCase } from './CaseContext.js';
+import { useCase, useOptionalCase } from './CaseContext.js';
+import type { CaseValue } from './CaseContext.js';
 import { LineMenu } from './RoomActions.js';
 
 // The transcript: what was said, in order. The reported line has a red rail, the reported person's lines a neutral tint, and
@@ -27,6 +28,9 @@ export interface LinePicks {
 
 export { Masked };
 
+/** Nothing on show and nothing to change it: a line drawn with no case and no reveal state of its own. */
+const NO_REVEAL: CaseValue['reveal'] = { all: false, setAll: () => undefined, shows: () => false, toggle: () => undefined };
+
 /** How Simple mode draws a line: its own columns, and who said it only when the whole chat is shown. */
 export interface SimpleLine {
   whole: boolean;
@@ -38,11 +42,14 @@ export interface SimpleLine {
  * One line of the chat, for the Transcript and for the Simple card: the one place that decides when blocked words stay hidden.
  * `simple` draws the card's lighter line (no margin box, no tags but "Reported line"); without it this is the transcript's.
  */
-export function Line({ line, picks, name, simple }: { line: ExcerptLine; picks: LinePicks | null; name: (ref: string | null) => string; simple?: SimpleLine }) {
+export function Line({ line, picks, name, simple, reveal: own }: { line: ExcerptLine; picks: LinePicks | null; name: (ref: string | null) => string; simple?: SimpleLine; reveal?: CaseValue['reveal'] }) {
   const { t, locale, can } = useHub();
-  const { reveal, aiRead, detail } = useCase();
+  // A line is drawn inside a case (its reveal state, the AI's tick, the room it can be taken back from) or, with its own `reveal`, on its own: the chat a game record captured has no case around it.
+  const inCase = useOptionalCase();
+  const reveal = own ?? inCase?.reveal ?? NO_REVEAL;
+  const aiRead = inCase?.aiRead ?? null;
   // Taking a line back for the room (design 9.2): only a line the server says is removable, only for a role that manages rooms. Not in the Simple card.
-  const room = detail.data?.report.roomId ?? '';
+  const room = inCase?.detail.data?.report.roomId ?? '';
   const menu = simple === undefined && line.removable && room !== '' && can('rooms.manage');
   // A line the AI cited carries a small tick (a lazy part, drawn only when the case has a read).
   const tick = aiRead === null ? null : <LazyAiParts part="tick" lineId={line.id} />;

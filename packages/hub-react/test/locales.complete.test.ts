@@ -23,7 +23,7 @@ const GROUPS = {
  * Keys whose text is the same in English and in the language, on purpose: a key name or symbol, a pure format (`{name}`, `{count} of {max}`),
  * a loanword both languages use as it is (API, Chat, Spam, Clan, Normal), a word that is the same in the two. Add a key here by pull request.
  */
-const SHARED = ['hub.key.enter', 'hub.key.ctrl', 'hub.key.cmd', 'hub.key.esc', 'hub.source.api', 'hub.category.spam', 'hub.community.share.category.sexual', 'hub.insights.chat', 'hub.rooms.mode.normal'];
+const SHARED = ['hub.game.chip.bot', 'hub.games.row.bots.one', 'hub.games.row.bots.other', 'hub.key.enter', 'hub.key.ctrl', 'hub.key.cmd', 'hub.key.esc', 'hub.source.api', 'hub.category.spam', 'hub.community.share.category.sexual', 'hub.insights.chat', 'hub.rooms.mode.normal'];
 const FORMAT = [
   'hub.shell.onNow.person',
   'hub.reports.row.earlierItem',
@@ -36,6 +36,9 @@ const FORMAT = [
   'hub.settings.signals.dropped.item',
   'hub.preview.effect.for',
   'hub.settings.filters.problem',
+  'hub.game.chip.unknown',
+  'hub.game.ev.custom',
+  'hub.game.ev.customAlone',
 ];
 const ALLOW: Record<'es' | 'pt', ReadonlySet<string>> = {
   es: new Set([...SHARED, ...FORMAT, 'hub.mode.simple', 'hub.case.entity.clan', 'hub.settings.reporting.evidence.chat']),
