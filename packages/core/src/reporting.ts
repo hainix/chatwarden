@@ -113,7 +113,7 @@ export interface ReportReasonInput {
   evidence?: EvidenceKind | null;
   /**
    * A check of the report against the game's record, made once when the report is filed and stored with it: `'activity'` (see {@link ReportCheck}). The built-in `afk` reason has it; a reason of your own
-   * has none unless it asks. `null` says "none" on purpose, also for `afk`. A staff-side field: a player never reads it.
+   * has none unless it asks. `null` says "none" on purpose, also for `afk`. A player reads only that a reason is checked (the report dialog says the game's activity record will be looked at), never what the check found.
    */
   check?: ReportCheck | null;
 }
@@ -184,7 +184,7 @@ export interface ResolvedReporting {
  */
 export interface PlayerReporting {
   flow: ReportFlow;
-  reasons: Array<{ id: string; label: string; hint: string; group: string; asksNote: boolean; thanks: string | null; showResources: boolean }>;
+  reasons: Array<{ id: string; label: string; hint: string; group: string; asksNote: boolean; thanks: string | null; showResources: boolean; check?: ReportCheck }>;
   thanks: string;
   resources: SafetyResource[];
 }
@@ -352,7 +352,7 @@ export function suggestedRule(
 }
 
 /**
- * What a player may read: the enabled reasons in order, with no rule mapping, and the owner's resource list (`safety`, optional: none
+ * What a player may read: the enabled reasons in order, with no rule mapping (a reason checked against the game record carries `check`), and the owner's resource list (`safety`, optional: none
  * when left out). Each field is copied by name, so nothing added later leaks (the safety guidance and contact line never do).
  */
 export function playerReporting(reporting: ResolvedReporting, safety?: { resources: readonly SafetyResource[] }): PlayerReporting {
@@ -360,7 +360,17 @@ export function playerReporting(reporting: ResolvedReporting, safety?: { resourc
     flow: reporting.flow,
     reasons: reporting.reasons
       .filter((r) => r.enabled)
-      .map((r) => ({ id: r.id, label: r.label, hint: r.hint, group: r.group, asksNote: r.asksNote, thanks: r.thanks, showResources: r.showResources })),
+      .map((r) => ({
+        id: r.id,
+        label: r.label,
+        hint: r.hint,
+        group: r.group,
+        asksNote: r.asksNote,
+        thanks: r.thanks,
+        showResources: r.showResources,
+        // That a reason is checked against the game's activity record is said to the player (the dialog tells them), nothing else of the check; present only when the reason has it.
+        ...(isReportCheck(r.check) ? { check: r.check } : {}),
+      })),
     thanks: reporting.thanks,
     resources: (safety?.resources ?? []).map((r) => ({ label: r.label, detail: r.detail, url: r.url })),
   };

@@ -185,10 +185,32 @@ describe('the policy layer', () => {
   });
 });
 
-describe('a player never reads it', () => {
-  it('the player\'s view of the reasons carries no check', () => {
+describe('a player reads that a reason is checked, and nothing else of the check', () => {
+  it("the player's view carries check: 'activity' on a reason that has it (the built-in afk), and no key at all on the others", () => {
     const view = playerReporting(defaultReporting());
-    for (const r of view.reasons) expect(Object.keys(r)).not.toContain('check');
-    expect(JSON.stringify(view)).not.toContain('activity');
+    const afk = view.reasons.find((r) => r.id === 'afk');
+    expect(afk?.check).toBe('activity');
+    for (const r of view.reasons.filter((x) => x.id !== 'afk')) expect(Object.keys(r)).not.toContain('check');
+  });
+
+  it('a reason of your own that asks for the check carries it, and one turned off (null) does not', () => {
+    const base = defaultReporting();
+    const reasons = base.reasons.map((r) => (r.id === 'afk' ? { ...r, check: null } : r.id === 'griefing' ? { ...r, check: 'activity' as const } : r));
+    const view = playerReporting({ ...base, reasons });
+    expect(view.reasons.find((r) => r.id === 'afk')).not.toHaveProperty('check');
+    expect(view.reasons.find((r) => r.id === 'griefing')?.check).toBe('activity');
+  });
+
+  it('a value that is not a known check never reaches a player', () => {
+    const base = defaultReporting();
+    const reasons = base.reasons.map((r) => (r.id === 'afk' ? ({ ...r, check: 'secret-check' } as never) : r));
+    const view = playerReporting({ ...base, reasons });
+    expect(view.reasons.find((r) => r.id === 'afk')).not.toHaveProperty('check');
+    expect(JSON.stringify(view)).not.toContain('secret-check');
+  });
+
+  it('the staff side stays off the wire: no rule mapping, no evidence kind, no urgent flag', () => {
+    const view = playerReporting(defaultReporting());
+    for (const r of view.reasons) for (const k of ['rules', 'evidence', 'urgent', 'enabled']) expect(Object.keys(r), k).not.toContain(k);
   });
 });

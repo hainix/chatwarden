@@ -135,6 +135,7 @@ export const en = {
   'player.report.whyRequired': 'Why?',
   'player.report.choose': 'Choose a reason (optional)',
   'player.report.chooseRequired': 'Choose a reason',
+  'player.report.check.activity': "We'll check the game's activity record.",
   'player.report.noteHint': 'A moderator will read this. Up to {max} characters. Do not include passwords or personal details.',
   /** @deprecated unused since 0.1.3; removed in a later minor */
   'player.report.send': 'Send report',

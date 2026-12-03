@@ -239,6 +239,22 @@ describe('GET /games', () => {
 });
 
 describe('GET /games/:id', () => {
+  it("carries the owner's evidence link for the game ({ ref: the game id, url, label }), and null without a template", async () => {
+    const w = await world({ overrides: { reporting: { evidenceUrl: 'https://replays.example.test/m/{ref}', evidenceLabel: 'Player logs' } } });
+    const g = startGame(w, { id: 'match.7:a-b' });
+    const game = body(await w.call('GET', `/games/${g.id}`)).game;
+    expect(game.evidence).toEqual({ ref: 'match.7:a-b', url: 'https://replays.example.test/m/match.7%3Aa-b', label: 'Player logs' });
+    const plain = await world();
+    const h = startGame(plain);
+    expect(body(await plain.call('GET', `/games/${h.id}`)).game.evidence).toBeNull();
+  });
+
+  it('the default label is "Match or replay"', async () => {
+    const w = await world({ overrides: { reporting: { evidenceUrl: 'https://replays.example.test/m/{ref}' } } });
+    const g = startGame(w);
+    expect(body(await w.call('GET', `/games/${g.id}`)).game.evidence).toMatchObject({ label: 'Match or replay' });
+  });
+
   it('answers { game } with seats (person refs, never subject), the timeline and no scope; no-store', async () => {
     const w = await world();
     const g = startGame(w, { scope: A, activity: true, bots: true });
@@ -251,7 +267,8 @@ describe('GET /games/:id', () => {
     expect(res.headers?.['cache-control']).toBe('no-store');
     expect(Object.keys(body(res))).toEqual(['game']);
     const game = body(res).game;
-    expect(Object.keys(game).sort()).toEqual(['cut', 'endedAt', 'events', 'id', 'lastAt', 'roomId', 'seats', 'startedAt', 'tags']);
+    expect(Object.keys(game).sort()).toEqual(['cut', 'endedAt', 'events', 'evidence', 'id', 'lastAt', 'roomId', 'seats', 'startedAt', 'tags']);
+    expect(game.evidence).toBeNull();
     expect(game).toMatchObject({ id: g.id, roomId: g.room, cut: false });
     expect(game.endedAt).toBe(w.clock.t);
     const seat = (id: string) => game.seats.find((s: { seatId: string }) => s.seatId === id);

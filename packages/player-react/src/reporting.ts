@@ -57,6 +57,8 @@ export function readReporting(raw: unknown): PlayerReporting | undefined {
       // A reason's own thank-you (null: the general one) and whether it offers the help resources: only when they are well formed.
       thanks: text(r.thanks) ? r.thanks : null,
       showResources: r.showResources === true,
+      // That the reason is checked against the game's activity record (`check: 'activity'`); anything else is none.
+      ...(r.check === 'activity' ? { check: 'activity' as const } : {}),
     }));
   const flow = FLOWS.find((f) => f === raw.flow) ?? 'one_tap';
   const resources = Array.isArray(raw.resources) ? raw.resources.map(resourceOf).filter((r): r is NonNullable<typeof r> => r !== undefined).slice(0, MAX_RESOURCES) : [];

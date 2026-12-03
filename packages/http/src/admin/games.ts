@@ -1,3 +1,4 @@
+import { evidenceLink } from '@chatwarden/core';
 import type { GameSeatHolder, StaffGameRecord, StaffGameSeat, StaffGameSummary } from '@chatwarden/core';
 import { NotFoundError } from '../errors.js';
 import type { RouteTable } from '../router.js';
@@ -21,8 +22,14 @@ function seatOf(s: StaffGameSeat): Record<string, unknown> {
   return { ...rest, person: subject, ...(held === undefined || held.length === 0 ? {} : { held: held.map(holderOf) }) };
 }
 
-/** A record as the wire shows it: no `scope`, seats by `person`, the stored events as they are (they name seats, never people). */
-function recordOf(g: StaffGameRecord): Record<string, unknown> {
+/** The game's own evidence link (`reporting.evidenceUrl` with the game id as the ref, named by `reporting.evidenceLabel`), or null with no usable template. */
+function evidenceOf(id: string, reporting: { evidenceUrl: string | null; evidenceLabel: string }): { ref: string; url: string; label: string } | null {
+  const url = evidenceLink(reporting, id);
+  return url === null ? null : { ref: id, url, label: reporting.evidenceLabel };
+}
+
+/** A record as the wire shows it: no `scope`, seats by `person`, the stored events as they are (they name seats, never people), and the evidence link when the owner set a template. */
+function recordOf(g: StaffGameRecord, evidence: ReturnType<typeof evidenceOf>): Record<string, unknown> {
   return {
     id: g.id,
     roomId: g.roomId,
@@ -33,6 +40,7 @@ function recordOf(g: StaffGameRecord): Record<string, unknown> {
     cut: g.cut,
     seats: g.seats.map(seatOf),
     events: g.events,
+    evidence,
   };
 }
 
@@ -46,7 +54,7 @@ function recordOf(g: StaffGameRecord): Record<string, unknown> {
  * - `GET /games/:id`: `{ game: { id, roomId, tags, startedAt, endedAt, lastAt, cut, seats, events } }`. A seat is `{ seatId, handle, person, bot, botSince?, blips, won, erased, outcome, activity?, held? }`:
  *   `person` is the staff ref (null for a bot and for an erased person, whose handle is `[erased]`), `held` the people who sat in the chair before (`{ person, handle, until }`, oldest first), `outcome` how it
  *   ended for the holder now and `activity` what the record witnessed of them. `events` are the stored timeline, oldest first; they name seats and carry the snapshot ids of `GET /games/:id/chat/:snap`, never a
- *   person or chat text. No raw subject id anywhere but in a `person`. 404 `not_found` for an unknown, purged or out-of-scope game. Audits `game.view` (the game, by `cw.audit.gameRef`), `required`.
+ *   person or chat text. `evidence` is `{ ref, url, label }`: the owner's `reporting.evidenceUrl` with the game id as the ref and `reporting.evidenceLabel` as its name, or null with no template. No raw subject id anywhere but in a `person`. 404 `not_found` for an unknown, purged or out-of-scope game. Audits `game.view` (the game, by `cw.audit.gameRef`), `required`.
  * - `GET /games/:id/chat/:snap`: `{ chat: { snapshot, roomId, at, lines, people } }`, the chat the record kept at a removal or a vote start, in the shape of a report's excerpt (`lines[].p` indexes `people`, the
  *   staff refs). Only a snapshot id that THIS game names on a `removed` or `vote_started` event: any other id, one of another game or room, a purged one, is 404 whatever it holds. Audits `game.view`, `required`.
  * - `GET /people/:ref/games?from=&to=&limit=`: `{ games: [...] }` the person's recent games, summaries as above, newest first, including a game they left their chair in. A person nobody knows is an empty list.
@@ -81,7 +89,7 @@ export function gameRoutes(ctx: AdminContext): RouteTable {
         const game = cw.games.get(id, c.scope ?? null);
         if (game === null) throw new NotFoundError();
         c.audit('game.view', { type: 'game', ref: cw.audit.gameRef(id) });
-        return { status: 200, body: { game: recordOf(game) } };
+        return { status: 200, body: { game: recordOf(game, evidenceOf(id, cw.policy.get().effective.reporting)) } };
       },
       { scoped: true },
     ),

@@ -114,6 +114,7 @@ export function ReportDialog(props: ReportDialogProps) {
   const noteId = useId();
   const noteHintId = useId();
   const reasonHintId = useId();
+  const checkHintId = useId();
   const missingId = useId();
   // `defaultReason` is read once, on open, and only when it is a reason in the list (`reporting` is read below, with the same rules).
   const [preset] = useState(() => {
@@ -152,6 +153,8 @@ export function ReportDialog(props: ReportDialogProps) {
   const chosen = read.reasons.find((r) => r.id === reason);
   const reasonValue = chosen === undefined ? '' : chosen.id;
   const hint = chosen !== undefined && chosen.hint !== '' ? chosen.hint : null;
+  // A reason the owner checks against the game's activity record says so, under its own hint (it is honest, and it discourages a spite report before it is filed).
+  const checked = chosen?.check === 'activity';
   const noteShown = hasReasons && noteOpen;
 
   // The form is gone once there is an answer: focus goes back to the heading, so the answer is read and focus is not lost.
@@ -223,7 +226,7 @@ export function ReportDialog(props: ReportDialogProps) {
       {r.label}
     </option>
   );
-  const describedBy = [hint === null ? '' : reasonHintId, missing ? missingId : ''].filter((id) => id !== '').join(' ');
+  const describedBy = [hint === null ? '' : reasonHintId, checked ? checkHintId : '', missing ? missingId : ''].filter((id) => id !== '').join(' ');
 
   return (
     <Portal container={container}>
@@ -296,6 +299,11 @@ export function ReportDialog(props: ReportDialogProps) {
                 {hint !== null && (
                   <p id={reasonHintId} className="cw-hint">
                     {hint}
+                  </p>
+                )}
+                {checked && (
+                  <p id={checkHintId} className="cw-hint">
+                    {t('player.report.check.activity')}
                   </p>
                 )}
                 {missing && (

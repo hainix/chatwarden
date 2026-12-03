@@ -57,9 +57,14 @@ describe('GET /rules: reporting', () => {
     expect(r.reasons.map((x) => x.asksNote)).toEqual([false, false, false, false, false, false, false, false, false, false, true]);
   });
 
-  it('each reason has exactly id, label, hint, group, asksNote, thanks, showResources', async () => {
+  it('each reason has exactly id, label, hint, group, asksNote, thanks, showResources, and check only on a reason that is checked (the built-in afk)', async () => {
     const { rules } = await setup();
-    for (const x of reportingOf(await rules()).reasons) expect(Object.keys(x).sort()).toEqual(['asksNote', 'group', 'hint', 'id', 'label', 'showResources', 'thanks']);
+    for (const x of reportingOf(await rules()).reasons) {
+      const keys = ['asksNote', 'group', 'hint', 'id', 'label', 'showResources', 'thanks'];
+      expect(Object.keys(x).sort(), x.id).toEqual(x.id === 'afk' ? [...keys, 'check'].sort() : keys);
+    }
+    const afk = reportingOf(await rules()).reasons.find((x) => x.id === 'afk') as unknown as { check?: string };
+    expect(afk.check).toBe('activity');
   });
 
   it('lists enabled reasons only, and follows the studio’s order, labels, hints and groups', async () => {
