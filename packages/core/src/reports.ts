@@ -866,7 +866,8 @@ export class ReportService {
 
   /**
    * What a report filed from a game record keeps of the room: the record's chat snapshot nearest at or before the room time (when it names a stored snapshot of this room), else what a 0.3.0 report after the game
-   * falls back to, the live buffer, but only while the room is still recording THIS game (after a rematch, or once the game has ended, the buffer is not this game's chat: no excerpt). The tags are the record's (stamped
+   * falls back to, the live buffer, but only while it is this game's chat: the room's current game, or the room's latest game when it has ended and none started since. After another game has started in the room the
+   * buffer is not this game's chat: no excerpt. The tags are the record's (stamped
    * when the game started, so its staff scope is the game's and not whatever the room holds now), else the snapshot's, else the room's.
    */
   private gameEvidence(game: GameRow, roomAt: number): { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> } {
@@ -881,7 +882,22 @@ export class ReportService {
       }
     }
     const tags = kept(game.tags) ? game.tags : this.roster.tags(game.roomId);
-    return this.currentGameOf(game.roomId) === game.id ? { ...this.snapshotOf(game.roomId), tags } : { excerpt: [], people: [], tags };
+    return this.isLatestGame(game) ? { ...this.snapshotOf(game.roomId), tags } : { excerpt: [], people: [], tags };
+  }
+
+  /**
+   * Is this game the room's latest, so the room's live chat is its chat (and a little after)? True while it is the room's current game, or when the room has no current game and it is the newest game
+   * recorded for the room (it ended and nothing started since). False once another game has started in the room, or when the store cannot say.
+   */
+  private isLatestGame(game: GameRow): boolean {
+    const current = this.currentGameOf(game.roomId);
+    if (current !== null) return current === game.id;
+    try {
+      return this.store.listGames?.({ roomId: game.roomId, limit: 1 })[0]?.id === game.id;
+    } catch (err) {
+      this.warn('reports.game_failed', { error: errName(err) });
+      return false;
+    }
   }
 
   /** The game the room is recording now, or null (also when the lookup fails or the service was given none). */

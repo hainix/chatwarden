@@ -903,14 +903,53 @@ describe('a rematch in the same room: the report takes the game\'s own scope and
     expect(r.scope).toBe('creator:bob');
   });
 
-  it('a game that has ended while its room stays open has no live chat to take either', async () => {
+  it('a game that has ended while its room stays open and has no newer game still takes the live chat (as 0.3.0 would)', async () => {
     const w = await kit();
     const g = w.game(2, { tags: { scope: 'creator:alice' } });
     w.cw.chat.accept(g.room, 'p2', 'vlemmo after');
     w.cw.games.end(g.room);
+    expect(w.cw.games.current(g.room)).toBeNull();
     const r = stored(w, idOf(await after(w, g)));
-    expect(r.excerpt).toEqual([]);
+    expect(r.excerpt.map((l) => l.raw)).toEqual(['vlemmo after']);
     expect(r.scope).toBe('creator:alice');
+  });
+
+  it('an ended game, then a new game started in the same open room: the old one has no excerpt, the new one has the live chat', async () => {
+    const w = await kit();
+    const g = w.game(2);
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo of game one');
+    w.clock.t += MIN;
+    w.cw.games.end(g.room);
+    w.clock.t += MIN;
+    const second = w.cw.games.start(g.room)!;
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo of game two');
+    expect(stored(w, idOf(await after(w, g))).excerpt).toEqual([]);
+    const r = stored(w, idOf(await w.cw.reports.submitAfter({ gameId: second, reporter: { subject: g.subjects.p2 }, targetSeat: 'p1' } as never)));
+    expect(r.excerpt.map((l) => l.raw)).toContain('vlemmo of game two');
+  });
+
+  it('a room that ran two games, both ended, none newer: only the latest one takes the live chat', async () => {
+    const w = await kit();
+    const g = w.game(2);
+    w.clock.t += MIN;
+    w.cw.games.end(g.room);
+    w.clock.t += MIN;
+    const second = w.cw.games.start(g.room)!;
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo in the last game');
+    w.clock.t += MIN;
+    w.cw.games.end(g.room);
+    expect(stored(w, idOf(await after(w, g))).excerpt).toEqual([]);
+    const r = stored(w, idOf(await w.cw.reports.submitAfter({ gameId: second, reporter: { subject: g.subjects.p2 }, targetSeat: 'p1' } as never)));
+    expect(r.excerpt.map((l) => l.raw)).toEqual(['vlemmo in the last game']);
+  });
+
+  it('a store that cannot list games gives no live excerpt for an ended game (it cannot tell it is the latest)', async () => {
+    const w = await kit();
+    const g = w.game(2);
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo after');
+    w.cw.games.end(g.room);
+    (w.memory as unknown as Record<string, unknown>).listGames = undefined;
+    expect(stored(w, idOf(await after(w, g))).excerpt).toEqual([]);
   });
 
   it('a record with no tags falls back to the room\'s', async () => {
