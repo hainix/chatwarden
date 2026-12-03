@@ -994,7 +994,7 @@ ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;
     //   existing row and on a report with no game. No CHECK, no default, no foreign key (the game record is deleted on its own clock). It holds no text and no person; the table is still claimed by the
     //   report categories of the privacy registry.
     // Block 2 also holds `kit_reports.activity_check`: the activity check made when a report under an `activity` check reason was filed (a JSON object: verdict, why, counts and the window; no text, no
-    //   person), NULL on every existing row and on a report that asked for none. Written once at filing and never recomputed.
+    //   person), NULL on every existing row and on a report that asked for none. Written at filing, and once more when a pending check settles (a settled check is never rewritten).
     version: 30,
     sql: `
 -- Block 1 (game records)

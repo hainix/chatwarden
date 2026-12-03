@@ -3,7 +3,7 @@ import { inputHash } from '../../src/ai/hash.js';
 import { chooseLines, redactReportNote } from '../../src/ai/lines.js';
 import { prepareCase } from '../../src/ai/case.js';
 import { ACTIVITY_ROW, buildAIInput } from '../../src/ai/prompt.js';
-import type { AIReadInput } from '../../src/ai/types.js';
+import type { AIActivity, AIReadInput } from '../../src/ai/types.js';
 import type { DocumentPolicy } from '../../src/documents.js';
 import { PRESETS } from '../../src/profile.js';
 import { defaultReporting } from '../../src/reporting.js';
@@ -169,5 +169,22 @@ describe('from a report', () => {
     const report = { ...mkReport(lines, {}), activityCheck: check(), gameId: 'game-secret-9' };
     const row = rowOf(prepare(report).input)!;
     for (const secret of ['zorbakplays', 'subj-target', 'seat-t9x2', 'room-secret-42', 'game-secret-9']) expect(row).not.toContain(secret);
+  });
+});
+
+describe('AIActivity.why names every word the prompt can carry (final review minor 7)', () => {
+  it('has "removed", the word of a player taken out of the game', () => {
+    const facts: AIActivity = { verdict: 'unclear', why: 'removed', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 600_000 };
+    expect(facts.why).toBe('removed');
+    expect(rowOf(build(check({ verdict: 'unclear', why: 'removed' })))).toContain('removed from the game');
+  });
+
+  it.each(['idle', 'away', 'left', 'timed_out', 'active', 'not_tracked', 'too_short', 'no_game', 'removed'] as const)('every why but "checking" reads in the row: %s', (why) => {
+    const w: AIActivity['why'] = why;
+    expect(rowOf(build(check({ verdict: 'unclear', why: w })))).toBeDefined();
+  });
+
+  it('a pending check is not handed to the AI (checking is not a word of the row)', () => {
+    expect(rowOf(build(check({ verdict: 'pending', why: 'checking' })))).toBeUndefined();
   });
 });

@@ -320,10 +320,13 @@ export type { ActivitySettings } from './activityCheck.js';
 export {
   GAME_BLIP_MS_DEFAULT,
   GAME_EVENTS_MAX,
+  GAME_IDLE_MS_DEFAULT,
   GAME_KINDS_MAX,
+  GAME_MIN_CHECK_MS_DEFAULT,
   GAME_MIN_PEOPLE_DEFAULT,
   GAME_REASONS_MAX,
   GAME_SEATS_MAX,
+  GAME_SETTLE_EXTRA_MS,
   gameKindOf,
   gameReasonLabel,
   isGameId,

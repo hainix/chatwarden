@@ -770,18 +770,31 @@ export class ReportService {
    */
   private liveActivity(roomId: string, seat: string, target: SubjectId, gameId: string | null): ActivityCheck | null {
     const now = this.clock.now();
+    if (gameId === null) return computeActivityCheck(null, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+    return this.unsettledActivity(roomId, [seat], target, gameId, now, now);
+  }
+
+  /**
+   * The check of a report whose record may still change (a live report, or the game form on a game that is running or an engine game that only just ended): the open waits of the target's `seats` are
+   * stored first, then the check is made up to `to` (the filing, or the room time of the report) with an open disconnect followed to `awayUntil`, and stored `pending` when it could still change (see
+   * {@link ReportService.liveActivity}). `settleAt` is always `settleMs` after now.
+   */
+  private unsettledActivity(roomId: string, seats: readonly string[], target: SubjectId, gameId: string, to: number, awayUntil: number): ActivityCheck | null {
+    const now = this.clock.now();
     const settings = this.activitySettings();
     const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
-    if (gameId === null) return computeActivityCheck(null, target, now, settings, canonical);
     try {
       let waitFrom: number | null = null;
-      try {
-        waitFrom = this.flushActivity?.(roomId, seat, gameId) ?? null;
-      } catch (err) {
-        this.warn('reports.activity_failed', { error: errName(err) });
+      for (const seat of seats) {
+        try {
+          const open = this.flushActivity?.(roomId, seat, gameId) ?? null;
+          if (open !== null && (waitFrom === null || open < waitFrom)) waitFrom = open;
+        } catch (err) {
+          this.warn('reports.activity_failed', { error: errName(err) });
+        }
       }
       const game = this.store.loadGame?.(gameId) ?? null;
-      const { check, openAway } = analyseActivity(game, target, now, settings, canonical);
+      const { check, openAway } = analyseActivity(game, target, to, settings, canonical, awayUntil);
       if (game === null || check.verdict === 'supports' || check.why === 'no_game') return check;
       if (!(waitFrom !== null || openAway || game.activity === 'engine')) return check;
       // It could still change. A store that cannot settle it cannot be trusted to clear anyone on what is known now: unclear, never contradicts.
@@ -870,10 +883,21 @@ export class ReportService {
     }
   }
 
-  /** The activity check of a report filed from a game record: up to the room time, from the record already read. Null (no check is stored) when it cannot be computed. */
+  /**
+   * The activity check of a report filed from a game record: up to the room time. A finished record is complete: it is read whole (a disconnect open at the room time is followed to the end of the game)
+   * and the check is final. A record that is still running, or an engine-measured one that ended less than `settleMs` ago (its engine may still be reporting the last stretch), takes the live path: the
+   * target's open waits are stored, and a check that could still change is `pending` and settles like a live one. Null (no check is stored) when it cannot be computed.
+   */
   private gameActivity(game: GameRow, target: SubjectId, roomAt: number): ActivityCheck | null {
     try {
-      return computeActivityCheck(game, target, roomAt, this.activitySettings(), (s) => this.subjects.canonical(s));
+      const settings = this.activitySettings();
+      const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+      const { endedAt } = game;
+      if (endedAt === null || (game.activity === 'engine' && this.clock.now() - endedAt < settings.settleMs)) {
+        const seats = game.seats.filter((s) => !s.bot && s.subject !== null && canonical(s.subject) === target).map((s) => s.seatId);
+        return this.unsettledActivity(game.roomId, seats, target, game.id, roomAt, endedAt ?? roomAt);
+      }
+      return analyseActivity(game, target, roomAt, settings, canonical, endedAt).check;
     } catch (err) {
       this.warn('reports.activity_failed', { error: errName(err) });
       return null;

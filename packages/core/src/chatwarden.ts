@@ -979,7 +979,8 @@ export interface Chatwarden {
      * list for nobody). List only the seats whose input is still needed: call `acted` or drop a seat from the list as soon as it has answered, because a seat that stays in the list keeps counting as waited on.
      * In memory and cheap: no store write per call (the first well-formed call of a game marks its record once: a kit-measured record the server never called `waiting` for can never clear a player), and neither call throws. The kit measures how long the table waits on each seat; when a wait on a seat ends (the seat acts, the wait moves on, the seat goes out, is removed or
      * is taken over by a bot, the game ends, or a report under an activity check flushes it) and it lasted at least `games.idleMs` (60 s by default), it stores ONE `idle` event for it, stamped at the start of
-     * the stretch. A malformed list (not an array, over 100 entries, anything that is not a seat id) is ignored whole. The open waits are dropped by `rooms.close`.
+     * the stretch. A flush while the wait is still open stores what has passed and measures the rest from then, so one long wait can be stored as two `idle` events (a display counts two stretches; whether the seat
+     * kept the table waiting is the same). A malformed list (not an array, over 100 entries, anything that is not a seat id) is ignored whole. The open waits are dropped by `rooms.close`.
      */
     waiting(roomId: string, seats: string[]): void;
     /** The seat acted: the table's wait on it, if any, is over (see {@link Chatwarden.games.waiting}). Acting for a seat nobody waits on does nothing. Never throws. */
@@ -989,13 +990,14 @@ export interface Chatwarden {
      * (`joined` takes it from the roster: it must hold the seat now), a reason is a code (`^[a-z0-9_]{1,32}$`), a vote id is 1 to 64 of `A-Za-z0-9_.:-`, a custom `id` is declared in
      * `games.kinds`, and a field the kind does not have refuses the event. `at` is epoch ms (default the kit clock, at most one minute ahead). A `disconnected` for a seat that is disconnected, a
      * `reconnected` for one that is not, a `bot_took_over` for a seat a bot plays, a `seat_reclaimed` for one that none does, and a ballot or the end of a vote with no open vote are refused. A
-     * `reconnected` within `games.blipMs` of its `disconnected` deletes that disconnect and counts a blip on the seat. 500 events per game: later ones are dropped (false) and the record is `cut`.
-     * True means the event was stored (or, for a blip, folded).
+     * `reconnected` within `games.blipMs` of its `disconnected` deletes that disconnect and counts a blip on the seat. 500 events per game (the `idle` events the kit measures count too): later ones are dropped
+     * (false) and the record is `cut`, and a cut record reads `not_tracked`. After `end`, an engine-measured game (`activity: 'engine'`) still takes `idle` notes for `games.settleMs` (its engine reports the last
+     * stretch after the relay ended the game); no other event. True means the event was stored (or, for a blip, folded).
      */
     note(roomId: string, event: GameEventInput, at?: number): boolean;
     /**
      * End the room's current game: `endedAt`, and `won` on each seat in `opts.winners` (seat ids of the record, no repeats; any other refuses the whole call and the game keeps running). False when the
-     * room has no current game. Later events for the room are refused until the next `start`.
+     * room has no current game. Later events for the room are refused until the next `start`, except an `idle` note for an engine-measured game within `games.settleMs` of the end.
      */
     end(roomId: string, opts?: { winners?: string[]; at?: number }): boolean;
     /** The room's current game id in this process, or null. */

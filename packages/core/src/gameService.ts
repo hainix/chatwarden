@@ -60,6 +60,8 @@ const EVENT_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   custom: ['kind', 'id', 'seat', 'by'],
   idle: ['kind', 'seat', 'ms', 'connected'],
 });
+/** A failed write of the record's `waited` flag is tried again no sooner than this. */
+const WAITED_RETRY_MS = 30_000;
 /** The events that end the table's wait on a seat: the seat is out, removed, or a bot plays it. */
 const ENDS_WAIT: readonly string[] = ['out', 'removed', 'bot_took_over'];
 
@@ -243,6 +245,8 @@ export class GameService implements GameRuntime {
   private readonly deps: GameServiceDeps;
   /** The room's current game in this process (like the roster). */
   private readonly currentOf = new Map<string, string>();
+  /** The room's engine-measured game that just ended, for `settleMs`: the engine's final `idle` note arrives after the relay ends the game, and only that kind still applies to it. */
+  private readonly recent = new Map<string, { id: string; until: number }>();
   /** The room's open waits in this process: which game, whether it tracks activity, and when the table started waiting on each seat. */
   private readonly stretches = new Map<string, Stretches>();
   /** The short waits (under `idleMs`) the seat itself ended in this process, by game, seat and start: they stored nothing, and this is how a report can tell "they answered" from "the wait was lost". Bounded. */
@@ -348,6 +352,7 @@ export class GameService implements GameRuntime {
         // A restart, or a second call: the game is the room's current one again and nothing else changes. An ended game, or another room's, is not ours to reopen.
         if (existing.roomId !== roomId || existing.endedAt !== null) return null;
         this.currentOf.set(roomId, wanted);
+        this.recent.delete(roomId);
         // The same game again keeps its open waits; a game the process has not seen (a restart) starts with none, tracking what its record says.
         if (this.stretches.get(roomId)?.gameId !== wanted) this.stretches.set(roomId, { gameId: wanted, tracked: existing.activity === true, seen: existing.waited === true, since: new Map() });
         return wanted;
@@ -394,6 +399,7 @@ export class GameService implements GameRuntime {
       if (store.insertGame?.(row) !== true) throw new Refused();
     });
     this.currentOf.set(roomId, id);
+    this.recent.delete(roomId);
     this.stretches.set(roomId, { gameId: id, tracked: activity === true, seen: false, since: new Map() });
     // The old game's open waits go into the old record (it is over), never into the new one.
     this.flushAll(roomId, waits, at);
@@ -435,7 +441,7 @@ export class GameService implements GameRuntime {
       if (new Set(list).size !== list.length) return false;
       return this.fenced('end', false, () => {
         // 'ended', 'refused' (a winner that is no seat: the game keeps running) or 'gone' (the record is not there or already ended: it is not this room's any more).
-        const result: { outcome: 'ended' | 'refused' | 'gone' } = { outcome: 'gone' };
+        const result: { outcome: 'ended' | 'refused' | 'gone'; engine: boolean } = { outcome: 'gone', engine: false };
         this.tx(() => {
           this.deps.store.updateGame?.(id, (row) => {
             if (row.endedAt !== null) return null;
@@ -444,6 +450,7 @@ export class GameService implements GameRuntime {
               return null;
             }
             result.outcome = 'ended';
+            result.engine = row.activity === 'engine';
             const endedAt = Math.max(at, row.startedAt);
             const lastAt = Math.max(row.lastAt, endedAt);
             for (const s of row.seats) if (list.includes(s.seatId)) s.won = true;
@@ -451,6 +458,7 @@ export class GameService implements GameRuntime {
           });
         });
         if (result.outcome !== 'refused') this.currentOf.delete(roomId);
+        if (result.outcome === 'ended' && result.engine) this.rememberEnded(roomId, id);
         // The table is not waiting on anyone any more: what is open goes into the record that just ended.
         if (result.outcome === 'ended') {
           const waits = this.stretches.get(roomId);
@@ -476,6 +484,7 @@ export class GameService implements GameRuntime {
   forgetRoom(roomId: string): void {
     const waits = this.stretches.get(roomId);
     this.currentOf.delete(roomId);
+    this.recent.delete(roomId);
     this.stretches.delete(roomId);
     // The room is gone, so nobody can answer any more: what the table waited on for idleMs or more is kept in the record, shorter waits are dropped (and are not "answered").
     try {
@@ -485,8 +494,26 @@ export class GameService implements GameRuntime {
     }
   }
 
+  /** Remember the engine game that just ended, so its engine's last `idle` note can still land for `settleMs`. Entries past their time are dropped as new ones come, so the map stays small. */
+  private rememberEnded(roomId: string, id: string): void {
+    const now = this.deps.clock.now();
+    for (const [room, r] of this.recent) if (now >= r.until) this.recent.delete(room);
+    this.recent.set(roomId, { id, until: now + this.deps.settings().settleMs });
+  }
+
+  /** The room's engine game that ended less than `settleMs` ago, or undefined. */
+  private recentOf(roomId: string): string | undefined {
+    const r = this.recent.get(roomId);
+    if (r === undefined) return undefined;
+    if (this.deps.clock.now() >= r.until) {
+      this.recent.delete(roomId);
+      return undefined;
+    }
+    return r.id;
+  }
+
   waitAnswered(gameId: string, seat: string, since: number): boolean {
-    return this.answered.has(`${gameId} ${seat} ${since}`);
+    return this.answered.has(`${gameId}\u0000${seat}\u0000${since}`);
   }
 
   // --- activity -------------------------------------------------------------------------------------------------
@@ -539,9 +566,12 @@ export class GameService implements GameRuntime {
     }
   }
 
-  /** The first well-formed `waiting` call of a game marks its record (one write for the game): a kit-measured record nobody ever said whom it waited on cannot clear a player. A failed write is tried again by the next call. */
+  /** The first well-formed `waiting` call of a game marks its record (one write for the game): a kit-measured record nobody ever said whom it waited on cannot clear a player. A failed write is tried again by a later call, at most once per 30 s (a game calls `waiting` often, a store that is down must not be hit by every call). */
   private markWaited(st: Stretches): void {
     if (st.seen) return;
+    const now = this.deps.clock.now();
+    if (st.waitedTried !== undefined && now - st.waitedTried < WAITED_RETRY_MS) return;
+    st.waitedTried = now;
     const ok = this.fenced('waited', false, () => {
       this.tx(() => {
         this.deps.store.updateGame?.(st.gameId, (row) => (row.waited === true ? null : { ...row, waited: true }));
@@ -572,7 +602,7 @@ export class GameService implements GameRuntime {
   }
 
   private rememberAnswered(gameId: string, seat: string, since: number): void {
-    this.answered.add(`${gameId} ${seat} ${since}`);
+    this.answered.add(`${gameId}\u0000${seat}\u0000${since}`);
     if (this.answered.size > 2000) this.answered.delete(this.answered.values().next().value as string);
   }
 
@@ -581,7 +611,9 @@ export class GameService implements GameRuntime {
   note(roomId: string, event: GameEventInput, at?: number): boolean {
     try {
       if (!this.on || typeof roomId !== 'string') return false;
-      const id = this.currentOf.get(roomId);
+      // A room with no current game takes an engine's final `idle` note for the game that just ended (see `recent`); nothing else.
+      const current = this.currentOf.get(roomId);
+      const id = current ?? this.recentOf(roomId);
       if (id === undefined) return false;
       let when = this.timeOf(at);
       if (when === undefined) return false;
@@ -589,6 +621,7 @@ export class GameService implements GameRuntime {
       if (raw === null) return false;
       const kind = raw['kind'];
       if (typeof kind !== 'string' || !Object.hasOwn(EVENT_KEYS, kind) || !onlyKeys(raw, EVENT_KEYS[kind]!)) return false;
+      if (current === undefined && kind !== 'idle') return false;
       // An idle stretch is stamped at its START. Noted with no time it has just ended, so it began `ms` ago.
       const ms = raw['ms'];
       if (kind === 'idle' && (at === undefined || at === null) && typeof ms === 'number' && Number.isFinite(ms)) when = this.deps.clock.now() - ms;
@@ -1039,6 +1072,8 @@ interface Stretches {
   gameId: string;
   tracked: boolean;
   seen: boolean;
+  /** When the flag write was last tried (epoch ms), so a failing store is not hit by every `waiting` call. */
+  waitedTried?: number;
   since: Map<string, number>;
 }
 

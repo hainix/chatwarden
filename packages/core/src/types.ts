@@ -841,7 +841,7 @@ export interface StoredReport {
   gameId?: string | null;
   /**
    * The activity check made when the report was filed (see {@link ActivityCheck}): present only for a report under a reason with `check: 'activity'`, and then always (a report with no game carries
-   * `unclear` / `no_game`). Computed once, never recomputed. Omitted reads as none. A store returns it on the record when it has one.
+   * `unclear` / `no_game`). Made when the report is filed, and once more when a `pending` check settles (never after that). Omitted reads as none. A store returns it on the record when it has one.
    */
   activityCheck?: ActivityCheck | null;
   status: 'open';
@@ -870,7 +870,7 @@ export type BotCause = 'left' | 'conceded' | 'away' | 'host' | 'other';
 
 /**
  * What a game's server tells the kit it witnessed (`cw.games.note`). Seats are the game's own seat ids (`p1`, `p2`, ...); a person is never named here, the kit reads who sat where from the
- * roster. A reason is a code (`^[a-z0-9_]{1,32}$`), never free text. The kit checks every field before it stores an event (Task 2 of 0.4.0); a store keeps what it is given.
+ * roster. A reason is a code (`^[a-z0-9_]{1,32}$`), never free text. The kit checks every field before it stores an event; a store keeps what it is given.
  */
 export type GameEventInput =
   | { kind: 'joined'; seat: string }

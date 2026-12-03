@@ -69,7 +69,7 @@ export type AIExampleInput = AIExample & { id: string };
 /** What the AI is told of the activity check (see {@link AIReadInput.activity}): the verdict, why, and the counts, with no window and no ids. */
 export interface AIActivity {
   verdict: 'supports' | 'contradicts' | 'unclear';
-  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game' | 'removed';
   idleStretches: number;
   longestIdleMs: number;
   awayMs: number;

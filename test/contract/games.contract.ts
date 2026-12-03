@@ -118,6 +118,34 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(s.loadGame('g2')).toEqual(game('g2', { activity: true, waited: true }));
       });
 
+      // Final review minor 11: the mode a game started with is the store's to keep, whatever an update hands back.
+      it.each([
+        ['started kit, update offers engine', true as const, 'engine' as const],
+        ['started engine, update offers kit', 'engine' as const, true as const],
+        ['started kit, update drops it', true as const, undefined],
+        ['started engine, update drops it', 'engine' as const, undefined],
+      ])('an update never rewrites the activity mode (%s)', (_name, started, offered) => {
+        const s = games(make());
+        s.insertGame(game('g1', { activity: started }));
+        const after = s.updateGame('g1', (row) => {
+          const next: GameRow = { ...row, waited: true };
+          if (offered === undefined) delete next.activity;
+          else next.activity = offered;
+          return next;
+        });
+        expect(after?.activity).toBe(started);
+        expect(s.loadGame('g1')?.activity).toBe(started);
+        expect(s.loadGame('g1')?.waited).toBe(true);
+      });
+
+      it('an update cannot give an untracked game a mode', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const after = s.updateGame('g1', (row) => ({ ...row, activity: true }));
+        expect(after?.activity).toBeUndefined();
+        expect(s.loadGame('g1')?.activity).toBeUndefined();
+      });
+
       it('an update can mark the game waited, once, and the mode stays', () => {
         const s = games(make());
         s.insertGame(game('g1', { activity: true }));

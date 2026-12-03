@@ -238,7 +238,8 @@ export interface ModerationProfile extends ModerationProfileBase {
   contexts?: Record<string, ContextSettings>;
   /**
    * Game records (0.4.0, `cw.games`): how many people make a game worth recording (`minPeople`), how short a disconnect folds into a blip (`blipMs`), whether the kit records the removal signals from the events
-   * (`signals`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
+   * (`signals`), the activity check's numbers (`idleMs`: how long the table waiting on a seat counts as idle, 60 s by default; `minCheckMs`: how much play it takes before a report can be called not
+   * supported, 5 minutes; `settleMs`: how long a check that could still change waits before it settles, `idleMs` plus 30 s, never less than `idleMs`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
    * See {@link GameSettings}.
    */
   games?: GameSettings;

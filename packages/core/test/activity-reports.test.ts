@@ -106,17 +106,17 @@ describe('a live report under afk', () => {
       expect(checkOf(w, idOf(await live(w, g.room)))).toMatchObject({ verdict: 'supports', why, playedMs: 2 * MIN });
     });
 
-    it('conceded and lost do not support it', async () => {
-      for (const e of [
-        { kind: 'out', seat: 'p2', reason: 'conceded' },
-        { kind: 'out', seat: 'p2', reason: 'lost' },
-      ]) {
+    it('conceded supports it (conceding is leaving: why left); lost does not', async () => {
+      for (const [reason, want] of [
+        ['conceded', { verdict: 'supports', why: 'left', playedMs: 6 * MIN }],
+        ['lost', { verdict: 'contradicts', why: 'active', playedMs: 6 * MIN }],
+      ] as const) {
         const w = await kit();
         const g = tracked(w);
         w.clock.t += 6 * MIN;
-        note(w, g, e);
+        note(w, g, { kind: 'out', seat: 'p2', reason });
         w.clock.t += 6 * MIN;
-        expect(checkOf(w, idOf(await live(w, g.room))), JSON.stringify(e)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
+        expect(checkOf(w, idOf(await live(w, g.room))), reason).toMatchObject(want);
       }
     });
 

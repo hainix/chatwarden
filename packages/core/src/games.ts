@@ -188,6 +188,8 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   }
   const settleMs = given(o, 'settleMs');
   if (settleMs !== undefined && !whole(settleMs, SETTLE_MS_MIN, SETTLE_MS_MAX)) fail(`${path}.settleMs`, `must be a whole number of milliseconds from ${SETTLE_MS_MIN} to ${SETTLE_MS_MAX}`);
+  // A check cannot settle before the wait it is waiting for can have reached `idleMs`: a settle window shorter than that would clear a player on a stretch that is still running.
+  if (settleMs !== undefined && settleMs < (idleMs ?? GAME_IDLE_MS_DEFAULT)) fail(`${path}.settleMs`, 'must not be less than games.idleMs');
   const signals = given(o, 'signals');
   if (signals !== undefined && typeof signals !== 'boolean') fail(`${path}.signals`, 'must be true or false');
   const kinds = resolveKinds(given(o, 'kinds'), `${path}.kinds`);

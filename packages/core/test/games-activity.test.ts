@@ -917,7 +917,7 @@ describe('what a kit-measured record needs: the kit heard a waiting call', () =>
     expect(t.w.row(t.id).waited).toBe(true);
   });
 
-  it('a store failure on the flag write does not throw, and the next call tries again', async () => {
+  it('a store failure on the flag write does not throw, and a call after 30 s tries again', async () => {
     const t = await tracked();
     const store = t.w.store as unknown as { updateGame: (...a: unknown[]) => unknown };
     const orig = store.updateGame.bind(store);
@@ -927,8 +927,73 @@ describe('what a kit-measured record needs: the kit heard a waiting call', () =>
     expect(() => t.w.cw.games.waiting(t.room, [])).not.toThrow();
     store.updateGame = orig;
     expect(t.w.row(t.id).waited).toBeUndefined();
+    t.w.clock.t += 30 * SEC;
     t.w.cw.games.waiting(t.room, []);
     expect(t.w.row(t.id).waited).toBe(true);
+  });
+
+  // Final review minor 9: a store that keeps failing was hit by every `waiting` call (a game calls it often); it is tried at most once per 30 s.
+  describe('while the store keeps failing the flag write is tried at most once per 30 s', () => {
+    async function failing() {
+      const t = await tracked();
+      const store = t.w.store as unknown as { updateGame: (...a: unknown[]) => unknown };
+      const orig = store.updateGame.bind(store);
+      const calls = { n: 0 };
+      let broken = true;
+      store.updateGame = (...a) => {
+        if (!broken) return orig(...a);
+        calls.n += 1;
+        throw new Error('disk full');
+      };
+      return { t, calls, fix: () => void (broken = false) };
+    }
+
+    it('many calls in the same moment make one attempt', async () => {
+      const { t, calls } = await failing();
+      for (let i = 0; i < 25; i += 1) t.w.cw.games.waiting(t.room, ['p1']);
+      expect(calls.n).toBe(1);
+    });
+
+    it('29.999 s later is still the same window, 30 s later is the next attempt', async () => {
+      const { t, calls } = await failing();
+      t.w.cw.games.waiting(t.room, []);
+      t.w.clock.t += 30 * SEC - 1;
+      t.w.cw.games.waiting(t.room, []);
+      expect(calls.n).toBe(1);
+      t.w.clock.t += 1;
+      t.w.cw.games.waiting(t.room, []);
+      expect(calls.n).toBe(2);
+      t.w.clock.t += 30 * SEC;
+      t.w.cw.games.waiting(t.room, []);
+      expect(calls.n).toBe(3);
+    });
+
+    it('the waits are still measured meanwhile, and the flag is written once the store is back and the window has passed', async () => {
+      const { t, fix } = await failing();
+      t.w.cw.games.waiting(t.room, ['p2']);
+      t.w.clock.t += 2 * IDLE;
+      t.w.cw.games.waiting(t.room, ['p2']);
+      fix();
+      expect(t.w.row(t.id).waited).toBeUndefined();
+      t.w.clock.t += 30 * SEC;
+      t.w.cw.games.waiting(t.room, ['p2']);
+      expect(t.w.row(t.id).waited).toBe(true);
+      // written, so it is never tried again
+      const n = writesDuring(t.w, () => {
+        t.w.clock.t += 5 * 30 * SEC;
+        t.w.cw.games.waiting(t.room, ['p2']);
+      });
+      expect(n).toBe(0);
+    });
+
+    it('a game on its own is throttled on its own: another rooms failure window does not hold this one', async () => {
+      const { t, calls } = await failing();
+      t.w.cw.games.waiting(t.room, []);
+      const other = t.w.table(2);
+      t.w.cw.games.start(other.room, { activity: true });
+      t.w.cw.games.waiting(other.room, []);
+      expect(calls.n).toBe(2);
+    });
   });
 });
 

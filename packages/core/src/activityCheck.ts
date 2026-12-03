@@ -77,7 +77,7 @@ interface Measure {
   awayCount: number;
   /** A disconnect is still open at the filing (`to`), of any length. */
   openAway: boolean;
-  /** The first time the holder went out by leaving, timing out or forfeiting, or a bot took the seat because they left or conceded, with the check's word for it. */
+  /** The first time the holder went out by leaving, timing out, forfeiting or conceding, or a bot took the seat because they left or conceded, with the check's word for it. */
   out: { at: number; why: 'left' | 'timed_out' } | null;
   /** A bot took the seat over because they were away or the host did it: they were gone. */
   botAway: boolean;
@@ -124,7 +124,7 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
         break;
       case 'out':
         playing = false;
-        if (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit') gone(e.at, e.reason === 'timed_out' ? 'timed_out' : 'left');
+        if (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit' || e.reason === 'conceded') gone(e.at, e.reason === 'timed_out' ? 'timed_out' : 'left');
         break;
       case 'removed':
         playing = false;
@@ -196,6 +196,11 @@ export function publicActivityCheck(check: ActivityCheck): ActivityCheck {
   return copy;
 }
 
+/** Does the record vouch for what it did not note? The kit measured and the server said whom it waited on at least once, or the engine vouches for what it sent; a record cut at the event cap lost events and proves nothing. */
+function isTracked(game: Pick<GameRow, 'activity' | 'waited' | 'cut'>): boolean {
+  return game.cut !== true && (game.activity === 'engine' || (game.activity === true && game.waited === true));
+}
+
 const ZERO = { idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0 };
 
 type Recorded = Pick<GameRow, 'startedAt' | 'endedAt' | 'seats' | 'events' | 'activity' | 'waited' | 'cut'>;
@@ -228,14 +233,12 @@ export function analyseActivity(
   };
   const openAway = measures.some((m) => m.openAway);
   const outs = measures.flatMap((m) => (m.out === null ? [] : [m.out])).sort((a, b) => a.at - b.at);
-  // What is tracked: the kit measured and the server said whom it waited on at least once, or the engine vouches for what it sent; a record cut at the event cap lost events and proves nothing.
-  const tracked = game.cut !== true && (game.activity === 'engine' || (game.activity === true && game.waited === true));
   let check: ActivityCheck;
   if (outs.length > 0) check = { verdict: 'supports', why: outs[0]!.why, ...result };
   else if (result.idleStretches > 0) check = { verdict: 'supports', why: 'idle', ...result };
   else if (result.awayMs >= settings.idleMs || measures.some((m) => m.botAway)) check = { verdict: 'supports', why: 'away', ...result };
   else if (measures.some((m) => m.removed)) check = { verdict: 'unclear', why: 'removed', ...result };
-  else if (!tracked) check = { verdict: 'unclear', why: 'not_tracked', ...result };
+  else if (!isTracked(game)) check = { verdict: 'unclear', why: 'not_tracked', ...result };
   else if (result.playedMs < settings.minCheckMs) check = { verdict: 'unclear', why: 'too_short', ...result };
   else check = { verdict: 'contradicts', why: 'active', ...result };
   return { check, openAway };
@@ -246,7 +249,7 @@ export function analyseActivity(
  * `to` is the filing time (a live report) or the room time of a report filed after the game; `canonical` maps a seat's stored subject to the person it is now. Never throws for a malformed record the
  * stores could hold: what it cannot read is not counted.
  *
- * - `supports`: the target went out by leaving, timing out or forfeiting, or a bot took the seat because they left or conceded (`why` `left`, a forfeit too, or `timed_out`), else kept the table waiting at
+ * - `supports`: the target went out by leaving, timing out, forfeiting or conceding, or a bot took the seat because they left or conceded (`why` `left`, a forfeit and a concede too, or `timed_out`; an `out` for `lost` is not leaving), else kept the table waiting at
  *   least `idleMs` (`idle`), else was away (disconnected past a blip) for `idleMs` in all, or a bot took the seat because they were away or the host did (`away`). Whether the record tracks activity
  *   does not matter: these are events the game noted.
  * - `unclear` / `removed`: they were removed (a vote, the host, staff or the server) inside the window and nothing above supports the report; the moderator reads the record.
@@ -278,7 +281,7 @@ export function seatActivity(game: Recorded, seatId: string, to: number, setting
   const start = held.length > 0 ? held[held.length - 1]!.until : firstStart(game, seat, own);
   const m = measure(game, { seat, holder: held.length, start: Math.max(game.startedAt, start), until: Number.POSITIVE_INFINITY }, to, settings.idleMs, to);
   return {
-    tracked: game.activity === true || game.activity === 'engine',
+    tracked: isTracked(game),
     idleStretches: m.idle.length,
     longestIdleMs: m.idle.reduce((a, b) => Math.max(a, b), 0),
     totalIdleMs: m.idle.reduce((a, b) => a + b, 0),

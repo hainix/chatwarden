@@ -74,17 +74,63 @@ describe('settleMs (fix round 1)', () => {
     expect(resolveGames({ idleMs: 600_000 }).settleMs).toBe(630_000);
   });
 
-  it.each([10_000, 10_001, 90_000, 900_000])('accepts %i', (n) => expect(resolveGames({ settleMs: n }).settleMs).toBe(n));
+  it.each([60_000, 60_001, 90_000, 900_000])('accepts %i (idleMs is the default 60 s)', (n) => expect(resolveGames({ settleMs: n }).settleMs).toBe(n));
   it.each([9_999, 900_001, 0, -1, 1.5, Number.NaN, Infinity, '90000', null, true])('refuses %j', (v) => throwsAt(() => resolveGames({ settleMs: v as never }), 'games.settleMs'));
 
-  it('an explicit value is kept whatever idleMs is, and resolving again gives the same', () => {
-    const once = resolveGames({ idleMs: 30_000, settleMs: 15_000 });
-    expect(once.settleMs).toBe(15_000);
+  // Final review F3: a check settles after at least as long as a wait needs to count as idle, or a wait still running would clear the player.
+  it.each([10_000, 10_001, 59_999])('refuses %i: less than the default idleMs of 60 s', (n) => throwsAt(() => resolveGames({ settleMs: n }), 'games.settleMs'));
+  it('settleMs equal to idleMs is accepted, one less is refused (a custom idleMs moves the line)', () => {
+    expect(resolveGames({ idleMs: 30_000, settleMs: 30_000 }).settleMs).toBe(30_000);
+    throwsAt(() => resolveGames({ idleMs: 30_000, settleMs: 29_999 }), 'games.settleMs');
+    expect(resolveGames({ idleMs: 10_000, settleMs: 10_000 }).settleMs).toBe(10_000);
+    expect(resolveGames({ idleMs: 600_000, settleMs: 600_000 }).settleMs).toBe(600_000);
+    throwsAt(() => resolveGames({ idleMs: 600_000, settleMs: 599_999 }), 'games.settleMs');
+    expect(resolveGames({ idleMs: 600_000, settleMs: 900_000 }).settleMs).toBe(900_000);
+  });
+  it('a small settleMs is fine under a small idleMs, and refused with the profile path in a profile', () => {
+    expect(resolveGames({ idleMs: 10_000, settleMs: 10_000 }).idleMs).toBe(10_000);
+    throwsAt(() => resolveProfile('standard', { games: { settleMs: 20_000 } }), 'profile.games.settleMs');
+    throwsAt(() => resolveProfile('standard', { games: { idleMs: 120_000, settleMs: 100_000 } }), 'profile.games.settleMs');
+  });
+  it('the message names the field and echoes no value', () => {
+    try {
+      resolveGames({ idleMs: 30_000, settleMs: 12_345 });
+    } catch (err) {
+      expect((err as Error).message).toContain('games.settleMs');
+      expect((err as Error).message).not.toContain('12345');
+      expect((err as Error).message).not.toContain('12_345');
+      return;
+    }
+    throw new Error('expected a ProfileError');
+  });
+
+  it('an explicit value is kept, and resolving again gives the same', () => {
+    const once = resolveGames({ idleMs: 30_000, settleMs: 45_000 });
+    expect(once.settleMs).toBe(45_000);
     expect(resolveGames(once as never)).toEqual(once);
     expect(resolveGames(resolveGames({ idleMs: 20_000 }) as never).settleMs).toBe(50_000);
+    expect(resolveGames(resolveGames({ idleMs: 600_000 }) as never).settleMs).toBe(630_000);
   });
 
   it('is named with the profile path', () => {
     throwsAt(() => resolveProfile('standard', { games: { settleMs: 5 } }), 'profile.games.settleMs');
+  });
+});
+
+describe('the defaults are exported from the package root (final review minor 10)', () => {
+  it('GAME_IDLE_MS_DEFAULT, GAME_MIN_CHECK_MS_DEFAULT and GAME_SETTLE_EXTRA_MS are the numbers resolveGames fills in', async () => {
+    const root = await import('../src/index.js');
+    expect(root.GAME_IDLE_MS_DEFAULT).toBe(60_000);
+    expect(root.GAME_MIN_CHECK_MS_DEFAULT).toBe(300_000);
+    expect(root.GAME_SETTLE_EXTRA_MS).toBe(30_000);
+    const g = resolveGames(undefined);
+    expect(g.idleMs).toBe(root.GAME_IDLE_MS_DEFAULT);
+    expect(g.minCheckMs).toBe(root.GAME_MIN_CHECK_MS_DEFAULT);
+    expect(g.settleMs).toBe(root.GAME_IDLE_MS_DEFAULT + root.GAME_SETTLE_EXTRA_MS);
+  });
+
+  it('the older game constants are still exported alongside', async () => {
+    const root = await import('../src/index.js');
+    for (const k of ['GAME_BLIP_MS_DEFAULT', 'GAME_EVENTS_MAX', 'GAME_KINDS_MAX', 'GAME_MIN_PEOPLE_DEFAULT', 'GAME_REASONS_MAX', 'GAME_SEATS_MAX']) expect(typeof (root as Record<string, unknown>)[k]).toBe('number');
   });
 });

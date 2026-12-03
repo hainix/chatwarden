@@ -180,8 +180,28 @@ describe('supports: went out', () => {
     expect(check(rec({ events: [out('p1', T0 + 4 * MIN, reason)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why });
   });
 
-  it.each(['conceded', 'lost'] as const)('out by %s does not support', (reason) => {
-    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, reason)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
+  it('out by conceded supports with why left, like a bot that took the seat because they conceded (conceding is leaving)', () => {
+    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left', playedMs: 6 * MIN });
+  });
+
+  it('conceded supports in an untracked record and before minCheckMs of play, as leaving does', () => {
+    expect(check(rec({ activity: undefined, events: [out('p1', T0 + 10 * SEC, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left' });
+  });
+
+  it('a concede after the filing time is not in the window', () => {
+    expect(check(rec({ events: [out('p1', T0 + 7 * MIN, 'conceded')] }), T0 + 6 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('only the targets own concede counts: the reporter conceding does not support a report against the other seat', () => {
+    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, 'conceded')] }), T0 + 10 * MIN, 'sub-b')).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('out by lost does not support', () => {
+    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, 'lost')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
+  });
+
+  it('a lost player who also left earlier is still a leaver: the first support wins', () => {
+    expect(check(rec({ events: [out('p1', T0 + 2 * MIN, 'left'), { kind: 'joined', seat: 'p1', at: T0 + 3 * MIN }, out('p1', T0 + 6 * MIN, 'lost')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left' });
   });
 
   it.each(['host', 'vote', 'staff', 'server'] as const)('removed by %s does not support, and does not clear them either: unclear, removed', (how) => {
@@ -381,6 +401,23 @@ describe('seatActivity: the per-seat summary', () => {
 
   it('says whether the record tracks activity', () => {
     expect(seatActivity({ ...g, activity: undefined }, 'p2', T0 + MIN, SETTINGS)?.tracked).toBe(false);
+  });
+
+  // Final review minor 5: `tracked` is the check's own expression: kit mode needs a seen `waiting` call, and a record cut at the event cap proves nothing.
+  it.each([
+    ['kit mode, waiting seen', { activity: true as const, waited: true }, true],
+    ['kit mode, no waiting call ever seen', { activity: true as const, waited: false }, false],
+    ['kit mode, waited absent', { activity: true as const, waited: undefined }, false],
+    ['engine mode', { activity: 'engine' as const, waited: undefined }, true],
+    ['untracked', { activity: undefined, waited: true }, false],
+    ['kit mode, waiting seen, cut', { activity: true as const, waited: true, cut: true }, false],
+    ['engine mode, cut', { activity: 'engine' as const, cut: true }, false],
+  ])('tracked is %s: %s', (_name, over, want) => {
+    const r = rec({ ...over });
+    expect(seatActivity(r, 'p2', T0 + 10 * MIN, SETTINGS)?.tracked).toBe(want);
+    // the same answer as the check: a tracked record that played long enough contradicts, an untracked one is not_tracked
+    const c = check(r, T0 + 10 * MIN, 'sub-b');
+    expect(c.why === 'not_tracked').toBe(!want);
   });
 
   it('a bot\'s seat and a seat the record does not have have none', () => {

@@ -428,13 +428,14 @@ describe('what never waits', () => {
     });
   });
 
-  it('a report after the game (the game form) is never pending, even for an engine-measured game or an open disconnect', async () => {
+  it('a report after the game (the game form) on a finished game is final, even for an engine-measured game or an open disconnect, once settleMs have passed since the end', async () => {
     const w = await kit();
     const g = tracked(w, 'engine');
     w.clock.t += 10 * MIN;
     note(w, g, { kind: 'disconnected', seat: 'p2' });
     w.clock.t += 10 * SEC;
     w.cw.games.end(g.room);
+    w.clock.t += SETTLE;
     const res = await w.cw.reports.submitAfter({ gameId: g.id, reporter: { subject: g.subjects.p1! }, targetSeat: 'p2', reason: 'afk' } as never);
     const c = stored(w, idOf(res));
     expect(c?.verdict).toBe('contradicts');
@@ -443,8 +444,18 @@ describe('what never waits', () => {
     const h = tracked(w2, 'engine');
     w2.clock.t += 10 * MIN;
     w2.cw.games.end(h.room);
+    w2.clock.t += SETTLE;
     const res2 = await w2.cw.reports.submitAfter({ gameId: h.id, reporter: { subject: h.subjects.p1! }, targetSeat: 'p2', reason: 'afk' } as never);
     expect(stored(w2, idOf(res2))).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('a kit-measured game that has just ended is final at once (what was open went into the record when it ended)', async () => {
+    const w = await kit();
+    const g = tracked(w);
+    w.clock.t += 10 * MIN;
+    w.cw.games.end(g.room);
+    const res = await w.cw.reports.submitAfter({ gameId: g.id, reporter: { subject: g.subjects.p1! }, targetSeat: 'p2', reason: 'afk' } as never);
+    expect(stored(w, idOf(res))).toMatchObject({ verdict: 'contradicts', why: 'active' });
   });
 });
 
@@ -620,16 +631,16 @@ describe('a wait lost before the settle never clears the player', () => {
       expect(idles(w, g.id).map((e) => e.at)).toEqual([started]);
     });
 
-    it('the same wait still open at the settle but still short (a small settleMs) is the filed wait: it settles as before, to contradicts', async () => {
-      const w = await kit({ games: { idleMs: 60_000, settleMs: 10_000 } });
+    it('the same wait still open at the settle (the smallest settleMs, equal to idleMs) is the filed wait: it has reached idleMs by then and settles to supports', async () => {
+      const w = await kit({ games: { idleMs: 30_000, settleMs: 30_000 } });
       const g = tracked(w);
       w.clock.t += 10 * MIN;
       w.cw.games.waiting(g.room, ['p2']);
       w.clock.t += 20 * SEC;
       const filed = w.clock.t;
       const id = idOf(await live(w, g.room));
-      w.clock.t = filed + 10_000;
-      expect(read(w, id)).toMatchObject({ verdict: 'contradicts', why: 'active' });
+      w.clock.t = filed + 30_000;
+      expect(read(w, id)).toMatchObject({ verdict: 'supports', why: 'idle', idleStretches: 1, longestIdleMs: 50 * SEC });
     });
   });
 

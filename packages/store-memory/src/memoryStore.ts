@@ -1284,6 +1284,9 @@ export class MemoryStore implements Store {
     if (next === null) return null;
     // The id is the stored one, and a deadline only moves later (a citation holds).
     const kept: GameRow = { ...structuredClone(next), id, keepUntil: Math.max(old.keepUntil, next.keepUntil) };
+    // The activity mode is the one the game started with (as the sqlite store keeps it): an update never rewrites it.
+    if (old.activity === undefined) delete kept.activity;
+    else kept.activity = old.activity;
     for (const field of ['startedAt', 'lastAt', 'keepUntil'] as const) {
       if (!Number.isFinite(kept[field])) throw new Error(`updateGame: ${field} must be a finite number`);
     }
