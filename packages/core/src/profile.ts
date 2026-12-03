@@ -21,6 +21,7 @@ import {
   isEvidenceKind,
   isEvidenceLabel,
   isReasonId,
+  isReportCheck,
   resolveReporting,
 } from './reporting.js';
 import type { ReportingSettings, ResolvedReporting } from './reporting.js';
@@ -534,8 +535,8 @@ function validateGuidelines(v: unknown, path: string): void {
 }
 
 const REPORTING_KEYS = ['flow', 'reasons', 'thanks', 'evidenceUrl', 'evidenceLabel', 'afterWindowMs'] as const;
-const REASON_KEYS = ['id', 'label', 'hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'] as const;
-const REASON_OPTIONAL: readonly string[] = ['hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'];
+const REASON_KEYS = ['id', 'label', 'hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence', 'check'] as const;
+const REASON_OPTIONAL: readonly string[] = ['hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence', 'check'];
 
 /** A line of text of `min` to `max` characters (not blank when `min` is 1). */
 function lineOf(v: unknown, path: string, min: 0 | 1, max: number): void {
@@ -616,6 +617,9 @@ function validateReporting(v: unknown, path: string): void {
     }
     if (Object.hasOwn(reason, 'evidence') && reason['evidence'] !== null && !isEvidenceKind(reason['evidence'])) {
       fail(`${ip}.evidence`, "must be 'chat', 'play', 'name' or null");
+    }
+    if (Object.hasOwn(reason, 'check') && reason['check'] !== null && !isReportCheck(reason['check'])) {
+      fail(`${ip}.check`, "must be 'activity' or null");
     }
   });
   const on = (r: unknown): boolean => !isPlain(r) || r['enabled'] !== false;

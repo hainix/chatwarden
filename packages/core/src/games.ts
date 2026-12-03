@@ -14,6 +14,14 @@ const MIN_PEOPLE_MAX = 20;
 /** A reconnect within this long of its disconnect is folded into a blip. */
 export const GAME_BLIP_MS_DEFAULT = 15_000;
 const BLIP_MS_MAX = 120_000;
+/** The table waiting on a seat this long or longer is an idle stretch (an `idle` event). */
+export const GAME_IDLE_MS_DEFAULT = 60_000;
+const IDLE_MS_MIN = 10_000;
+const IDLE_MS_MAX = 600_000;
+/** An activity check needs this much play of the target before it may say a report is not supported. */
+export const GAME_MIN_CHECK_MS_DEFAULT = 300_000;
+const MIN_CHECK_MS_MIN = 60_000;
+const MIN_CHECK_MS_MAX = 3_600_000;
 /** The most custom kinds a game may declare. */
 export const GAME_KINDS_MAX = 40;
 /** The most reason labels a game may declare. */
@@ -28,7 +36,7 @@ const GAME_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const GAME_REF = /^[A-Za-z0-9_.:-]{1,64}$/;
 const GAME_REASON = /^[a-z0-9_]{1,32}$/;
 const KIND_ID = /^[a-z][a-z0-9_]{0,39}$/;
-const SETTINGS_KEYS: readonly string[] = ['minPeople', 'blipMs', 'kinds', 'reasons', 'signals'];
+const SETTINGS_KEYS: readonly string[] = ['minPeople', 'blipMs', 'idleMs', 'minCheckMs', 'kinds', 'reasons', 'signals'];
 const KIND_KEYS: readonly string[] = ['label'];
 
 /** Is this a game id: 1 to 128 of A-Za-z0-9_.:- ? */
@@ -49,6 +57,10 @@ export interface GameSettings {
   minPeople?: number;
   /** 0 to 120 000 ms, default 15 000: a reconnect this soon after its disconnect is folded away and counted as a blip. */
   blipMs?: number;
+  /** 10 000 to 600 000 ms, default 60 000: the table waiting on a seat this long or longer is an `idle` stretch (activity tracking, `cw.games.waiting`), and an idle or away stretch this long supports an AFK report. */
+  idleMs?: number;
+  /** 60 000 to 3 600 000 ms, default 300 000: an activity check needs this much play of the target before it may say a report is not supported. */
+  minCheckMs?: number;
   /** Code only. The custom event kinds the game may note (`{ kind: 'custom', id }`), at most 40, each id a lower-case slug. */
   kinds?: Record<string, GameKindSpec>;
   /** Code only. Words for reason codes: `{ abuse_chat: 'Abusive chat' }`. The hub shows a code that has no entry as the code with spaces. At most 100. */
@@ -61,6 +73,8 @@ export interface GameSettings {
 export interface ResolvedGames {
   minPeople: number;
   blipMs: number;
+  idleMs: number;
+  minCheckMs: number;
   kinds: Readonly<Record<string, GameKindSpec>>;
   reasons: Readonly<Record<string, string>>;
   signals: boolean;
@@ -157,6 +171,12 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   if (minPeople !== undefined && !whole(minPeople, 1, MIN_PEOPLE_MAX)) fail(`${path}.minPeople`, `must be a whole number from 1 to ${MIN_PEOPLE_MAX}`);
   const blipMs = given(o, 'blipMs');
   if (blipMs !== undefined && !whole(blipMs, 0, BLIP_MS_MAX)) fail(`${path}.blipMs`, `must be a whole number of milliseconds from 0 to ${BLIP_MS_MAX}`);
+  const idleMs = given(o, 'idleMs');
+  if (idleMs !== undefined && !whole(idleMs, IDLE_MS_MIN, IDLE_MS_MAX)) fail(`${path}.idleMs`, `must be a whole number of milliseconds from ${IDLE_MS_MIN} to ${IDLE_MS_MAX}`);
+  const minCheckMs = given(o, 'minCheckMs');
+  if (minCheckMs !== undefined && !whole(minCheckMs, MIN_CHECK_MS_MIN, MIN_CHECK_MS_MAX)) {
+    fail(`${path}.minCheckMs`, `must be a whole number of milliseconds from ${MIN_CHECK_MS_MIN} to ${MIN_CHECK_MS_MAX}`);
+  }
   const signals = given(o, 'signals');
   if (signals !== undefined && typeof signals !== 'boolean') fail(`${path}.signals`, 'must be true or false');
   const kinds = resolveKinds(given(o, 'kinds'), `${path}.kinds`);
@@ -164,6 +184,8 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   return deepFreeze({
     minPeople: minPeople ?? GAME_MIN_PEOPLE_DEFAULT,
     blipMs: blipMs ?? GAME_BLIP_MS_DEFAULT,
+    idleMs: idleMs ?? GAME_IDLE_MS_DEFAULT,
+    minCheckMs: minCheckMs ?? GAME_MIN_CHECK_MS_DEFAULT,
     kinds,
     reasons,
     signals: signals ?? true,

@@ -88,6 +88,7 @@ describe('migration 6: kit_reports', () => {
       'filed_after',
       // Migration 30 (release 0.4.0, reports carry the game): the id of the game record the report cites.
       'game_id',
+      'activity_check',
     ]);
     const by = (n: string) => info.find((c) => c.name === n);
     expect(by('status')?.dflt_value).toBe("'open'");

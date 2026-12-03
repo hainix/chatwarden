@@ -5,11 +5,11 @@ import type { GameListQuery, GameRow, GameSeatRow, StoredGameEvent, SubjectId } 
 // placeholders and binds exactly as many values as it has; a list travels as ONE JSON array bound to `json_each(?)`. The functions run inside the store's own transaction (a savepoint), so a row and
 // its seat lookup (`kit_game_seats`, one row for each person who ever held a seat) are written, rewritten and deleted together or not at all.
 
-const COLUMNS = 'id, room_id, scope, tags_json, started_at, ended_at, last_at, keep_until, seats_json, events_json, cut';
+const COLUMNS = 'id, room_id, scope, tags_json, started_at, ended_at, last_at, keep_until, seats_json, events_json, cut, activity';
 const IN_ARG = '(SELECT value FROM json_each(?))';
 
-/** Insert one game; a taken id writes nothing and returns no row. Binds: id, room, scope, tags, started, ended, last, keep, seats, events, cut. */
-export const GAME_INSERT_SQL = `INSERT INTO kit_games (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`;
+/** Insert one game; a taken id writes nothing and returns no row. Binds: id, room, scope, tags, started, ended, last, keep, seats, events, cut, activity. */
+export const GAME_INSERT_SQL = `INSERT INTO kit_games (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`;
 /** The lookup row of one person who held a seat (the one in it now, or one of its `held`); the same person on the same seat twice is one row. Binds: game, seat, subject. */
 export const GAME_SEAT_INSERT_SQL = 'INSERT OR IGNORE INTO kit_game_seats (game_id, seat_id, subject) VALUES (?, ?, ?)';
 export const GAME_LOAD_SQL = `SELECT ${COLUMNS} FROM kit_games WHERE id = ?`;
@@ -75,6 +75,7 @@ function toGame(r: Record<string, unknown>): GameRow {
     seats: parseList<GameSeatRow>(r.seats_json),
     events: parseList<StoredGameEvent>(r.events_json),
     cut: Number(r.cut) === 1,
+    ...(Number(r.activity) === 1 ? { activity: true } : {}),
   };
 }
 
@@ -91,7 +92,7 @@ export function insertGame(db: DatabaseSync, row: GameRow): boolean {
   finite(row, 'insertGame');
   const wrote = db
     .prepare(GAME_INSERT_SQL)
-    .get(row.id, row.roomId, row.scope ?? null, JSON.stringify(row.tags), row.startedAt, row.endedAt ?? null, row.lastAt, row.keepUntil, JSON.stringify(row.seats), JSON.stringify(row.events), row.cut ? 1 : 0);
+    .get(row.id, row.roomId, row.scope ?? null, JSON.stringify(row.tags), row.startedAt, row.endedAt ?? null, row.lastAt, row.keepUntil, JSON.stringify(row.seats), JSON.stringify(row.events), row.cut ? 1 : 0, row.activity === true ? 1 : 0);
   if (wrote === undefined) return false;
   writeSeats(db, row);
   return true;

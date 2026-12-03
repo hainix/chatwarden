@@ -181,18 +181,21 @@ describe('the filter statements (migration 26) bind exactly as many values as th
     category: 'spam', reportedReason: 'spam', note: null, lineId: null, excerpt: [], people: [], status: 'open', origin: 'filter', originKey: 'link.unlisted',
   };
 
-  it('the report insert has one plain ? for each of its 25 columns and 25 values, the origin pair, then urgent, the evidence ref, the scope, the entity, the room time of a report filed after the game and the game id last (0, then null for the rest when the report has none)', () => {
-    expect(placeholders(REPORT_INSERT_SQL)).toBe(25);
-    expect(reportInsertArgs(stored)).toHaveLength(25);
-    expect(reportInsertArgs(stored).slice(-8)).toEqual(['filter', 'link.unlisted', 0, null, null, null, null, null]);
+  it('the report insert has one plain ? for each of its 26 columns and 26 values, the origin pair, then urgent, the evidence ref, the scope, the entity, the room time of a report filed after the game, the game id and the activity check last (0, then null for the rest when the report has none)', () => {
+    expect(placeholders(REPORT_INSERT_SQL)).toBe(26);
+    expect(reportInsertArgs(stored)).toHaveLength(26);
+    expect(reportInsertArgs(stored).slice(-9)).toEqual(['filter', 'link.unlisted', 0, null, null, null, null, null, null]);
     const entity = { kind: 'clan', ref: 'clan-1', label: 'Blue Wolves' };
-    expect(reportInsertArgs({ ...stored, urgent: true, evidenceRef: 'm_1', scope: 'creator:alice', entity }).slice(-6)).toEqual([1, 'm_1', 'creator:alice', JSON.stringify(entity), null, null]);
-    expect(reportInsertArgs({ ...stored, filedAfter: 1_800_000_000_000 }).at(-2)).toBe(1_800_000_000_000);
-    expect(reportInsertArgs({ ...stored, gameId: 'game_1' }).at(-1)).toBe('game_1');
+    expect(reportInsertArgs({ ...stored, urgent: true, evidenceRef: 'm_1', scope: 'creator:alice', entity }).slice(-7)).toEqual([1, 'm_1', 'creator:alice', JSON.stringify(entity), null, null, null]);
+    expect(reportInsertArgs({ ...stored, filedAfter: 1_800_000_000_000 }).at(-3)).toBe(1_800_000_000_000);
+    expect(reportInsertArgs({ ...stored, gameId: 'game_1' }).at(-2)).toBe('game_1');
+    const check = { verdict: 'unclear' as const, why: 'no_game' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0, window: { from: 1, to: 1 } };
+    expect(reportInsertArgs({ ...stored, activityCheck: check }).at(-1)).toBe(JSON.stringify(check));
+    expect(reportInsertArgs({ ...stored, activityCheck: null }).at(-1)).toBeNull();
     const plain = { ...stored } as Partial<StoredReport>;
     delete plain.origin;
     delete plain.originKey;
-    expect(reportInsertArgs(plain as StoredReport).slice(-8)).toEqual([null, null, 0, null, null, null, null, null]);
+    expect(reportInsertArgs(plain as StoredReport).slice(-9)).toEqual([null, null, 0, null, null, null, null, null, null]);
     expect(reportInsertArgs(plain as StoredReport)).toHaveLength(placeholders(REPORT_INSERT_SQL));
     expect(REPORT_INSERT_SQL).not.toMatch(/\?\d/);
   });

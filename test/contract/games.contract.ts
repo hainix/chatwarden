@@ -90,6 +90,31 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(s.loadGame('g1')).toEqual(row);
       });
 
+      it('activity (the record tracks activity) round-trips; a record without it reads as one that does not', () => {
+        const s = games(make());
+        expect(s.insertGame(game('g1', { activity: true }))).toBe(true);
+        expect(s.insertGame(game('g2'))).toBe(true);
+        expect(s.insertGame(game('g3', { activity: false }))).toBe(true);
+        expect(s.loadGame('g1')?.activity).toBe(true);
+        expect(s.loadGame('g2')?.activity ?? false).toBe(false);
+        expect(s.loadGame('g3')?.activity ?? false).toBe(false);
+        expect(s.loadGame('g1')).toEqual(game('g1', { activity: true }));
+        const listed = new Map(s.listGames({ limit: 10 }).map((r) => [r.id, r.activity === true]));
+        expect(listed.get('g1')).toBe(true);
+        expect(listed.get('g2')).toBe(false);
+        expect(s.listGamesBySubject('s_game_a').find((r) => r.id === 'g1')?.activity).toBe(true);
+      });
+
+      it('an update of the events keeps the activity flag, and an idle event round-trips', () => {
+        const s = games(make());
+        s.insertGame(game('g1', { activity: true }));
+        const idle: StoredGameEvent = { kind: 'idle', seat: 'p1', ms: 90_000, connected: false, at: NOW + 3 * MIN };
+        const after = s.updateGame('g1', (row) => ({ ...row, events: [...row.events, idle] }));
+        expect(after?.activity).toBe(true);
+        expect(s.loadGame('g1')?.events.at(-1)).toEqual(idle);
+        expect(s.loadGame('g1')?.activity).toBe(true);
+      });
+
       it('an unknown id loads as null, and so does an empty id', () => {
         const s = games(make());
         expect(s.loadGame('nope')).toBeNull();

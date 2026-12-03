@@ -74,6 +74,7 @@ describe('migration 30: kit_games and kit_game_seats', () => {
       { name: 'seats_json', type: 'TEXT', notnull: 1, pk: 0 },
       { name: 'events_json', type: 'TEXT', notnull: 1, pk: 0 },
       { name: 'cut', type: 'INTEGER', notnull: 1, pk: 0 },
+      { name: 'activity', type: 'INTEGER', notnull: 1, pk: 0 },
     ]);
   });
 
@@ -164,6 +165,61 @@ describe('migration 30, Block 2 (reports carry the game): kit_reports.game_id', 
     expect(db.prepare('SELECT game_id FROM kit_reports ORDER BY id').all().map((r) => r.game_id)).toEqual([null, null]);
     expect(db.prepare('SELECT id, room_id, reporter_subject, excerpt_json, filed_after FROM kit_reports ORDER BY id').all()).toEqual(before);
     expect(store.loadReport('r1')).not.toBeNull();
+    store.close();
+  });
+});
+
+describe('migration 30: activity tracking (task 4)', () => {
+  it('kit_games.activity is a NOT NULL integer that defaults to 0 (a record that does not track)', () => {
+    const db = memDb();
+    openStore({ db });
+    expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_games'").get()?.sql)).toMatch(/activity\s+INTEGER NOT NULL DEFAULT 0/);
+  });
+
+  it('kit_reports.activity_check is a nullable TEXT column with no default and no CHECK, in migration 30 itself (no 31)', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    expect(columns(db, 'kit_reports').find((c) => c.name === 'activity_check')).toEqual({ name: 'activity_check', type: 'TEXT', notnull: 0, pk: 0 });
+    expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_reports'").get()?.sql)).not.toMatch(/activity_check[^,]*(CHECK|DEFAULT)/i);
+    expect(store.schemaVersion()).toBe(30);
+  });
+
+  it('a version 29 database with reports upgrades: every row is untouched and activity_check is NULL', () => {
+    const db = memDb();
+    const old = openStore({ db, migrations: UP_TO_29 });
+    insertOldReport(db, oldReport('r1', 1));
+    old.close();
+    const store = openStore({ db });
+    expect(db.prepare('SELECT activity_check FROM kit_reports').all().map((r) => r.activity_check)).toEqual([null]);
+    expect(store.loadReport('r1')?.activityCheck).toBeUndefined();
+    store.close();
+  });
+
+  it('the flag and the check are written as an integer and a JSON object', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    store.insertGame?.(game('g1', { activity: true }));
+    store.insertGame?.(game('g2'));
+    expect(db.prepare('SELECT id, activity FROM kit_games ORDER BY id').all()).toEqual([
+      { id: 'g1', activity: 1 },
+      { id: 'g2', activity: 0 },
+    ]);
+    const check = { verdict: 'supports', why: 'left', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 70_000, window: { from: NOW, to: NOW + 70_000 } };
+    store.insertReport({ ...oldReport('r1', 1), activityCheck: check as never });
+    expect(JSON.parse(String(db.prepare('SELECT activity_check FROM kit_reports WHERE id = ?').get('r1')?.activity_check))).toEqual(check);
+    expect(store.loadReport('r1')?.activityCheck).toEqual(check);
+    store.close();
+  });
+
+  it('a damaged stored check reads as none, and never fails a read', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    store.insertReport(oldReport('r1', 1));
+    for (const bad of ['{not json', 'null', '[]', '"x"', '{"verdict":"supports"}', '{"verdict":"supports","why":"idle","idleStretches":"3","longestIdleMs":0,"awayMs":0,"playedMs":0,"window":{"from":1,"to":2}}']) {
+      db.prepare('UPDATE kit_reports SET activity_check = ? WHERE id = ?').run(bad, 'r1');
+      expect(store.loadReport('r1')?.activityCheck, bad).toBeUndefined();
+      expect(store.listReports({ limit: 5 })).toHaveLength(1);
+    }
     store.close();
   });
 });
@@ -277,7 +333,7 @@ describe('the store keeps games in the tables', () => {
 describe('the game statements use plain ? placeholders, as many as they bind', () => {
   const placeholders = (sql: string): number => (sql.replace(/'[^']*'/g, '').match(/\?/g) ?? []).length;
   const EXPECTED: Record<string, number> = {
-    GAME_INSERT_SQL: 11,
+    GAME_INSERT_SQL: 12,
     GAME_SEAT_INSERT_SQL: 3,
     GAME_LOAD_SQL: 1,
     GAME_UPDATE_SQL: 11,

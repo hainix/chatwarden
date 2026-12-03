@@ -94,6 +94,63 @@ export function reportsContract(name: string, make: () => Store): void {
         expect(s.listReportsByPerson([report().targetSubject], 10).find((r) => r.id === 'r1')?.gameId).toBe('game_1:a-b.c');
       });
 
+      it('activityCheck (the check made when the report was filed) round-trips through every read; a report without one reads none', () => {
+        const s = make();
+        const check = {
+          verdict: 'supports' as const,
+          why: 'idle' as const,
+          idleStretches: 3,
+          longestIdleMs: 250_000,
+          awayMs: 61_000,
+          playedMs: 1_320_000,
+          window: { from: NOW - 1_320_000, to: NOW },
+        };
+        expect(s.insertReport(report({ id: 'r1', activityCheck: check }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r3', roomId: 'ROOM3', activityCheck: null }))).toBe(true);
+        expect(s.loadReport('r1')?.activityCheck).toEqual(check);
+        expect(s.loadReport('r2')?.activityCheck ?? null).toBeNull();
+        expect(s.loadReport('r3')?.activityCheck ?? null).toBeNull();
+        const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.activityCheck ?? null]));
+        expect(listed.get('r1')).toEqual(check);
+        expect(listed.get('r2')).toBeNull();
+        expect(s.listReportsByPerson([report().targetSubject], 10).find((r) => r.id === 'r1')?.activityCheck).toEqual(check);
+        expect(s.loadReportInScope?.('r1', ['creator:alice'])?.activityCheck ?? null).toBeNull();
+      });
+
+      it('every verdict and why the check can carry is stored as given, zeros included', () => {
+        const s = make();
+        const unclear = { verdict: 'unclear' as const, why: 'no_game' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0, window: { from: NOW, to: NOW } };
+        expect(s.insertReport(report({ id: 'r1', activityCheck: unclear }))).toBe(true);
+        expect(s.loadReport('r1')?.activityCheck).toEqual(unclear);
+        const whys = ['idle', 'away', 'left', 'timed_out', 'active', 'not_tracked', 'too_short', 'no_game'] as const;
+        whys.forEach((why, i) => {
+          const c = { ...unclear, verdict: why === 'active' ? ('contradicts' as const) : ('supports' as const), why };
+          expect(s.insertReport(report({ id: `w${i}`, roomId: `ROOMW${i}`, activityCheck: c }))).toBe(true);
+          expect(s.loadReport(`w${i}`)?.activityCheck).toEqual(c);
+        });
+      });
+
+      it('the stored check is a copy: changing what was inserted or what was read changes nothing stored', () => {
+        const s = make();
+        const check = { verdict: 'contradicts' as const, why: 'active' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 600_000, window: { from: NOW - 600_000, to: NOW } };
+        s.insertReport(report({ id: 'r1', activityCheck: check }));
+        check.playedMs = 1;
+        check.window.to = 0;
+        const read = s.loadReport('r1')!;
+        expect(read.activityCheck).toMatchObject({ playedMs: 600_000, window: { from: NOW - 600_000, to: NOW } });
+        read.activityCheck!.playedMs = 2;
+        expect(s.loadReport('r1')?.activityCheck?.playedMs).toBe(600_000);
+      });
+
+      it('a check does not change the duplicate check or the other columns', () => {
+        const s = make();
+        const check = { verdict: 'unclear' as const, why: 'too_short' as const, idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 5, window: { from: NOW - 5, to: NOW } };
+        expect(s.insertReport(report({ id: 'r1', gameId: 'g1', activityCheck: check }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2' }))).toBe(false);
+        expect(s.loadReport('r1')).toMatchObject({ gameId: 'g1', note: 'rude', activityCheck: check });
+      });
+
       it('a game id does not change the duplicate check or the other columns', () => {
         const s = make();
         const r = report({ id: 'r1', gameId: 'g1', filedAfter: NOW - 1 });

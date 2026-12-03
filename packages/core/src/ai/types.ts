@@ -66,6 +66,16 @@ export type AIExampleInput = AIExample & { id: string };
  * Everything an adapter may use to read one report. The lines and the note are already redacted and carry aliases and refs
  * only; no identifier is in here.
  */
+/** What the AI is told of the activity check (see {@link AIReadInput.activity}): the verdict, why, and the counts, with no window and no ids. */
+export interface AIActivity {
+  verdict: 'supports' | 'contradicts' | 'unclear';
+  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+  idleStretches: number;
+  longestIdleMs: number;
+  awayMs: number;
+  playedMs: number;
+}
+
 export interface AIReadInput {
   /** Bumped when the prompt or schema changes; part of the cache key and of the invalidation hash. */
   promptVersion: number;
@@ -102,6 +112,11 @@ export interface AIReadInput {
    * the signal counts; the input hash leaves it out. Absent when appeals are off or no rule qualifies.
    */
   cautions?: Array<{ rule: number; band: 'elevated' | 'high' }>;
+  /**
+   * The activity check made when the report was filed (the game server's attendance record of P1: did they keep the table waiting, were they away, did they leave), as enumerated words and whole
+   * numbers. Part of the case's own input, so the hash keeps it; absent when the report has none, and always absent for the confirming read.
+   */
+  activity?: AIActivity;
   /** The same content rendered by core. An adapter should use it as is. */
   prompt: { stable: string; variable: string; schema: object };
 }

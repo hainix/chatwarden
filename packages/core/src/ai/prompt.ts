@@ -7,7 +7,8 @@ import { promptPrinciples } from './principles.js';
 import { cleanText, redactText } from './redact.js';
 import { AI_OUTPUT_SCHEMA } from './schema.js';
 import { AI_CONFIRM_PROMPT_VERSION, AI_PROMPT_VERSION } from './types.js';
-import type { AIExample, AIExampleInput, AIReadInput, AISignal } from './types.js';
+import type { ActivityCheck } from '../types.js';
+import type { AIActivity, AIExample, AIExampleInput, AIReadInput, AISignal } from './types.js';
 
 // The prompt (design sections 6, 7 and 8). Two parts. The STABLE part is the instructions plus the team's rules, level meanings
 // and standard: byte-identical for the same policy, so a provider can cache it, and free of outcomes, ladder, ids and times, so a
@@ -93,6 +94,38 @@ const CORRECTIVE_MEANING = 'a moderator acted on this, and a second moderator de
 
 /** How the row of signal counts about P1 begins. The input hash leaves every row that begins this way out. */
 export const SIGNALS_ROW = 'Context about P1, not evidence: ';
+
+/**
+ * How the row of the activity check begins. The check is the game server's attendance record of the reported person (did they keep the table waiting, were they away, did they leave), made once when
+ * the report was filed. It is part of the case's own input (unlike the signal counts it never moves afterwards), so the hash keeps it. The row says itself that it is not chat evidence; the confirming read has none.
+ */
+export const ACTIVITY_ROW = 'Game activity record about P1, not chat evidence: ';
+
+const ACTIVITY_VERDICTS = ['supports', 'contradicts', 'unclear'];
+const ACTIVITY_WHY: Readonly<Record<string, string>> = {
+  idle: 'idle',
+  away: 'away',
+  left: 'left the game',
+  timed_out: 'timed out',
+  active: 'active',
+  not_tracked: 'not tracked',
+  too_short: 'too short',
+  no_game: 'no game',
+};
+
+/** The activity facts an AI read may carry: known words and whole numbers, copied one by one. Null when anything is not that, so nothing else a caller passes can reach the prompt. */
+function activityFacts(a: BuildAIInputArgs['activity']): AIActivity | null {
+  if (a === undefined || a === null || typeof a !== 'object') return null;
+  const { verdict, why, idleStretches, longestIdleMs, awayMs, playedMs } = a;
+  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  if (typeof verdict !== 'string' || !ACTIVITY_VERDICTS.includes(verdict) || typeof why !== 'string' || !Object.hasOwn(ACTIVITY_WHY, why)) return null;
+  if (!whole(idleStretches) || !whole(longestIdleMs) || !whole(awayMs) || !whole(playedMs)) return null;
+  return { verdict, why, idleStretches, longestIdleMs, awayMs, playedMs } as AIActivity;
+}
+
+const seconds = (ms: number): number => Math.floor(ms / 1000);
+const activityRow = (a: AIActivity): string =>
+  `${ACTIVITY_ROW}${a.verdict} (${ACTIVITY_WHY[a.why]}); idle stretches ${a.idleStretches}, longest ${seconds(a.longestIdleMs)} s; away ${seconds(a.awayMs)} s; played ${Math.floor(a.playedMs / 60_000)} min. Attendance data, never evidence of what the lines show.`;
 
 /** `Muted by other players: 5 distinct players in 14 days`. */
 const countRow = (s: AISignal): string => `${s.label}: ${s.distinct} distinct player${s.distinct === 1 ? '' : 's'} in ${s.windowDays} day${s.windowDays === 1 ? '' : 's'}`;
@@ -213,6 +246,8 @@ export interface BuildAIInputArgs {
   signals?: readonly AISignal[];
   /** The rules with an elevated or high revoke-on-appeal rate, a snapshot: one row after the signal counts, nothing for none. Anything else is dropped. */
   cautions?: ReadonlyArray<{ rule: number; band: 'elevated' | 'high' }>;
+  /** The activity check stored with the report (a report under a reason with `check: 'activity'`): one row after the lines, nothing for none or for anything that is not a check. The confirming read gets none. */
+  activity?: ActivityCheck | null;
   /**
    * `'confirm'` renders the confirming read (design 3 ruling 8): the same lines, note and policy, the confirming instructions, its own prompt version, and NO examples, signal counts
    * or cautions, whatever the three fields above hold. Default `'read'`.
@@ -241,6 +276,8 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
     if (Number.isSafeInteger(c.rule) && c.rule >= 1 && (c.band === 'elevated' || c.band === 'high')) cautions.push({ rule: c.rule, band: c.band });
   }
 
+  const activity = confirm ? null : activityFacts(args.activity);
+
   const data = [
     '<data>',
     ...examples.map(renderExample),
@@ -250,6 +287,7 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
     `pointed: ${chosen.reportedLine === null ? 'null' : lit(chosen.reportedLine)}`,
     `people: ${people.map((p) => `${p.alias} ${p.role}`).join(', ')}`,
     ...lines.map((l) => `${l.ref} +${l.secondsIn}s ${l.who}${l.blocked ? ' blocked' : l.filtered ? ' filtered' : ''} ${lit(l.text)}`),
+    ...(activity === null ? [] : [activityRow(activity)]),
     // After the lines, so it is the last thing in the block. The labels are the adopter's own (plain, at most 60 characters); one line, no tag.
     ...(signals.length === 0 ? [] : [escapeJson(`${SIGNALS_ROW}${signals.map(countRow).join('; ')}.`)]),
     ...(cautions.length === 0 ? [] : [`${CAUTIONS_ROW}${cautions.map((c) => `CR ${c.rule} ${c.band}`).join('; ')}.`]),
@@ -274,6 +312,7 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
     examples,
     ...(signals.length === 0 ? {} : { signals }),
     ...(cautions.length === 0 ? {} : { cautions }),
+    ...(activity === null ? {} : { activity }),
     prompt: { stable: `${confirm ? CONFIRM_INSTRUCTIONS : INSTRUCTIONS}\n\n${aiPolicyText(policy)}`, variable: `${data.join('\n')}\n`, schema: AI_OUTPUT_SCHEMA },
   };
 }

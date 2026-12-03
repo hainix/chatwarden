@@ -972,6 +972,15 @@ export interface Chatwarden {
      */
     start(roomId: string, opts?: GameStart): string | null;
     /**
+     * Activity tracking (a game started with `activity: true`; anything else ignores these two calls): say whose input the game waits on now, by seat id (an empty list for nobody). In memory and cheap: no
+     * store write per call, and neither call throws. The kit measures how long the table waits on each seat; when a wait on a seat ends (the seat acts, the wait moves on, the seat goes out, is removed or
+     * is taken over by a bot, the game ends, or a report under an activity check flushes it) and it lasted at least `games.idleMs` (60 s by default), it stores ONE `idle` event for it, stamped at the start of
+     * the stretch. A malformed list (not an array, over 100 entries, anything that is not a seat id) is ignored whole. The open waits are dropped by `rooms.close`.
+     */
+    waiting(roomId: string, seats: string[]): void;
+    /** The seat acted: the table's wait on it, if any, is over (see {@link Chatwarden.games.waiting}). Acting for a seat nobody waits on does nothing. Never throws. */
+    acted(roomId: string, seat: string): void;
+    /**
      * Note what happened in the room's current game. Every field is checked against the record, and an event that fails any check answers false and stores nothing: a seat is a seat id of the record
      * (`joined` takes it from the roster: it must hold the seat now), a reason is a code (`^[a-z0-9_]{1,32}$`), a vote id is 1 to 64 of `A-Za-z0-9_.:-`, a custom `id` is declared in
      * `games.kinds`, and a field the kind does not have refuses the event. `at` is epoch ms (default the kit clock, at most one minute ahead). A `disconnected` for a seat that is disconnected, a
@@ -1670,6 +1679,9 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     // A live report cites the room's current game (the facade's `games` is built after the reports, and only asked when a report is filed).
     currentGame: (roomId) => games.current(roomId),
     citedGamesMs: () => retentionPolicy.citedGamesMs ?? RETENTION_DEFAULTS.citedGamesMs,
+    // The activity check of a live report stores the target's open idle stretch first (the facade's `games` is built later, and only asked when a report is filed).
+    flushActivity: (roomId, seat) => games.flushActivity(roomId, seat),
+    activitySettings: () => policy.profileNow().games,
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),
   });
@@ -2146,6 +2158,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       note: (roomId, event, at) => games.note(roomId, event, at),
       end: (roomId, o) => games.end(roomId, o),
       current: (roomId) => games.current(roomId),
+      waiting: (roomId, seats) => games.waiting(roomId, seats),
+      acted: (roomId, seat) => games.acted(roomId, seat),
       get: (gameId, scope) => games.get(gameId, scope),
       list: (q) => games.list(q),
     },

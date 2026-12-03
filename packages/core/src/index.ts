@@ -1,6 +1,7 @@
 export { VERSION } from './version.js';
 
 export type {
+  ActivityCheck,
   Clock,
   Hasher,
   Identifiers,
@@ -61,6 +62,7 @@ export type {
   GameSeatHolder,
   GameSeatRow,
   GameStart,
+  SeatActivity,
   SeatOutReason,
   StaffGameRecord,
   StaffGameSeat,
@@ -173,6 +175,7 @@ export type {
 } from './reports.js';
 export {
   canonicalReasonId,
+  checkOfReason,
   DEFAULT_REPORT_FLOW,
   DEFAULT_REPORT_REASONS,
   DEFAULT_REPORT_THANKS,
@@ -185,6 +188,7 @@ export {
   isEvidenceKind,
   isEvidenceLabel,
   isReasonId,
+  isReportCheck,
   legacyCategoryOf,
   LEGACY_REASON_ALIASES,
   MAX_REASON_RULES,
@@ -196,6 +200,7 @@ export {
   REPORT_AFTER_WINDOW_DEFAULT_MS,
   REPORT_AFTER_WINDOW_MAX_MS,
   REPORT_AFTER_WINDOW_MIN_MS,
+  REPORT_CHECKS,
   REPORT_EVIDENCE_LABEL_DEFAULT,
   REPORT_EVIDENCE_LABEL_MAX,
   REPORT_EVIDENCE_URL_MAX,
@@ -205,6 +210,7 @@ export {
 export type {
   EvidenceKind,
   PlayerReporting,
+  ReportCheck,
   ReportFlow,
   ReportingSettings,
   ReportReason,
@@ -306,6 +312,8 @@ export {
   missingUrgentMethods,
 } from './storeCapability.js';
 export { gameSeatOutcome, holderAt } from './gameOutcome.js';
+export { computeActivityCheck, connectedThrough, seatActivity } from './activityCheck.js';
+export type { ActivitySettings } from './activityCheck.js';
 // Game records (0.4.0): the profile's `games` section (code only) and the id grammars `cw.games` checks. The service itself is loaded on demand (./gameService.js) and is not exported.
 export {
   GAME_BLIP_MS_DEFAULT,

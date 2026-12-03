@@ -1,16 +1,18 @@
+import { computeActivityCheck } from './activityCheck.js';
 import { scopeOfTags } from './contexts.js';
 import { randomId } from './crypto.js';
 import type { EvidenceBuffer, RoomRoster } from './evidence.js';
 import { FILTER_LIMITS } from './filters.js';
 import { reporterInGame, snapshotAt, targetInGame } from './gameReport.js';
-import { isGameId } from './games.js';
+import { GAME_IDLE_MS_DEFAULT, GAME_MIN_CHECK_MS_DEFAULT, isGameId } from './games.js';
 import type { Limits } from './limits.js';
 import { safeWarn } from './log.js';
-import { defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
+import { checkOfReason, defaultReporting, findReason, legacyCategoryOf, OTHER_REASON_ID } from './reporting.js';
 import type { ResolvedReporting } from './reporting.js';
 import { hasSnapshotMethods } from './storeCapability.js';
 import type { SubjectIndex } from './subjects.js';
 import type {
+  ActivityCheck,
   Clock,
   GameRow,
   Logger,
@@ -331,6 +333,13 @@ export interface ReportServiceDeps {
   currentGame?: (roomId: string) => string | null;
   /** How long a game record is kept after a report cites it, ms (`retention.citedGamesMs`). Read per call. Default 90 days. */
   citedGamesMs?: () => number;
+  /**
+   * Store the seat's open idle stretch so far before a live report's activity check reads the record (`cw.games`'s open waits are in memory). Fenced: a failure is logged and the check goes on without it.
+   * Without it a live check reads only what is stored.
+   */
+  flushActivity?: (roomId: string, seat: string) => void;
+  /** The `games.idleMs` and `games.minCheckMs` in force, read per call (the activity check). Defaults to the built-in 60 s and 5 minutes. */
+  activitySettings?: () => { idleMs: number; minCheckMs: number };
 }
 
 const newId = (): string => randomId(16);
@@ -400,8 +409,12 @@ export class ReportService {
   private readonly lookupWho: ReportServiceDeps['lookupWho'];
   private readonly currentGame: ReportServiceDeps['currentGame'];
   private readonly citedGamesMs: () => number;
+  private readonly flushActivity: ReportServiceDeps['flushActivity'];
+  private readonly activitySettings: NonNullable<ReportServiceDeps['activitySettings']>;
 
   constructor(deps: ReportServiceDeps) {
+    this.flushActivity = deps.flushActivity;
+    this.activitySettings = deps.activitySettings ?? ((): { idleMs: number; minCheckMs: number } => ({ idleMs: GAME_IDLE_MS_DEFAULT, minCheckMs: GAME_MIN_CHECK_MS_DEFAULT }));
     this.flagCap = deps.flagCap ?? (() => FILTER_LIMITS.flagCapDefault);
     this.onSystemReport = deps.onSystemReport;
     this.resolveWho = deps.resolveWho;
@@ -714,6 +727,7 @@ export class ReportService {
     const targetPerson = this.subjects.canonical(target.subject);
     if (targetPerson === reporter) return refuse('self');
 
+    const gameId = this.liveGame(roomId);
     return this.intake({
       roomId,
       reporter,
@@ -729,9 +743,46 @@ export class ReportService {
       targetHandle: target.handle,
       lineId: line === undefined ? null : line.lineId,
       filedAfter: null,
-      gameId: this.liveGame(roomId),
+      gameId,
       evidence: () => ({ ...this.snapshotOf(roomId), tags: this.roster.tags(roomId) }),
+      activity: this.wantsActivity(given.id) ? () => this.liveActivity(roomId, target.seat, targetPerson, gameId) : undefined,
     });
+  }
+
+  /** Does the reason ask for the activity check? */
+  private wantsActivity(reasonId: string | null): boolean {
+    return checkOfReason(this.reporting().reasons, reasonId) === 'activity';
+  }
+
+  /**
+   * The activity check of a live report, made when it is filed: the target's open idle stretch is stored first (so "idle right now for 3 minutes" counts), then the record the report cites is read and
+   * the check computed up to now. A report with no game is `unclear` / `no_game`. Null (no check is stored) when the record cannot be read: a store failure never refuses a report.
+   */
+  private liveActivity(roomId: string, seat: string, target: SubjectId, gameId: string | null): ActivityCheck | null {
+    const now = this.clock.now();
+    if (gameId === null) return computeActivityCheck(null, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+    try {
+      try {
+        this.flushActivity?.(roomId, seat);
+      } catch (err) {
+        this.warn('reports.activity_failed', { error: errName(err) });
+      }
+      const game = this.store.loadGame?.(gameId) ?? null;
+      return computeActivityCheck(game, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
+  /** The activity check of a report filed from a game record: up to the room time, from the record already read. Null (no check is stored) when it cannot be computed. */
+  private gameActivity(game: GameRow, target: SubjectId, roomAt: number): ActivityCheck | null {
+    try {
+      return computeActivityCheck(game, target, roomAt, this.activitySettings(), (s) => this.subjects.canonical(s));
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
   }
 
   /**
@@ -799,6 +850,8 @@ export class ReportService {
       lineId: null,
       filedAfter: roomAt,
       evidence: () => this.afterEvidence(roomId, input.snapshotId),
+      // No game record to read: a check reason says so (unclear, no game) rather than saying nothing.
+      activity: this.wantsActivity(given.id) ? () => computeActivityCheck(null, targetPerson, roomAt, this.activitySettings(), (s) => this.subjects.canonical(s)) : undefined,
       withDetailWindow: false,
     });
   }
@@ -850,6 +903,7 @@ export class ReportService {
       filedAfter: roomAt,
       gameId: game.id,
       evidence: () => this.gameEvidence(game, roomAt),
+      activity: this.wantsActivity(given.id) ? () => this.gameActivity(game, target.subject, roomAt) : undefined,
       withDetailWindow: false,
     });
   }
@@ -972,6 +1026,8 @@ export class ReportService {
     /** The game record the report cites, already read from the store (live: the room's current game; after the game: the record named). It is kept longer in the same transaction as the insert. */
     gameId?: string | null;
     evidence: () => { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> };
+    /** The activity check of the report, for a reason that asks for it (read only once the limits pass, like `evidence`). Absent for a reason with none; null: it could not be made. */
+    activity?: () => ActivityCheck | null;
     /** Default true: the reporter may add one follow-up from their seat. A report filed after the game has no seat. */
     withDetailWindow?: boolean;
   }): ReportResult {
@@ -984,6 +1040,7 @@ export class ReportService {
       remaining = Math.max(0, this.limits.perDay - limits.used - 1);
 
       const { excerpt, people, tags } = a.evidence();
+      const activityCheck = a.activity === undefined ? null : a.activity();
 
       row = {
         id: newId(),
@@ -1010,6 +1067,7 @@ export class ReportService {
         entity: a.entity,
         ...(a.filedAfter === null ? {} : { filedAfter: a.filedAfter }),
         ...(a.gameId === undefined || a.gameId === null ? {} : { gameId: a.gameId }),
+        ...(activityCheck === null ? {} : { activityCheck }),
       };
       const toStore = row;
       // The citation (the game record is kept `retention.citedGamesMs` from now) is made in the same transaction as the report: both happen or neither.

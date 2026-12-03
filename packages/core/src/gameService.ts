@@ -1,3 +1,4 @@
+import { connectedThrough, seatActivity } from './activityCheck.js';
 import { checkScope, scopeOfTags } from './contexts.js';
 import { randomId, sha256Hex } from './crypto.js';
 import { gameSeatOutcome } from './gameOutcome.js';
@@ -37,6 +38,8 @@ const ROOM_ID_MAX = 256;
 const SUBJECT_ID_MAX = 128;
 const LIST_DEFAULT = 50;
 const LIST_MAX = 100;
+/** The longest idle stretch a game may note: a day. */
+const IDLE_MS_CAP = 86_400_000;
 
 const OUT_REASONS: readonly string[] = ['conceded', 'left', 'timed_out', 'forfeit', 'lost'] satisfies SeatOutReason[];
 const REMOVE_HOW: readonly string[] = ['host', 'vote', 'staff', 'server'];
@@ -55,7 +58,10 @@ const EVENT_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   ballot: ['kind', 'vote', 'seat', 'allow'],
   vote_ended: ['kind', 'vote', 'result', 'reason'],
   custom: ['kind', 'id', 'seat', 'by'],
+  idle: ['kind', 'seat', 'ms', 'connected'],
 });
+/** The events that end the table's wait on a seat: the seat is out, removed, or a bot plays it. */
+const ENDS_WAIT: readonly string[] = ['out', 'removed', 'bot_took_over'];
 
 /** What the kit asks of the game service: the real one, or the inert one (`./gameInert.js`) for a store that cannot keep games. */
 export interface GameRuntime {
@@ -65,6 +71,12 @@ export interface GameRuntime {
   current(roomId: string): string | null;
   get(gameId: string, scope?: readonly string[] | null): StaffGameRecord | null;
   list(q?: GameListRequest): StaffGameSummary[];
+  /** Whose input the room's game waits on now (activity tracking). */
+  waiting(roomId: string, seats: string[]): void;
+  /** The seat acted: its wait, if any, is over. */
+  acted(roomId: string, seat: string): void;
+  /** Store the seat's open stretch so far (when it is long enough) and keep measuring from now: a report is being filed. */
+  flushActivity(roomId: string, seat: string): void;
   /** The room is closed: forget its current game in this process (the record stays, not ended). */
   forgetRoom(roomId: string): void;
 }
@@ -227,6 +239,8 @@ export class GameService implements GameRuntime {
   private readonly deps: GameServiceDeps;
   /** The room's current game in this process (like the roster). */
   private readonly currentOf = new Map<string, string>();
+  /** The room's open waits in this process: which game, whether it tracks activity, and when the table started waiting on each seat. */
+  private readonly stretches = new Map<string, Stretches>();
   private readonly warns = new Map<string, ThrottledWarn>();
   private readonly signalWarn: ThrottledWarn;
 
@@ -284,16 +298,18 @@ export class GameService implements GameRuntime {
       let given: Fields = Object.create(null) as Fields;
       if (opts !== undefined && opts !== null) {
         const f = readFields(opts);
-        if (f === null || !onlyKeys(f, ['id', 'at', 'bots'])) return null;
+        if (f === null || !onlyKeys(f, ['id', 'at', 'bots', 'activity'])) return null;
         given = f;
       }
+      if (has(given, 'activity') && typeof given['activity'] !== 'boolean') return null;
       if (has(given, 'id') && !isGameId(given['id'])) return null;
       const at = this.timeOf(given['at']);
       if (at === undefined) return null;
       const bots = this.botSeats(given['bots']);
       if (bots === null) return null;
       const wanted = has(given, 'id') ? (given['id'] as string) : undefined;
-      return this.fenced<string | null>('start', null, () => this.startGame(roomId, wanted, at, bots));
+      const activity = given['activity'] === true;
+      return this.fenced<string | null>('start', null, () => this.startGame(roomId, wanted, at, bots, activity));
     } catch {
       return null;
     }
@@ -316,7 +332,7 @@ export class GameService implements GameRuntime {
     return out;
   }
 
-  private startGame(roomId: string, wanted: string | undefined, at: number, bots: GameSeatRow[]): string | null {
+  private startGame(roomId: string, wanted: string | undefined, at: number, bots: GameSeatRow[], activity: boolean): string | null {
     const { store, roster } = this.deps;
     if (wanted !== undefined) {
       const existing = store.loadGame?.(wanted) ?? null;
@@ -324,6 +340,8 @@ export class GameService implements GameRuntime {
         // A restart, or a second call: the game is the room's current one again and nothing else changes. An ended game, or another room's, is not ours to reopen.
         if (existing.roomId !== roomId || existing.endedAt !== null) return null;
         this.currentOf.set(roomId, wanted);
+        // The same game again keeps its open waits; a game the process has not seen (a restart) starts with none, tracking what its record says.
+        if (this.stretches.get(roomId)?.gameId !== wanted) this.stretches.set(roomId, { gameId: wanted, tracked: existing.activity === true, since: new Map() });
         return wanted;
       }
     }
@@ -337,10 +355,13 @@ export class GameService implements GameRuntime {
     if (bots.some((b) => seats.some((s) => s.seatId === b.seatId))) return null;
     if (seats.length + bots.length > GAME_SEATS_MAX) return null;
     const previous = this.currentOf.get(roomId);
+    const waits = this.stretches.get(roomId);
     if (seats.length < this.deps.settings().minPeople) {
       // Not worth a record, but the game the room had is over: its record must not take the events of this one.
       if (previous !== undefined) this.tx(() => this.finish(previous, at, []));
       this.currentOf.delete(roomId);
+      this.stretches.delete(roomId);
+      this.flushAll(roomId, waits, at);
       return null;
     }
     const tags = roster.tags(roomId);
@@ -357,6 +378,7 @@ export class GameService implements GameRuntime {
       seats: [...seats, ...bots],
       events: [],
       cut: false,
+      ...(activity ? { activity: true } : {}),
     };
     this.tx(() => {
       if (previous !== undefined) this.finish(previous, at, []);
@@ -364,6 +386,9 @@ export class GameService implements GameRuntime {
       if (store.insertGame?.(row) !== true) throw new Refused();
     });
     this.currentOf.set(roomId, id);
+    this.stretches.set(roomId, { gameId: id, tracked: activity, since: new Map() });
+    // The old game's open waits go into the old record (it is over), never into the new one.
+    this.flushAll(roomId, waits, at);
     return id;
   }
 
@@ -418,6 +443,12 @@ export class GameService implements GameRuntime {
           });
         });
         if (result.outcome !== 'refused') this.currentOf.delete(roomId);
+        // The table is not waiting on anyone any more: what is open goes into the record that just ended.
+        if (result.outcome === 'ended') {
+          const waits = this.stretches.get(roomId);
+          this.stretches.delete(roomId);
+          this.flushAll(roomId, waits, at);
+        } else if (result.outcome === 'gone') this.stretches.delete(roomId);
         return result.outcome === 'ended';
       });
     } catch {
@@ -436,6 +467,66 @@ export class GameService implements GameRuntime {
 
   forgetRoom(roomId: string): void {
     this.currentOf.delete(roomId);
+    this.stretches.delete(roomId);
+  }
+
+  // --- activity -------------------------------------------------------------------------------------------------
+
+  waiting(roomId: string, seats: string[]): void {
+    try {
+      if (!this.on || typeof roomId !== 'string') return;
+      const st = this.stretches.get(roomId);
+      if (st === undefined || !st.tracked || !this.currentOf.has(roomId)) return;
+      const want = seatList(seats);
+      if (want === null) return;
+      const now = this.deps.clock.now();
+      for (const seat of [...st.since.keys()]) if (!want.has(seat)) this.endStretch(roomId, st, seat, now);
+      for (const seat of want) if (!st.since.has(seat)) st.since.set(seat, now);
+    } catch {
+      // The game path never throws.
+    }
+  }
+
+  acted(roomId: string, seat: string): void {
+    try {
+      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return;
+      const st = this.stretches.get(roomId);
+      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || !st.since.has(seat)) return;
+      this.endStretch(roomId, st, seat, this.deps.clock.now());
+    } catch {
+      // The game path never throws.
+    }
+  }
+
+  flushActivity(roomId: string, seat: string): void {
+    try {
+      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return;
+      const st = this.stretches.get(roomId);
+      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || !st.since.has(seat)) return;
+      const now = this.deps.clock.now();
+      // A stretch that has not reached idleMs yet is left running whole (it may still be one); a long one is stored and what remains is measured from now.
+      if (!(now - st.since.get(seat)! >= this.deps.settings().idleMs)) return;
+      this.endStretch(roomId, st, seat, now);
+      st.since.set(seat, now);
+    } catch {
+      // The game path never throws.
+    }
+  }
+
+  /** The table is done waiting on this seat at `at`: store the stretch when it lasted `games.idleMs` or more. A store failure is logged by class and the stretch is lost. */
+  private endStretch(roomId: string, st: Stretches, seat: string, at: number): void {
+    const since = st.since.get(seat);
+    st.since.delete(seat);
+    if (since === undefined) return;
+    const ms = at - since;
+    if (!(ms >= this.deps.settings().idleMs)) return;
+    this.fenced('idle', false, () => this.noteInto(roomId, st.gameId, { kind: 'idle', seat, ms, connected: undefined } as Fields, 'idle', since));
+  }
+
+  /** End every open wait of a game that is over, at `at`. */
+  private flushAll(roomId: string, st: Stretches | undefined, at: number): void {
+    if (st === undefined || !st.tracked) return;
+    for (const seat of [...st.since.keys()]) this.endStretch(roomId, st, seat, at);
   }
 
   // --- note -----------------------------------------------------------------------------------------------------
@@ -445,15 +536,36 @@ export class GameService implements GameRuntime {
       if (!this.on || typeof roomId !== 'string') return false;
       const id = this.currentOf.get(roomId);
       if (id === undefined) return false;
-      const when = this.timeOf(at);
+      let when = this.timeOf(at);
       if (when === undefined) return false;
       const raw = readFields(event);
       if (raw === null) return false;
       const kind = raw['kind'];
       if (typeof kind !== 'string' || !Object.hasOwn(EVENT_KEYS, kind) || !onlyKeys(raw, EVENT_KEYS[kind]!)) return false;
-      return this.fenced('note', false, () => this.noteInto(roomId, id, raw, kind, when));
+      // An idle stretch is stamped at its START. Noted with no time it has just ended, so it began `ms` ago.
+      const ms = raw['ms'];
+      if (kind === 'idle' && (at === undefined || at === null) && typeof ms === 'number' && Number.isFinite(ms)) when = this.deps.clock.now() - ms;
+      const stamp = when;
+      const stored = this.fenced('note', false, () => this.noteInto(roomId, id, raw, kind, stamp));
+      if (stored) this.afterNote(roomId, kind, raw['seat'], stamp);
+      return stored;
     } catch {
       return false;
+    }
+  }
+
+  /** An event that changes who the table waits on: a seat going out, removed or taken over by a bot ends the wait on it; a new person in the chair starts the wait over for them. */
+  private afterNote(roomId: string, kind: string, seat: unknown, at: number): void {
+    try {
+      const st = this.stretches.get(roomId);
+      if (st === undefined || !st.tracked || typeof seat !== 'string' || !st.since.has(seat)) return;
+      if (ENDS_WAIT.includes(kind)) this.endStretch(roomId, st, seat, at);
+      else if (kind === 'joined') {
+        this.endStretch(roomId, st, seat, at);
+        st.since.set(seat, at);
+      }
+    } catch {
+      // Never into the game path.
     }
   }
 
@@ -468,7 +580,7 @@ export class GameService implements GameRuntime {
         }) ?? null;
     });
     // The record is not there (the retention pass took it): it is not this room's any more. A refusal leaves the game as it is.
-    if (!seen.called) this.currentOf.delete(roomId);
+    if (!seen.called && this.currentOf.get(roomId) === id) this.currentOf.delete(roomId);
     const { applied, wrote } = seen;
     if (applied === null || wrote === null) return false;
     if (applied.signals.length > 0) this.recordSignals(wrote, applied.signals);
@@ -654,6 +766,18 @@ export class GameService implements GameRuntime {
         if (result === 'failed') signals.push({ kind: 'removal_vote_failed', subjectSeat: open.starter, at });
         break;
       }
+      case 'idle': {
+        const seat = need(raw['seat']);
+        const ms = raw['ms'];
+        const connected = raw['connected'];
+        if (seat === null || seatOf(seat)!.bot) return null;
+        if (typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms < 1 || ms > IDLE_MS_CAP) return null;
+        if (connected !== undefined && connected !== null && typeof connected !== 'boolean') return null;
+        // A stretch cannot begin before the game did.
+        if (at < row.startedAt) return null;
+        ev = { kind: 'idle', seat, ms, connected: typeof connected === 'boolean' ? connected : connectedThrough(row.events, seat, at, at + ms), at };
+        break;
+      }
       case 'custom': {
         const id = raw['id'];
         const seat = optSeat(raw['seat']);
@@ -680,7 +804,8 @@ export class GameService implements GameRuntime {
       const starter = aimed.at(-1)?.starter;
       signals.push({ kind: 'vote_removed', subjectSeat: ev.seat, ...(starter === undefined ? {} : { bySeat: starter }), at });
     }
-    return { row: this.touched(row, at), stored: true, signals };
+    // A stretch is stamped at its start but happened up to its end (never later than now): the record is as fresh as that.
+    return { row: this.touched(row, ev.kind === 'idle' ? Math.max(at, Math.min(at + ev.ms, this.deps.clock.now())) : at), stored: true, signals };
   }
 
   /** The row with its clock moved on: `lastAt` never goes back, and the deadline is the last event plus `retention.gamesMs` (the store never lets it decrease). */
@@ -752,6 +877,8 @@ export class GameService implements GameRuntime {
   }
 
   private staffRecord(row: GameRow): StaffGameRecord {
+    const settings = this.deps.settings();
+    const to = row.endedAt ?? Math.max(row.lastAt, this.deps.clock.now());
     return {
       id: row.id,
       roomId: row.roomId,
@@ -771,6 +898,7 @@ export class GameService implements GameRuntime {
         won: s.won === true,
         erased: s.erased === true,
         outcome: gameSeatOutcome(row, s.seatId),
+        ...activityOf(seatActivity(row, s.seatId, to, settings)),
         ...(s.held === undefined || s.held.length === 0 ? {} : { held: s.held.map((h) => ({ subject: h.subject === null ? null : this.deps.canonical(h.subject), handle: h.handle, until: h.until })) }),
       })),
       events: row.events,
@@ -832,6 +960,26 @@ export class GameService implements GameRuntime {
     }
   }
 }
+
+/** The room's open waits: the game they belong to, whether it tracks activity, and when the table started waiting on each seat (epoch ms). */
+interface Stretches {
+  gameId: string;
+  tracked: boolean;
+  since: Map<string, number>;
+}
+
+/** The seats of a `waiting` call as a set, or null when the list is malformed: not an array, too long, or holding anything that is not a seat id. */
+function seatList(v: unknown): Set<string> | null {
+  if (!Array.isArray(v) || v.length > GAME_SEATS_MAX) return null;
+  const out = new Set<string>();
+  for (const s of v as unknown[]) {
+    if (!isGameRef(s)) return null;
+    out.add(s);
+  }
+  return out;
+}
+
+const activityOf = <T extends object>(a: T | null): { activity?: T } => (a === null ? {} : { activity: a });
 
 /** The handle a record keeps: as the roster has it, at most 64 characters. */
 function clipHandle(handle: unknown): string {

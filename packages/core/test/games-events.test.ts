@@ -1003,11 +1003,13 @@ describe('get and list', () => {
     s.w.cw.games.end(s.room, { winners: ['p1'] });
     const rec = s.w.cw.games.get(s.id)!;
     expect(rec).toMatchObject({ id: s.id, roomId: s.room, scope: null, startedAt: NOW, endedAt: NOW, lastAt: NOW, cut: false, tags: {} });
+    // Every person's seat carries what the record witnessed of them (an untracked record, and the game lasted no time at all).
+    const activity = { tracked: false, idleStretches: 0, longestIdleMs: 0, totalIdleMs: 0, disconnects: 0, awayMs: 0, blips: 0, playedMs: 0 };
     expect(rec.seats).toEqual([
-      { seatId: 'p1', handle: 'Zorbak', subject: s.g.subjects.p1, bot: false, blips: 0, won: true, erased: false, outcome: 'won' },
-      { seatId: 'p2', handle: 'Vlemmo', subject: s.g.subjects.p2, bot: false, blips: 0, won: false, erased: false, outcome: 'conceded' },
-      { seatId: 'p3', handle: 'Quissel', subject: s.g.subjects.p3, bot: false, blips: 0, won: false, erased: false, outcome: 'removed_vote' },
-      { seatId: 'p4', handle: 'Drakkuun', subject: s.g.subjects.p4, bot: false, blips: 0, won: false, erased: false, outcome: 'bot_away', botSince: NOW },
+      { seatId: 'p1', handle: 'Zorbak', subject: s.g.subjects.p1, bot: false, blips: 0, won: true, erased: false, outcome: 'won', activity },
+      { seatId: 'p2', handle: 'Vlemmo', subject: s.g.subjects.p2, bot: false, blips: 0, won: false, erased: false, outcome: 'conceded', activity },
+      { seatId: 'p3', handle: 'Quissel', subject: s.g.subjects.p3, bot: false, blips: 0, won: false, erased: false, outcome: 'removed_vote', activity },
+      { seatId: 'p4', handle: 'Drakkuun', subject: s.g.subjects.p4, bot: false, blips: 0, won: false, erased: false, outcome: 'bot_away', botSince: NOW, activity },
       { seatId: 'b1', handle: 'Bot One', subject: null, bot: true, blips: 0, won: false, erased: false, outcome: 'played' },
     ]);
     expect(rec.events.map((e) => e.kind)).toEqual(['out', 'removed', 'bot_took_over']);

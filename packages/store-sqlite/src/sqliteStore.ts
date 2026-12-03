@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AUDIT_ACTIONS, AUDIT_TARGET_TYPES, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS, ROLES } from '@chatwarden/core';
 import type {
+  ActivityCheck,
   AppealRow,
   EvidenceSnapshotRow,
   GameListQuery,
@@ -173,8 +174,8 @@ function detailFromJson(json: unknown): { detail?: AuditDetail } {
  */
 export const REPORT_INSERT_SQL = `INSERT INTO kit_reports
    (id, created_at, room_id, tags_json, reporter_subject, reporter_seat, reporter_handle, target_subject,
-    target_seat, target_handle, category, reported_reason, note, line_id, excerpt_json, people_json, status, origin, origin_key, urgent, evidence_ref, scope, entity_json, filed_after, game_id)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    target_seat, target_handle, category, reported_reason, note, line_id, excerpt_json, people_json, status, origin, origin_key, urgent, evidence_ref, scope, entity_json, filed_after, game_id, activity_check)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
  ON CONFLICT (reporter_subject, target_subject, room_id) DO NOTHING
  ON CONFLICT (target_subject, room_id) WHERE origin = 'filter' AND status = 'open' DO NOTHING`;
 /** The values `REPORT_INSERT_SQL` binds, one for each `?`, in order. */
@@ -182,7 +183,7 @@ export const reportInsertArgs = (r: StoredReport): Array<string | number | null>
   r.id, r.createdAt, r.roomId, JSON.stringify(r.tags), r.reporterSubject, r.reporterSeat, r.reporterHandle, r.targetSubject, r.targetSeat, r.targetHandle,
   r.category, r.reportedReason ?? null, r.note, r.lineId, JSON.stringify(r.excerpt), JSON.stringify(r.people), r.status, r.origin ?? null, r.originKey ?? null,
   r.urgent === true ? 1 : 0, r.evidenceRef ?? null, r.scope ?? null, r.entity === undefined || r.entity === null ? null : JSON.stringify(r.entity),
-  r.filedAfter ?? null, r.gameId ?? null,
+  r.filedAfter ?? null, r.gameId ?? null, r.activityCheck === undefined || r.activityCheck === null ? null : JSON.stringify(r.activityCheck),
 ];
 /** Set an open report's urgent flag when it differs. Binds: the new value, the id, the new value. */
 export const REPORT_URGENT_SET_SQL = "UPDATE kit_reports SET urgent = ? WHERE id = ? AND status = 'open' AND urgent <> ?";
@@ -295,6 +296,23 @@ function entityFromJson(raw: unknown): ReportEntity | null {
   }
 }
 
+/** The activity check of a report row: the stored object, or nothing for none and for a damaged or unreadable value (a read never fails on it). */
+function activityCheckFromJson(raw: unknown): { activityCheck?: ActivityCheck } {
+  if (typeof raw !== 'string') return {};
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown> | null;
+    const w = v?.window as Record<string, unknown> | undefined;
+    const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+    if (
+      v === null || typeof v !== 'object' || typeof v.verdict !== 'string' || typeof v.why !== 'string' ||
+      !num(v.idleStretches) || !num(v.longestIdleMs) || !num(v.awayMs) || !num(v.playedMs) || w === undefined || w === null || !num(w.from) || !num(w.to)
+    ) return {};
+    return { activityCheck: v as unknown as ActivityCheck };
+  } catch {
+    return {};
+  }
+}
+
 function reportFromRow(r: Record<string, unknown>): ReportRecord {
   return {
     id: String(r.id),
@@ -318,6 +336,7 @@ function reportFromRow(r: Record<string, unknown>): ReportRecord {
     entity: entityFromJson(r.entity_json),
     filedAfter: r.filed_after === null || r.filed_after === undefined ? null : Number(r.filed_after),
     gameId: r.game_id === null || r.game_id === undefined ? null : String(r.game_id),
+    ...activityCheckFromJson(r.activity_check),
     handoffAt: r.handoff_at === null || r.handoff_at === undefined ? null : Number(r.handoff_at),
     handoffBy: r.handoff_by === null || r.handoff_by === undefined ? null : String(r.handoff_by),
     escalatedTo: r.escalated_to === 'senior' || r.escalated_to === 'owner' ? r.escalated_to : null,

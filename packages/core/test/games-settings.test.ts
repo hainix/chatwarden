@@ -30,7 +30,7 @@ const throwsAt = (fn: () => unknown, path: string): void => {
 
 describe('defaults', () => {
   it('a profile with no games section gets minPeople 2, blipMs 15 s, no kinds, no reasons, signals on', () => {
-    expect(resolveGames(undefined)).toEqual({ minPeople: 2, blipMs: 15_000, kinds: {}, reasons: {}, signals: true });
+    expect(resolveGames(undefined)).toEqual({ minPeople: 2, blipMs: 15_000, idleMs: 60_000, minCheckMs: 300_000, kinds: {}, reasons: {}, signals: true });
     expect(GAME_MIN_PEOPLE_DEFAULT).toBe(2);
     expect(GAME_BLIP_MS_DEFAULT).toBe(15_000);
   });

@@ -27,6 +27,20 @@ export const DEFAULT_REPORT_FLOW: ReportFlow = 'one_tap';
 /** The default thank-you shown to the reporter. */
 export const DEFAULT_REPORT_THANKS = "Thanks for the report. We'll look into it.";
 
+/**
+ * A check a reason can ask for (`ReportReason.check`): the kit compares the report with what the game's record witnessed and stores the finding with the report. Only `'activity'` exists: whether the
+ * person reported for leaving or going AFK kept the table waiting, was away, or left (see `ActivityCheck`).
+ */
+export type ReportCheck = 'activity';
+
+/** Every check, in the order a settings screen lists them. */
+export const REPORT_CHECKS: readonly ReportCheck[] = ['activity'];
+
+/** Is this a check a reason can ask for? */
+export function isReportCheck(v: unknown): v is ReportCheck {
+  return typeof v === 'string' && (REPORT_CHECKS as readonly string[]).includes(v);
+}
+
 /** The most reasons a profile may list. */
 export const MAX_REPORT_REASONS = 20;
 /** The longest reason id, label, hint, group and thank-you, in characters. */
@@ -97,6 +111,11 @@ export interface ReportReasonInput {
    * `other` and a reason of your own have none, which reads as neutral. `null` says "none" on purpose, also for a built-in id. A staff-side field: a player never reads it.
    */
   evidence?: EvidenceKind | null;
+  /**
+   * A check of the report against the game's record, made once when the report is filed and stored with it: `'activity'` (see {@link ReportCheck}). The built-in `afk` reason has it; a reason of your own
+   * has none unless it asks. `null` says "none" on purpose, also for `afk`. A staff-side field: a player never reads it.
+   */
+  check?: ReportCheck | null;
 }
 
 /** One reason with every field filled in. */
@@ -116,6 +135,8 @@ export interface ReportReason {
   showResources: boolean;
   /** What a report under this reason is evidence of; absent or `null` is neutral (see {@link ReportReasonInput.evidence}). */
   evidence?: EvidenceKind | null;
+  /** The check a report under this reason gets when it is filed (see {@link ReportReasonInput.check}); absent or `null` is none. */
+  check?: ReportCheck | null;
 }
 
 /** The reporting settings as you write them: every field is optional and defaulted. */
@@ -175,7 +196,7 @@ const reason = (
   group: string,
   rules: number[],
   asksNote = false,
-  extra: { urgent?: boolean; showResources?: boolean; enabled?: boolean; evidence?: EvidenceKind } = {},
+  extra: { urgent?: boolean; showResources?: boolean; enabled?: boolean; evidence?: EvidenceKind; check?: ReportCheck } = {},
 ): ReportReason => ({
   id,
   label,
@@ -188,6 +209,7 @@ const reason = (
   thanks: null,
   showResources: extra.showResources ?? false,
   ...(extra.evidence === undefined ? {} : { evidence: extra.evidence }),
+  ...(extra.check === undefined ? {} : { check: extra.check }),
 });
 
 /**
@@ -219,7 +241,7 @@ export const DEFAULT_REPORT_REASONS: readonly Readonly<ReportReason>[] = Object.
     }),
     reason('cheating', 'Cheating', 'Cheating or exploiting a bug', 'Gameplay', [5], false, { evidence: 'play' }),
     reason('griefing', 'Throwing or griefing', 'Losing on purpose or ruining the game', 'Gameplay', [6], false, { evidence: 'play' }),
-    reason('afk', 'Leaving or AFK', 'Leaving the game or not playing', 'Gameplay', [6], false, { evidence: 'play' }),
+    reason('afk', 'Leaving or AFK', 'Leaving the game or not playing', 'Gameplay', [6], false, { evidence: 'play', check: 'activity' }),
     reason(OTHER_REASON_ID, 'Something else', 'Anything else you want us to look at', '', [], true),
   ].map((r) => Object.freeze({ ...r, rules: Object.freeze([...r.rules]) as unknown as number[] })),
 );
@@ -263,6 +285,13 @@ export function evidenceOfReason(reasons: readonly ReportReason[], id: string | 
   if (id === null) return undefined;
   const kind = findReason(reasons, id)?.evidence;
   return isEvidenceKind(kind) ? kind : undefined;
+}
+
+/** The check a reason asks for (an old alias included), or undefined for none: an unknown reason, a reason with no check, an explicit `null`, a value that is no check. */
+export function checkOfReason(reasons: readonly ReportReason[], id: string | null): ReportCheck | undefined {
+  if (id === null) return undefined;
+  const check = findReason(reasons, id)?.check;
+  return isReportCheck(check) ? check : undefined;
 }
 
 /**
@@ -370,6 +399,11 @@ export function fillReporting(value: unknown): unknown {
       if (!Object.hasOwn(filled, 'evidence')) {
         const known = typeof filled['id'] === 'string' ? DEFAULT_REPORT_REASONS.find((d) => d.id === filled['id']) : undefined;
         if (known?.evidence !== undefined) filled['evidence'] = known.evidence;
+      }
+      // The same for the check: a stored list that names `afk` without one gets the built-in's; an explicit `null` stays, and a reason of your own has none unless it asks.
+      if (!Object.hasOwn(filled, 'check')) {
+        const known = typeof filled['id'] === 'string' ? DEFAULT_REPORT_REASONS.find((d) => d.id === filled['id']) : undefined;
+        if (known?.check !== undefined) filled['check'] = known.check;
       }
       return filled;
     });

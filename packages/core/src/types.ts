@@ -839,6 +839,11 @@ export interface StoredReport {
    * null (no game, or a report filed before 0.4.0). A report that cites a game keeps the record `retention.citedGamesMs` from the filing. A store returns it on every record.
    */
   gameId?: string | null;
+  /**
+   * The activity check made when the report was filed (see {@link ActivityCheck}): present only for a report under a reason with `check: 'activity'`, and then always (a report with no game carries
+   * `unclear` / `no_game`). Computed once, never recomputed. Omitted reads as none. A store returns it on the record when it has one.
+   */
+  activityCheck?: ActivityCheck | null;
   status: 'open';
 }
 
@@ -878,12 +883,17 @@ export type GameEventInput =
   | { kind: 'vote_started'; vote?: string; starter: string; target: string; reason?: string; voters: string[] }
   | { kind: 'ballot'; vote?: string; seat: string; allow: boolean }
   | { kind: 'vote_ended'; vote?: string; result: 'passed' | 'failed' | 'cancelled' | 'void'; reason?: string }
-  | { kind: 'custom'; id: string; seat?: string; by?: string | null };
+  | { kind: 'custom'; id: string; seat?: string; by?: string | null }
+  | { kind: 'idle'; seat: string; ms: number; connected?: boolean };
 
 /**
  * An event as a game record keeps it: the input and the time (`at`, epoch ms), and what the kit adds where it helps a reader. `connected` (on `out` and `removed`) is whether the seat was connected;
  * `standing` (on `removed` and `vote_started`) the seats of the people not out, removed or bot-played as things stand once the event is in (so a removed seat is not in it, a vote's target is); `snapshot` (on `removed` and `vote_started`) the id of a chat snapshot the kit took
  * then, or null when it could not; `awayMs` (on `reconnected`) how long the seat was away when that was longer than a blip. A null `by` and an absent `vote` or `reason` are left out of the stored event.
+ *
+ * An `idle` event says the table waited on the seat for `ms` (1 to 24 hours, a whole number of milliseconds): its `at` is the START of the stretch and its `connected` is always there: false when the seat
+ * was disconnected at any time during the stretch (the kit's own disconnect state when the game left it out). The kit stores one for each stretch it measured itself (`cw.games.waiting` / `acted`) that
+ * lasted at least `games.idleMs`; a game whose engine measures the stretch elsewhere notes it.
  */
 export type StoredGameEvent = GameEventInput & {
   at: number;
@@ -948,6 +958,11 @@ export interface GameRow {
   seats: GameSeatRow[];
   events: StoredGameEvent[];
   cut: boolean;
+  /**
+   * True when the game said, at `start`, that it tracks activity (`GameStart.activity`): only such a record can show that someone never kept the table waiting, because without tracking the absence of
+   * `idle` events proves nothing. Set once at the start; absent reads as false.
+   */
+  activity?: boolean;
 }
 
 /**
@@ -959,6 +974,12 @@ export interface GameStart {
   id?: string;
   at?: number;
   bots?: Array<{ seatId: string; handle: string }>;
+  /**
+   * True: this record tracks activity. The game then says whose input it waits on (`cw.games.waiting`) and when a seat acts (`cw.games.acted`), or notes the `idle` stretches its engine measured. Only a
+   * tracked record lets an activity check say that a report is not supported (no idle stretch is evidence only when the game was looking). Default false. Re-attaching a game that is already recorded
+   * keeps what it was started with.
+   */
+  activity?: boolean;
 }
 
 /** What `cw.games.list` takes. All optional; `limit` is held to 1..100 (default 50). `scope` is a staff scope (as `GameListQuery.scope`). A malformed field reads `[]`. */
@@ -986,8 +1007,44 @@ export interface StaffGameSeat {
   erased: boolean;
   /** How the seat ended for the holder now (`won`, `conceded`, `removed_vote`, `bot_left`, `played`...). */
   outcome: string;
+  /** What the record witnessed of the holder now's activity; absent for a bot's seat. Computed when read, never stored. */
+  activity?: SeatActivity;
   /** The people who sat here before the holder now, oldest first, with when each was replaced (canonical subjects). Absent when the chair never changed hands. Use `holderAt` to attribute an event. */
   held?: GameSeatHolder[];
+}
+
+/**
+ * What a record witnessed of one seat's holder, computed when it is read up to the end of the game (or now while it runs). `tracked` is the record's own flag (`GameStart.activity`). Idle stretches count only
+ * those of at least `games.idleMs`; `disconnects` and `awayMs` count the disconnects that outlasted a blip (a blip is folded away: `blips`); `playedMs` is the time they held the seat and played it:
+ * not out, not removed and not played by a bot.
+ */
+export interface SeatActivity {
+  tracked: boolean;
+  idleStretches: number;
+  longestIdleMs: number;
+  totalIdleMs: number;
+  disconnects: number;
+  awayMs: number;
+  blips: number;
+  playedMs: number;
+}
+
+/**
+ * What an activity check found (`reporting.reasons[].check: 'activity'`), computed once when the report is filed from the game record and stored with it: it is never recomputed. See
+ * `computeActivityCheck`. `verdict` is `supports` (the target kept the table waiting at least `games.idleMs`, was away that long, or went out by leaving, timing out or forfeiting), `contradicts` (the
+ * record tracked activity for at least `games.minCheckMs` of their play and none of that happened) or `unclear`. `why` is the strongest reason: `left` (also a forfeit) and `timed_out` (out), then `idle`,
+ * then `away`; `active` for `contradicts`; `not_tracked`, `too_short` and `no_game` for `unclear` (`no_game`: the report has no game, or the game has no seat of the target). The counts are the target's own,
+ * over the window: `idleStretches` and `longestIdleMs` of the stretches of at least `games.idleMs`, `awayMs` all the time they were disconnected past a blip, `playedMs` the time they played.
+ */
+export interface ActivityCheck {
+  verdict: 'supports' | 'contradicts' | 'unclear';
+  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+  idleStretches: number;
+  longestIdleMs: number;
+  awayMs: number;
+  playedMs: number;
+  /** The target's time in the game up to the filing (epoch ms): from their first stint's start to the filing time (live) or the room time (after the game). */
+  window: { from: number; to: number };
 }
 
 /** A game record as staff read it (`cw.games.get`): the seats with their people and how each ended, and the timeline, oldest first as it was noted. Staff only: it names people. */
