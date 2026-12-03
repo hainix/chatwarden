@@ -337,7 +337,9 @@ export interface ReportServiceDeps {
    * Store the seat's open idle stretch so far before a live report's activity check reads the record (`cw.games`'s open waits are in memory). Fenced: a failure is logged and the check goes on without it.
    * Without it a live check reads only what is stored.
    */
-  flushActivity?: (roomId: string, seat: string, gameId?: string) => boolean;
+  flushActivity?: (roomId: string, seat: string, gameId?: string) => number | null;
+  /** Did the seat answer, while still under `games.idleMs`, the wait that began at `since` (this process only)? What tells "they answered" from "the wait was lost" when a pending check settles. */
+  waitAnswered?: (gameId: string, seat: string, since: number) => boolean;
   /** The `games.idleMs`, `games.minCheckMs` and `games.settleMs` in force, read per call (the activity check). Defaults to the built-in 60 s, 5 minutes and 90 s. */
   activitySettings?: () => { idleMs: number; minCheckMs: number; settleMs: number };
 }
@@ -410,10 +412,12 @@ export class ReportService {
   private readonly currentGame: ReportServiceDeps['currentGame'];
   private readonly citedGamesMs: () => number;
   private readonly flushActivity: ReportServiceDeps['flushActivity'];
+  private readonly waitAnswered: ReportServiceDeps['waitAnswered'];
   private readonly activitySettings: NonNullable<ReportServiceDeps['activitySettings']>;
 
   constructor(deps: ReportServiceDeps) {
     this.flushActivity = deps.flushActivity;
+    this.waitAnswered = deps.waitAnswered;
     this.activitySettings = deps.activitySettings ?? ((): { idleMs: number; minCheckMs: number; settleMs: number } => ({ idleMs: GAME_IDLE_MS_DEFAULT, minCheckMs: GAME_MIN_CHECK_MS_DEFAULT, settleMs: GAME_IDLE_MS_DEFAULT + 30_000 }));
     this.flagCap = deps.flagCap ?? (() => FILTER_LIMITS.flagCapDefault);
     this.onSystemReport = deps.onSystemReport;
@@ -768,17 +772,21 @@ export class ReportService {
     const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
     if (gameId === null) return computeActivityCheck(null, target, now, settings, canonical);
     try {
-      let open = false;
+      let waitFrom: number | null = null;
       try {
-        open = this.flushActivity?.(roomId, seat, gameId) === true;
+        waitFrom = this.flushActivity?.(roomId, seat, gameId) ?? null;
       } catch (err) {
         this.warn('reports.activity_failed', { error: errName(err) });
       }
       const game = this.store.loadGame?.(gameId) ?? null;
       const { check, openAway } = analyseActivity(game, target, now, settings, canonical);
-      if (game === null || check.verdict === 'supports' || check.why === 'no_game' || typeof this.store.settleActivityCheck !== 'function') return check;
-      if (!(open || openAway || game.activity === 'engine')) return check;
-      return { ...check, verdict: 'pending', why: 'checking', settleAt: now + settings.settleMs };
+      if (game === null || check.verdict === 'supports' || check.why === 'no_game') return check;
+      if (!(waitFrom !== null || openAway || game.activity === 'engine')) return check;
+      // It could still change. A store that cannot settle it cannot be trusted to clear anyone on what is known now: unclear, never contradicts.
+      if (typeof this.store.settleActivityCheck !== 'function') return { ...check, verdict: 'unclear', why: 'not_tracked' };
+      const base = { ...check, verdict: 'pending' as const, why: 'checking' as const, settleAt: now + settings.settleMs };
+      if (waitFrom !== null) return { ...base, pendingFor: 'wait', waitFrom };
+      return { ...base, pendingFor: openAway ? 'away' : 'engine' };
     } catch (err) {
       this.warn('reports.activity_failed', { error: errName(err) });
       return null;
@@ -808,16 +816,27 @@ export class ReportService {
         if (game === null) result = computeActivityCheck(null, null, to, settings, canonical);
         else {
           const person = canonical(r.targetSubject);
+          const seats: string[] = [];
+          let stillOpen = false;
           for (const seat of game.seats) {
             if (seat.bot || seat.subject === null || canonical(seat.subject) !== person) continue;
+            seats.push(seat.seatId);
             try {
-              this.flushActivity?.(r.roomId, seat.seatId, game.id);
+              if (this.flushActivity?.(r.roomId, seat.seatId, game.id) != null) stillOpen = true;
             } catch (err) {
               this.warn('reports.activity_failed', { error: errName(err) });
             }
           }
           game = store.loadGame?.(game.id) ?? game;
           result = analyseActivity(game, person, to, settings, canonical, settleAt).check;
+          // The check waited for a wait the kit was measuring. If that wait is no longer open, was not stored and was not answered in this process (the room closed, a restart), nobody knows how long it
+          // lasted: a lost wait never clears the target.
+          if (c.pendingFor === 'wait' && result.verdict === 'contradicts' && typeof c.waitFrom === 'number' && !stillOpen) {
+            const from = c.waitFrom;
+            const stored = game.events.some((e) => e.kind === 'idle' && e.at === from && seats.includes(e.seat));
+            const answered = seats.some((s) => this.waitAnswered?.(game!.id, s, from) === true);
+            if (!stored && !answered) result = { ...result, verdict: 'unclear', why: 'not_tracked' };
+          }
         }
         if (store.settleActivityCheck(r.id, result)) return result;
       } catch (err) {

@@ -1058,6 +1058,13 @@ export interface ActivityCheck {
    * wait or an open disconnect at the filing, or the game's engine measures and may report late. Settling recomputes with the SAME window and counts what arrived since, once; a settled check has no `settleAt`.
    */
   settleAt?: number;
+  /**
+   * @internal Only on a `pending` check: why it is pending (`'wait'`: the kit was measuring an open wait of the target, `'away'`: an open disconnect, `'engine'`: the game's engine reports late). Staff
+   * tools must not read it; the settle does. A settled check has none.
+   */
+  pendingFor?: 'wait' | 'away' | 'engine';
+  /** @internal Only with `pendingFor: 'wait'`: when the open wait began (epoch ms), so the settle can tell a wait that was answered from one that was lost (the room closed, a restart). */
+  waitFrom?: number;
 }
 
 /** A game record as staff read it (`cw.games.get`): the seats with their people and how each ended, and the timeline, oldest first as it was noted. Staff only: it names people. */

@@ -57,6 +57,8 @@ describe('pending at the filing: an open wait', () => {
       playedMs: 10 * MIN + 59 * SEC,
       window: { from: NOW, to: filed },
       settleAt: filed + SETTLE,
+      pendingFor: 'wait',
+      waitFrom: filed - 59 * SEC,
     });
     expect(idles(w, g.id)).toEqual([]);
   });
@@ -373,13 +375,55 @@ describe('what never waits', () => {
     expect(stored(w, id)?.settleAt).toBeUndefined();
   });
 
-  it('a store that cannot settle never gets a pending check: the verdict is made at the filing', async () => {
-    const w = await kit();
-    const g = tracked(w, 'engine');
-    (w.store as unknown as { settleActivityCheck?: unknown }).settleActivityCheck = undefined;
-    w.clock.t += 10 * MIN;
-    const id = idOf(await live(w, g.room));
-    expect(stored(w, id)).toMatchObject({ verdict: 'contradicts' });
+  describe('a store that cannot settle: never pending, and never contradicts what would have waited', () => {
+    const cannot = (w: K): void => void ((w.store as unknown as { settleActivityCheck?: unknown }).settleActivityCheck = undefined);
+    const final = (c: ActivityCheck | undefined): void => {
+      expect(c).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+      expect(c?.settleAt).toBeUndefined();
+      expect(c?.pendingFor).toBeUndefined();
+      expect(c?.waitFrom).toBeUndefined();
+    };
+
+    it('an engine-measured game: unclear, not_tracked, with the counts of the filing', async () => {
+      const w = await kit();
+      const g = tracked(w, 'engine');
+      cannot(w);
+      w.clock.t += 10 * MIN;
+      const id = idOf(await live(w, g.room));
+      final(stored(w, id));
+      expect(stored(w, id)).toMatchObject({ playedMs: 10 * MIN, window: { from: NOW } });
+    });
+
+    it('an open wait of 20 s', async () => {
+      const w = await kit();
+      const g = tracked(w);
+      cannot(w);
+      w.clock.t += 10 * MIN;
+      w.cw.games.waiting(g.room, ['p2']);
+      w.clock.t += 20 * SEC;
+      final(stored(w, idOf(await live(w, g.room))));
+    });
+
+    it('an open disconnect of 10 s', async () => {
+      const w = await kit();
+      const g = tracked(w);
+      cannot(w);
+      w.clock.t += 10 * MIN;
+      note(w, g, { kind: 'disconnected', seat: 'p2' });
+      w.clock.t += 10 * SEC;
+      final(stored(w, idOf(await live(w, g.room))));
+    });
+
+    it('what is not open still gets its verdict: a kit game with nothing open contradicts, one that supports supports', async () => {
+      const w = await kit();
+      const g = tracked(w);
+      cannot(w);
+      w.clock.t += 10 * MIN;
+      expect(stored(w, idOf(await live(w, g.room)))).toMatchObject({ verdict: 'contradicts' });
+      const h = tracked(w, 'engine');
+      note(w, h, { kind: 'out', seat: 'p2', reason: 'left' });
+      expect(stored(w, idOf(await live(w, h.room)))).toMatchObject({ verdict: 'supports', why: 'left' });
+    });
   });
 
   it('a report after the game (the game form) is never pending, even for an engine-measured game or an open disconnect', async () => {
@@ -399,6 +443,134 @@ describe('what never waits', () => {
     w2.cw.games.end(h.room);
     const res2 = await w2.cw.reports.submitAfter({ gameId: h.id, reporter: { subject: h.subjects.p1! }, targetSeat: 'p2', reason: 'afk' } as never);
     expect(stored(w2, idOf(res2))).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+});
+
+describe('a wait lost before the settle never clears the player', () => {
+  async function waitAt(over: Record<string, unknown> = {}, seconds = 30) {
+    const w = await kit(over);
+    const g = tracked(w);
+    w.clock.t += 10 * MIN;
+    w.cw.games.waiting(g.room, ['p2']);
+    const started = w.clock.t;
+    w.clock.t += seconds * SEC;
+    const filed = w.clock.t;
+    const id = idOf(await live(w, g.room));
+    return { w, g, id, filed, started };
+  }
+
+  it('the pending check says why it is pending and where the wait began; a settled one carries neither', async () => {
+    const { w, id, filed, started } = await waitAt();
+    expect(stored(w, id)).toMatchObject({ verdict: 'pending', pendingFor: 'wait', waitFrom: started });
+    w.clock.t = filed + SETTLE;
+    const settled = read(w, id)!;
+    expect(settled).not.toHaveProperty('pendingFor');
+    expect(settled).not.toHaveProperty('waitFrom');
+    expect(stored(w, id)).not.toHaveProperty('pendingFor');
+  });
+
+  it('an open disconnect is pendingFor away, and an engine-measured game pendingFor engine', async () => {
+    const w = await kit();
+    const g = tracked(w);
+    w.clock.t += 10 * MIN;
+    note(w, g, { kind: 'disconnected', seat: 'p2' });
+    w.clock.t += 10 * SEC;
+    const a = stored(w, idOf(await live(w, g.room)));
+    expect(a).toMatchObject({ verdict: 'pending', pendingFor: 'away' });
+    expect(a).not.toHaveProperty('waitFrom');
+    const e = tracked(w, 'engine');
+    w.clock.t += 10 * MIN;
+    const b = stored(w, idOf(await live(w, e.room)));
+    expect(b).toMatchObject({ verdict: 'pending', pendingFor: 'engine' });
+    expect(b).not.toHaveProperty('waitFrom');
+  });
+
+  it('the room closed before the settle, the wait still short: unclear, not_tracked (never contradicts)', async () => {
+    const { w, g, id, filed } = await waitAt();
+    w.cw.rooms.close(g.room);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+    expect(stored(w, id)?.verdict).toBe('unclear');
+  });
+
+  it('a restart before the settle (a fresh kit over the same store): unclear, not_tracked', async () => {
+    const { w, id, filed } = await waitAt();
+    const w2 = await gworld({}, w.store);
+    w2.clock.t = filed + SETTLE;
+    const c = (w2.cw.reports.get(id) as { activityCheck?: ActivityCheck } | null)?.activityCheck;
+    expect(c).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+  });
+
+  it('the game ended before the settle with the wait still short: unclear, not_tracked', async () => {
+    const { w, g, id, filed } = await waitAt();
+    w.cw.games.end(g.room);
+    expect(idles(w, g.id)).toEqual([]);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+  });
+
+  it('the room closed after the wait passed idleMs: the stretch is stored then and the check settles to supports', async () => {
+    const { w, g, id, filed, started } = await waitAt({}, 59);
+    w.clock.t += 10 * SEC;
+    w.cw.rooms.close(g.room);
+    expect(idles(w, g.id)).toEqual([{ kind: 'idle', seat: 'p2', ms: 69 * SEC, connected: true, at: started }]);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'supports', why: 'idle', idleStretches: 1, longestIdleMs: 69 * SEC });
+  });
+
+  it('the game ended after the wait passed idleMs: stored at the end, settles to supports', async () => {
+    const { w, g, id, filed } = await waitAt({}, 59);
+    w.clock.t += 10 * SEC;
+    w.cw.games.end(g.room);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'supports', why: 'idle' });
+  });
+
+  it('the wait ended because the seat answered (acted) while still short: it settles to contradicts, as before', async () => {
+    const { w, g, id, filed } = await waitAt();
+    w.clock.t += 5 * SEC;
+    w.cw.games.acted(g.room, 'p2');
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('the wait ended because the table moved on to another seat while still short: contradicts', async () => {
+    const { w, g, id, filed } = await waitAt();
+    w.clock.t += 5 * SEC;
+    w.cw.games.waiting(g.room, ['p3']);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('the wait still open at the settle is flushed as before', async () => {
+    const { w, id, filed } = await waitAt();
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'supports', why: 'idle' });
+  });
+
+  it('a lost wait does not hide what supports the report: a stored idle stretch or a left seat still supports', async () => {
+    const { w, g, id, filed } = await waitAt();
+    w.cw.rooms.close(g.room);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)?.verdict).toBe('unclear');
+    const x = await waitAt();
+    x.w.clock.t += SEC;
+    x.w.cw.games.note(x.g.room, { kind: 'out', seat: 'p2', reason: 'left' });
+    x.w.cw.rooms.close(x.g.room);
+    x.w.clock.t = x.filed + SETTLE;
+    // the out came after the filing: not in the window, so it cannot clear them either
+    expect(read(x.w, x.id)?.verdict).toBe('unclear');
+  });
+
+  it('an away or engine pending check is not affected by the rule', async () => {
+    const w = await kit();
+    const g = tracked(w, 'engine');
+    w.clock.t += 10 * MIN;
+    const filed = w.clock.t;
+    const id = idOf(await live(w, g.room));
+    w.cw.rooms.close(g.room);
+    w.clock.t = filed + SETTLE;
+    expect(read(w, id)).toMatchObject({ verdict: 'contradicts' });
   });
 });
 

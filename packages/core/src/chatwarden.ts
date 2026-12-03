@@ -1683,6 +1683,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     citedGamesMs: () => retentionPolicy.citedGamesMs ?? RETENTION_DEFAULTS.citedGamesMs,
     // The activity check of a live report stores the target's open idle stretch first (the facade's `games` is built later, and only asked when a report is filed).
     flushActivity: (roomId, seat, gameId) => games.flushActivity(roomId, seat, gameId),
+    waitAnswered: (gameId, seat, since) => games.waitAnswered(gameId, seat, since),
     activitySettings: () => policy.profileNow().games,
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),

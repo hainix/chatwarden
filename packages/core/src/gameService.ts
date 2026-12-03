@@ -75,8 +75,12 @@ export interface GameRuntime {
   waiting(roomId: string, seats: string[]): void;
   /** The seat acted: its wait, if any, is over. */
   acted(roomId: string, seat: string): void;
-  /** Store the seat's open stretch so far (when it is long enough) and keep measuring from now: a report is being filed. */
-  flushActivity(roomId: string, seat: string, gameId?: string): boolean;
+  /**
+   * Store the seat's open stretch so far (when it is long enough) and keep measuring from now: a report is being filed. Answers when the wait that is still open began, or null when the table is not waiting on the seat.
+   */
+  flushActivity(roomId: string, seat: string, gameId?: string): number | null;
+  /** Did the seat answer a wait that began at `since` (it acted, or the table moved on to others) while it was still shorter than `games.idleMs`? Only this process knows. */
+  waitAnswered(gameId: string, seat: string, since: number): boolean;
   /** The room is closed: forget its current game in this process (the record stays, not ended). */
   forgetRoom(roomId: string): void;
 }
@@ -241,6 +245,8 @@ export class GameService implements GameRuntime {
   private readonly currentOf = new Map<string, string>();
   /** The room's open waits in this process: which game, whether it tracks activity, and when the table started waiting on each seat. */
   private readonly stretches = new Map<string, Stretches>();
+  /** The short waits (under `idleMs`) the seat itself ended in this process, by game, seat and start: they stored nothing, and this is how a report can tell "they answered" from "the wait was lost". Bounded. */
+  private readonly answered = new Set<string>();
   private readonly warns = new Map<string, ThrottledWarn>();
   private readonly signalWarn: ThrottledWarn;
 
@@ -468,8 +474,19 @@ export class GameService implements GameRuntime {
   }
 
   forgetRoom(roomId: string): void {
+    const waits = this.stretches.get(roomId);
     this.currentOf.delete(roomId);
     this.stretches.delete(roomId);
+    // The room is gone, so nobody can answer any more: what the table waited on for idleMs or more is kept in the record, shorter waits are dropped (and are not "answered").
+    try {
+      this.flushAll(roomId, waits, this.deps.clock.now());
+    } catch {
+      // Never out of `rooms.close`.
+    }
+  }
+
+  waitAnswered(gameId: string, seat: string, since: number): boolean {
+    return this.answered.has(`${gameId} ${seat} ${since}`);
   }
 
   // --- activity -------------------------------------------------------------------------------------------------
@@ -483,7 +500,7 @@ export class GameService implements GameRuntime {
       if (want === null) return;
       this.markWaited(st);
       const now = this.deps.clock.now();
-      for (const seat of [...st.since.keys()]) if (!want.has(seat)) this.endStretch(roomId, st, seat, now);
+      for (const seat of [...st.since.keys()]) if (!want.has(seat)) this.endStretch(roomId, st, seat, now, true);
       for (const seat of want) if (!st.since.has(seat)) st.since.set(seat, now);
     } catch {
       // The game path never throws.
@@ -495,30 +512,30 @@ export class GameService implements GameRuntime {
       if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return;
       const st = this.stretches.get(roomId);
       if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || !st.since.has(seat)) return;
-      this.endStretch(roomId, st, seat, this.deps.clock.now());
+      this.endStretch(roomId, st, seat, this.deps.clock.now(), true);
     } catch {
       // The game path never throws.
     }
   }
 
-  flushActivity(roomId: string, seat: string, gameId?: string): boolean {
+  flushActivity(roomId: string, seat: string, gameId?: string): number | null {
     try {
-      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return false;
+      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return null;
       const st = this.stretches.get(roomId);
-      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || (gameId !== undefined && st.gameId !== gameId)) return false;
+      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || (gameId !== undefined && st.gameId !== gameId)) return null;
       const since = st.since.get(seat);
-      if (since === undefined) return false;
+      if (since === undefined) return null;
       const now = this.deps.clock.now();
       // A stretch that has not reached idleMs yet is left running whole (it may still be one); a long one is stored and what remains is measured from now.
       // Flushing can therefore split one long wait into two stored events: that only changes how many stretches a display counts, never whether the seat kept the table waiting.
       if (now - since >= this.deps.settings().idleMs) {
-        this.endStretch(roomId, st, seat, now);
+        this.endStretch(roomId, st, seat, now, false);
         st.since.set(seat, now);
       }
-      // True while the table is still waiting on the seat: what a report filed now cannot know yet.
-      return st.since.has(seat);
+      // While the table is still waiting on the seat: what a report filed now cannot know yet. It began at `since`, or at the flush when what came before was stored.
+      return st.since.get(seat) ?? null;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -535,19 +552,28 @@ export class GameService implements GameRuntime {
   }
 
   /** The table is done waiting on this seat at `at`: store the stretch when it lasted `games.idleMs` or more. A store failure is logged by class and the stretch is lost. */
-  private endStretch(roomId: string, st: Stretches, seat: string, at: number): void {
+  private endStretch(roomId: string, st: Stretches, seat: string, at: number, answered: boolean): void {
     const since = st.since.get(seat);
     st.since.delete(seat);
     if (since === undefined) return;
     const ms = at - since;
-    if (!(ms >= this.deps.settings().idleMs)) return;
+    if (!(ms >= this.deps.settings().idleMs)) {
+      // The seat itself ended a short wait (it acted, or the table moved on to others): remembered, so a report that was waiting on it can settle as "answered". A game or room ending is not an answer.
+      if (answered) this.rememberAnswered(st.gameId, seat, since);
+      return;
+    }
     this.fenced('idle', false, () => this.noteInto(roomId, st.gameId, { kind: 'idle', seat, ms, connected: undefined } as Fields, 'idle', since));
   }
 
   /** End every open wait of a game that is over, at `at`. */
   private flushAll(roomId: string, st: Stretches | undefined, at: number): void {
     if (st === undefined || !st.tracked) return;
-    for (const seat of [...st.since.keys()]) this.endStretch(roomId, st, seat, at);
+    for (const seat of [...st.since.keys()]) this.endStretch(roomId, st, seat, at, false);
+  }
+
+  private rememberAnswered(gameId: string, seat: string, since: number): void {
+    this.answered.add(`${gameId} ${seat} ${since}`);
+    if (this.answered.size > 2000) this.answered.delete(this.answered.values().next().value as string);
   }
 
   // --- note -----------------------------------------------------------------------------------------------------
@@ -580,9 +606,10 @@ export class GameService implements GameRuntime {
     try {
       const st = this.stretches.get(roomId);
       if (st === undefined || !st.tracked || typeof seat !== 'string' || !st.since.has(seat)) return;
-      if (ENDS_WAIT.includes(kind)) this.endStretch(roomId, st, seat, at);
+      // A seat going out, being removed or taken over by a bot, or a new person in the chair, ends the wait but is not an answer: a short wait it cut off never clears anyone.
+      if (ENDS_WAIT.includes(kind)) this.endStretch(roomId, st, seat, at, false);
       else if (kind === 'joined') {
-        this.endStretch(roomId, st, seat, at);
+        this.endStretch(roomId, st, seat, at, false);
         st.since.set(seat, at);
       }
     } catch {

@@ -22,7 +22,8 @@ export function createInertGames(logger: Logger | undefined, why: 'store' | 'mod
     list: () => (say(), []),
     waiting: () => undefined,
     acted: () => undefined,
-    flushActivity: () => false,
+    flushActivity: () => null,
+    waitAnswered: () => false,
     forgetRoom: () => undefined,
   };
 }

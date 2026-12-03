@@ -344,14 +344,53 @@ describe('what ends a stretch besides acting', () => {
     expect(idles(t)).toHaveLength(1);
   });
 
-  it('rooms.close drops the stretches: nothing is written for them, the record stays open', async () => {
+  it('rooms.close stores the waits that reached idleMs, drops the shorter ones, and leaves the record open', async () => {
+    const t = await tracked();
+    t.w.cw.games.waiting(t.room, ['p1']);
+    t.w.clock.t += 40 * SEC;
+    t.w.cw.games.waiting(t.room, ['p1', 'p2']);
+    t.w.clock.t += 50 * SEC;
+    t.w.cw.rooms.close(t.room);
+    expect(idles(t)).toEqual([{ kind: 'idle', seat: 'p1', ms: 90 * SEC, connected: true, at: NOW }]);
+    t.w.cw.games.acted(t.room, 'p1');
+    expect(idles(t)).toHaveLength(1);
+    expect(t.w.row(t.id).endedAt).toBeNull();
+  });
+
+  it('rooms.close with a wait of idleMs - 1 stores nothing, and with exactly idleMs stores it', async () => {
+    const a = await tracked();
+    a.w.cw.games.waiting(a.room, ['p1']);
+    a.w.clock.t += IDLE - 1;
+    a.w.cw.rooms.close(a.room);
+    expect(idles(a)).toEqual([]);
+    const b = await tracked();
+    b.w.cw.games.waiting(b.room, ['p1']);
+    b.w.clock.t += IDLE;
+    b.w.cw.rooms.close(b.room);
+    expect(idles(b).map((e) => e.ms)).toEqual([IDLE]);
+  });
+
+  it('rooms.close of a room with no game, an untracked game or an engine-measured one writes nothing and never throws', async () => {
+    const w = await gworld();
+    expect(() => w.cw.rooms.close('nowhere')).not.toThrow();
+    const g = w.game(2);
+    w.cw.games.waiting(g.room, ['p1']);
+    w.clock.t += 5 * MIN;
+    expect(() => w.cw.rooms.close(g.room)).not.toThrow();
+    expect(w.row(g.id).events).toEqual([]);
+  });
+
+  it('a store that fails while the room closes does not throw out of close', async () => {
     const t = await tracked();
     t.w.cw.games.waiting(t.room, ['p1']);
     t.w.clock.t += 5 * MIN;
-    t.w.cw.rooms.close(t.room);
-    t.w.cw.games.acted(t.room, 'p1');
-    expect(t.w.row(t.id).events).toEqual([]);
-    expect(t.w.row(t.id).endedAt).toBeNull();
+    const store = t.w.store as unknown as { updateGame: (...a: unknown[]) => unknown };
+    const orig = store.updateGame.bind(store);
+    store.updateGame = () => {
+      throw new Error('disk full');
+    };
+    expect(() => t.w.cw.rooms.close(t.room)).not.toThrow();
+    store.updateGame = orig;
   });
 
   it('a start that re-attaches the game after a restart begins with no open stretch', async () => {
@@ -363,11 +402,12 @@ describe('what ends a stretch besides acting', () => {
     t.w.cw.rooms.seat(t.room, 'p2', { clientKey: 'k-back-2' }, 'Vlemmo');
     expect(t.w.cw.games.start(t.room, { id: t.id, activity: true })).toBe(t.id);
     t.w.cw.games.acted(t.room, 'p1');
-    expect(t.w.row(t.id).events).toEqual([]);
+    // the wait that was open at the close was stored then, and acting now adds nothing
+    expect(idles(t).map((e) => e.ms)).toEqual([5 * MIN]);
     t.w.cw.games.waiting(t.room, ['p1']);
     t.w.clock.t += 2 * MIN;
     t.w.cw.games.acted(t.room, 'p1');
-    expect(idles(t).map((e) => e.ms)).toEqual([2 * MIN]);
+    expect(idles(t).map((e) => e.ms)).toEqual([5 * MIN, 2 * MIN]);
   });
 });
 
