@@ -741,5 +741,194 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(s.exportSubjects(['s_game_a']).games ?? []).toEqual([]);
       });
     });
+
+    // A chair that changed hands: the seat row names the person in it now, and `held` keeps the people who sat there before (with the time they were replaced), so the one who was reported
+    // for leaving is still found, exported and erasable. Every subject that ever held a seat is in the lookup.
+    describe('seat history (held)', () => {
+      const A_HELD = { subject: 's_game_a', handle: 'AHandle', until: NOW + 3 * MIN };
+      const history = (id: string, over: Partial<GameRow> = {}): GameRow =>
+        game(id, {
+          startedAt: NOW + MIN,
+          seats: [person('p1', 'BHandle', 's_game_b', { held: [{ ...A_HELD }] }), person('p2', 'CHandle', 's_game_c')],
+          events: [
+            { kind: 'out', seat: 'p1', reason: 'left', at: NOW + 2 * MIN, connected: true },
+            { kind: 'joined', seat: 'p1', at: NOW + 3 * MIN },
+            { kind: 'removed', seat: 'p1', how: 'host', by: 'p2', at: NOW + 4 * MIN },
+          ],
+          ...over,
+        });
+      const seedHistory = async (s: Store): Promise<void> => {
+        await seedPeople(s);
+        games(s).insertGame(history('g-h'));
+      };
+
+      it('round-trips held on a seat, in order', () => {
+        const s = games(make());
+        const held = [A_HELD, { subject: null, handle: '[erased]', until: NOW + 3.5 * MIN }, { subject: 's_game_c', handle: 'CHandle', until: NOW + 3.6 * MIN }];
+        s.insertGame(game('g1', { seats: [person('p1', 'BHandle', 's_game_b', { held })] }));
+        expect(s.loadGame('g1')?.seats[0]).toEqual(person('p1', 'BHandle', 's_game_b', { held }));
+      });
+
+      it('a person who held a seat before is found, and so is the one who holds it now, once each', () => {
+        const s = games(make());
+        s.insertGame(history('g-h'));
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['g-h']);
+        expect(ids(s.listGamesBySubject('s_game_b'))).toEqual(['g-h']);
+        expect(ids(s.listGamesBySubject(['s_game_a', 's_game_b', 's_game_c']))).toEqual(['g-h']);
+        expect(s.listGamesBySubject('s_game_z')).toEqual([]);
+      });
+
+      it('a held entry with no subject (an erased person) is nobody to find', () => {
+        const s = games(make());
+        s.insertGame(game('g1', { seats: [person('p1', 'BHandle', 's_game_b', { held: [{ subject: null, handle: '[erased]', until: NOW }] })] }));
+        expect(ids(s.listGamesBySubject('s_game_b'))).toEqual(['g1']);
+        expect(s.listGames({})).toHaveLength(1);
+      });
+
+      it('a person who sat in the chair twice, or in two chairs, is listed once', () => {
+        const s = games(make());
+        s.insertGame(
+          game('g1', {
+            seats: [person('p1', 'AHandle', 's_game_a', { held: [{ subject: 's_game_a', handle: 'AHandle', until: NOW + MIN }, { subject: 's_game_b', handle: 'BHandle', until: NOW + 2 * MIN }] }), person('p2', 'AHandle', 's_game_a')],
+          }),
+        );
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['g1']);
+        expect(ids(s.listGamesBySubject('s_game_b'))).toEqual(['g1']);
+      });
+
+      it('keeps the lookup in step on update: a person pushed to held is still found, the new holder is found, and a held entry dropped is not', () => {
+        const s = games(make());
+        s.insertGame(game('g1', { seats: [person('p1', 'AHandle', 's_game_a'), person('p2', 'BHandle', 's_game_b')], events: [] }));
+        s.updateGame('g1', (row) => {
+          const seat = row.seats[0]!;
+          seat.held = [{ subject: seat.subject, handle: seat.handle, until: NOW + MIN }];
+          seat.subject = 's_game_c';
+          seat.handle = 'CHandle';
+          return row;
+        });
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['g1']);
+        expect(ids(s.listGamesBySubject('s_game_c'))).toEqual(['g1']);
+        s.updateGame('g1', (row) => {
+          delete row.seats[0]!.held;
+          return row;
+        });
+        expect(s.listGamesBySubject('s_game_a')).toEqual([]);
+        expect(ids(s.listGamesBySubject('s_game_c'))).toEqual(['g1']);
+      });
+
+      it('scope and the limit apply to a past holder as to anyone', () => {
+        const s = games(make());
+        s.insertGame(history('g-h', { scope: 'creator:alice' }));
+        expect(ids(s.listGamesBySubject('s_game_a', ['creator:alice']))).toEqual(['g-h']);
+        expect(s.listGamesBySubject('s_game_a', ['creator:bob'])).toEqual([]);
+        expect(s.listGamesBySubject('s_game_a', [])).toEqual([]);
+      });
+
+      it('the lookup goes with the game: a purge leaves no past holder to find', () => {
+        const s = games(make());
+        s.insertGame(history('g-h'));
+        expect(s.purgeGames(NOW + 30 * DAY)).toBe(1);
+        expect(s.listGamesBySubject('s_game_a')).toEqual([]);
+      });
+
+      it('an erase of the past holder blanks the held entry (handle [erased], no subject), keeps the time, the current holder and every event, and counts the game', async () => {
+        const s = make();
+        await seedHistory(s);
+        const counts = s.eraseSubjects(plan({ subjects: ['s_game_a'] }));
+        expect(counts.removed.game_records).toBe(1);
+        const g = games(s).loadGame('g-h')!;
+        expect(g.seats[0]).toEqual(person('p1', 'BHandle', 's_game_b', { held: [{ subject: null, handle: '[erased]', until: NOW + 3 * MIN }] }));
+        expect(g.seats[1]).toEqual(person('p2', 'CHandle', 's_game_c'));
+        expect(g.events).toEqual(history('g-h').events);
+        expect(games(s).listGamesBySubject('s_game_a')).toEqual([]);
+        expect(ids(games(s).listGamesBySubject('s_game_b'))).toEqual(['g-h']);
+        expect(s.exportSubjects(['s_game_a']).games ?? []).toEqual([]);
+      });
+
+      it('an erase of the past holder leaves no id and no handle of them in the store', async () => {
+        const s = make();
+        await seedHistory(s);
+        s.eraseSubjects(plan({ subjects: ['s_game_a'] }));
+        if (dump === undefined) return;
+        const all = dump(s);
+        expect(all).not.toContain('AHandle');
+        expect(all).not.toContain('s_game_a');
+        expect(all).toContain('BHandle');
+      });
+
+      it('an erase of the person in the chair now keeps the past holder, and a second erase of the past holder counts nothing', async () => {
+        const s = make();
+        await seedHistory(s);
+        expect(s.eraseSubjects(plan({ subjects: ['s_game_b'] })).removed.game_records).toBe(1);
+        const g = games(s).loadGame('g-h')!;
+        expect(g.seats[0]).toEqual({ seatId: 'p1', handle: '[erased]', subject: null, bot: false, erased: true, held: [A_HELD] });
+        expect(ids(games(s).listGamesBySubject('s_game_a'))).toEqual(['g-h']);
+        expect(s.eraseSubjects(plan({ subjects: ['s_game_a'] })).removed.game_records).toBe(1);
+        expect(s.eraseSubjects(plan({ subjects: ['s_game_a'] })).removed.game_records ?? 0).toBe(0);
+      });
+
+      it('one erase of a person who is both the past holder and the holder now counts the game once', async () => {
+        const s = make();
+        await seedPeople(s);
+        games(s).insertGame(game('g1', { seats: [person('p1', 'AHandle', 's_game_a', { held: [{ subject: 's_game_a', handle: 'AHandle', until: NOW + MIN }] })], events: [] }));
+        expect(s.eraseSubjects(plan()).removed.game_records).toBe(1);
+        expect(games(s).loadGame('g1')?.seats[0]).toEqual({ seatId: 'p1', handle: '[erased]', subject: null, bot: false, erased: true, held: [{ subject: null, handle: '[erased]', until: NOW + MIN }] });
+      });
+
+      it('a dry run counts the past holder and writes nothing', async () => {
+        const s = make();
+        await seedHistory(s);
+        const before = games(s).loadGame('g-h');
+        expect(s.eraseSubjects(plan({ subjects: ['s_game_a'], dryRun: true })).removed.game_records).toBe(1);
+        expect(games(s).loadGame('g-h')).toEqual(before);
+        expect(ids(games(s).listGamesBySubject('s_game_a'))).toEqual(['g-h']);
+      });
+
+      it('an export lists the games a past holder sat in: their seat and how it ended before they were replaced', async () => {
+        const s = make();
+        await seedHistory(s);
+        expect(s.exportSubjects(['s_game_a']).games).toEqual([{ startedAt: NOW + MIN, endedAt: null, seat: 'p1', outcome: 'left' }]);
+        expect(s.exportSubjects(['s_game_b']).games).toEqual([{ startedAt: NOW + MIN, endedAt: null, seat: 'p1', outcome: 'removed_host' }]);
+      });
+
+      it('a past holder nothing ended is exported as replaced; one removed before the swap says how', async () => {
+        const s = make();
+        await seedPeople(s);
+        games(s).insertGame(
+          game('g1', {
+            startedAt: NOW + MIN,
+            seats: [person('p1', 'BHandle', 's_game_b', { held: [{ subject: 's_game_a', handle: 'AHandle', until: NOW + 3 * MIN }, { subject: 's_game_c', handle: 'CHandle', until: NOW + 6 * MIN }] })],
+            events: [
+              { kind: 'joined', seat: 'p1', at: NOW + 3 * MIN },
+              { kind: 'removed', seat: 'p1', how: 'vote', at: NOW + 5 * MIN },
+              { kind: 'joined', seat: 'p1', at: NOW + 6 * MIN },
+            ],
+          }),
+        );
+        expect(s.exportSubjects(['s_game_a']).games?.map((g) => g.outcome)).toEqual(['replaced']);
+        expect(s.exportSubjects(['s_game_c']).games?.map((g) => g.outcome)).toEqual(['removed_vote']);
+        expect(s.exportSubjects(['s_game_b']).games?.map((g) => g.outcome)).toEqual(['played']);
+      });
+
+      it('an export of a person in both roles lists both entries, and an export of an alias set reads the held aliases', async () => {
+        const s = make();
+        await seedPeople(s);
+        await s.saveSubject({ id: 's_game_a2', createdAt: NOW - 100 * DAY, mergedInto: null });
+        await s.markMerged('s_game_a2', 's_game_a');
+        games(s).insertGame(game('g1', { startedAt: NOW + MIN, seats: [person('p1', 'AHandle', 's_game_a', { held: [{ subject: 's_game_a2', handle: 'A2', until: NOW + MIN }] })], events: [] }));
+        expect(s.exportSubjects(['s_game_a', 's_game_a2']).games?.map((g) => g.outcome)).toEqual(['played', 'replaced']);
+        expect(s.exportSubjects(['s_game_a2']).games?.map((g) => g.outcome)).toEqual(['replaced']);
+      });
+
+      it('the identity age-out keeps a person who only ever held a seat in a game record', async () => {
+        const s = make() as Store & { purgeIdleSubjects?: (before: number) => number };
+        if (typeof s.purgeIdleSubjects !== 'function') return;
+        await seedHistory(s);
+        await s.saveSubject({ id: 's_game_idle', createdAt: NOW - 100 * DAY, mergedInto: null });
+        // s_game_a, s_game_b and s_game_c are named by the record (a only as a past holder); the idle one is not
+        expect(s.purgeIdleSubjects(NOW - DAY)).toBe(1);
+        expect((await s.loadSubjects()).subjects.map((x) => x.id).sort()).toEqual(['s_game_a', 's_game_b', 's_game_c']);
+      });
+    });
   });
 }

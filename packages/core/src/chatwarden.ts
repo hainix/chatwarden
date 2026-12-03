@@ -1746,21 +1746,23 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   const signals = signalRef.service;
   // A build that left the service out (a browser page) hands back a module without it: the same inert answer.
   const games: GameRuntime =
-    gameModule === undefined || typeof (gameModule as { GameService?: unknown }).GameService !== 'function'
+    gameModule === undefined
       ? createInertGames(logger)
-      : new gameModule.GameService({
-          store,
-          clock,
-          logger,
-          enabled,
-          settings: () => policy.profileNow().games,
-          gamesMs: () => retentionPolicy.gamesMs ?? RETENTION_DEFAULTS.gamesMs,
-          roster,
-          canonical: (subject) => subjects.canonical(subject),
-          aliasesOf: (subject) => subjects.aliasesOf(subject),
-          snapshot: (roomId) => reports.snapshot(roomId),
-          ...(storeKeepsSignals(store) ? { signals: { record: (input: SignalInput) => signals.record(input) } } : {}),
-        });
+      : typeof (gameModule as { GameService?: unknown }).GameService !== 'function'
+        ? createInertGames(logger, 'module')
+        : new gameModule.GameService({
+            store,
+            clock,
+            logger,
+            enabled,
+            settings: () => policy.profileNow().games,
+            gamesMs: () => retentionPolicy.gamesMs ?? RETENTION_DEFAULTS.gamesMs,
+            roster,
+            canonical: (subject) => subjects.canonical(subject),
+            aliasesOf: (subject) => subjects.aliasesOf(subject),
+            snapshot: (roomId) => reports.snapshot(roomId),
+            ...(storeKeepsSignals(store) ? { signals: { record: (input: SignalInput) => signals.record(input) } } : {}),
+          });
   /** The sanction notices of a player's list with their signed appeal link, when one can be made. Fresh objects; any other notice is passed through untouched. */
   const withAppealUrls = (list: PlayerNotice[]): PlayerNotice[] => {
     // One link per notice id for this call only (a list that names a notice twice reads the store once for it); nothing is kept for the next call.

@@ -77,13 +77,13 @@ describe('migration 30: kit_games and kit_game_seats', () => {
     ]);
   });
 
-  it('a fresh database has kit_game_seats keyed by game and seat, with the subject', () => {
+  it('a fresh database has kit_game_seats keyed by game, seat and subject (everyone who ever held a seat has a row)', () => {
     const db = memDb();
     openStore({ db });
     expect(columns(db, 'kit_game_seats')).toEqual([
       { name: 'game_id', type: 'TEXT', notnull: 1, pk: 1 },
       { name: 'seat_id', type: 'TEXT', notnull: 1, pk: 2 },
-      { name: 'subject', type: 'TEXT', notnull: 1, pk: 0 },
+      { name: 'subject', type: 'TEXT', notnull: 1, pk: 3 },
     ]);
   });
 
@@ -225,12 +225,43 @@ describe('the store keeps games in the tables', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_game_seats').get()).toEqual({ n: 0 });
   });
 
-  it('a game written with a seat twice in one record does not break the seat table (the first wins)', () => {
+  it('a game written with the same person on a seat twice in one record keeps one row for the pair', () => {
     const db = memDb();
     const store = openStore({ db });
-    const dup = game('g1', { seats: [{ seatId: 'p1', handle: 'Fenrisk', subject: 's_a', bot: false }, { seatId: 'p1', handle: 'Tarvo', subject: 's_b', bot: false }] });
+    const dup = game('g1', { seats: [{ seatId: 'p1', handle: 'Fenrisk', subject: 's_a', bot: false }, { seatId: 'p1', handle: 'Tarvo', subject: 's_a', bot: false }] });
     expect(store.insertGame?.(dup)).toBe(true);
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_game_seats').get()).toEqual({ n: 1 });
+  });
+
+  it('kit_game_seats has a row for the person in a seat and one for each person who held it before; a held entry with no subject has none', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    store.insertGame?.(
+      game('g1', {
+        seats: [
+          {
+            seatId: 'p1',
+            handle: 'Fenrisk',
+            subject: 's_a',
+            bot: false,
+            held: [{ subject: 's_b', handle: 'Tarvo', until: NOW + 5 }, { subject: null, handle: '[erased]', until: NOW + 6 }, { subject: 's_a', handle: 'Fenrisk', until: NOW + 7 }, { subject: 's_c', handle: 'Quissel', until: NOW + 8 }],
+          },
+        ],
+      }),
+    );
+    expect(db.prepare('SELECT seat_id, subject FROM kit_game_seats ORDER BY subject').all()).toEqual([
+      { seat_id: 'p1', subject: 's_a' },
+      { seat_id: 'p1', subject: 's_b' },
+      { seat_id: 'p1', subject: 's_c' },
+    ]);
+    // an update that drops a held entry drops its row
+    store.updateGame?.('g1', (row) => {
+      row.seats[0]!.held = [{ subject: 's_b', handle: 'Tarvo', until: NOW + 5 }];
+      return row;
+    });
+    expect(db.prepare('SELECT subject FROM kit_game_seats ORDER BY subject').all()).toEqual([{ subject: 's_a' }, { subject: 's_b' }]);
+    expect(store.listGamesBySubject?.('s_c')).toEqual([]);
+    expect(plan(db, 'SELECT game_id FROM kit_game_seats WHERE subject = ?', 's_b')).toContain('kit_game_seats_by_subject');
   });
 
   it('lists through the indexes: the person lookup and the room list', () => {

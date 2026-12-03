@@ -58,6 +58,7 @@ export type {
   GameListQuery,
   GameListRequest,
   GameRow,
+  GameSeatHolder,
   GameSeatRow,
   GameStart,
   SeatOutReason,
@@ -299,7 +300,7 @@ export {
   missingSnapshotMethods,
   missingUrgentMethods,
 } from './storeCapability.js';
-export { gameSeatOutcome } from './gameOutcome.js';
+export { gameSeatOutcome, holderAt } from './gameOutcome.js';
 // Game records (0.4.0): the profile's `games` section (code only) and the id grammars `cw.games` checks. The service itself is loaded on demand (./gameService.js) and is not exported.
 export {
   GAME_BLIP_MS_DEFAULT,

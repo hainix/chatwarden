@@ -218,14 +218,14 @@ describe('joined', () => {
     expect(s.events().map((e) => e.kind)).toEqual(['joined']);
   });
 
-  it('a different person in a seat the record already has: still ONE row for that seat id, naming the person in the chair now', async () => {
+  it('a different person in a seat the record already has: still ONE row for that seat id, naming the person in the chair now and keeping the earlier one in held', async () => {
     const s = await started(2);
     const before = s.w.row(s.id).seats[1]!;
     s.w.cw.rooms.seat(s.room, 'p2', { clientKey: 'k-newcomer' }, 'Fenrisk');
     expect(s.note({ kind: 'joined', seat: 'p2' })).toBe(true);
     const seats = s.w.row(s.id).seats;
     expect(seats.map((x) => x.seatId)).toEqual(['p1', 'p2']);
-    expect(seats[1]).toEqual({ seatId: 'p2', handle: 'Fenrisk', subject: s.w.cw.rooms.subjectAt(s.room, 'p2'), bot: false });
+    expect(seats[1]).toEqual({ seatId: 'p2', handle: 'Fenrisk', subject: s.w.cw.rooms.subjectAt(s.room, 'p2'), bot: false, held: [{ subject: before.subject, handle: 'Vlemmo', until: NOW }] });
     expect(seats[1]!.subject).not.toBe(before.subject);
     expect(s.events()).toEqual([{ kind: 'joined', seat: 'p2', at: NOW }]);
   });

@@ -506,10 +506,14 @@ export class GameService implements GameRuntime {
           if (row.seats.length >= GAME_SEATS_MAX) return null;
           seatChange = () => void row.seats.push({ seatId: seat, handle, subject, bot: false });
         } else {
-          // One row per seat id. The same person again changes nothing; a bot's chair, or a different person in it, names the person in the chair now.
+          // One row per seat id. The same person again changes nothing; a bot's chair, or a different person in it, names the person in the chair now, and the person who sat there (an erased
+          // one included) moves to `held` with the time they were replaced, so they stay a person of the game. A bot from the start has no identity to keep.
           const same = !existing.bot && existing.subject === subject && (subject !== null || existing.handle === handle);
+          const before = { subject: existing.subject, handle: existing.handle };
+          const wasBot = existing.bot;
           seatChange = () => {
             if (!same) {
+              if (!wasBot) existing.held = [...(existing.held ?? []), { ...before, until: at }];
               existing.handle = handle;
               existing.subject = subject;
               existing.bot = false;
@@ -525,6 +529,8 @@ export class GameService implements GameRuntime {
         const seat = need(raw['seat']);
         const reason = raw['reason'];
         if (seat === null || typeof reason !== 'string' || !OUT_REASONS.includes(reason)) return null;
+        // The first ending of a seat wins: a replay, or a late `out` after a removal, changes nothing (a `joined` starts the seat again).
+        if (states.get(seat)!.ended) return null;
         ev = { kind: 'out', seat, reason: reason as SeatOutReason, at, connected: states.get(seat)!.connected };
         break;
       }
@@ -534,6 +540,7 @@ export class GameService implements GameRuntime {
         const by = optSeat(raw['by']);
         const reason = optReason(raw['reason']);
         if (seat === null || typeof how !== 'string' || !REMOVE_HOW.includes(how) || by === null || reason === null) return null;
+        if (states.get(seat)!.ended) return null;
         ev = {
           kind: 'removed',
           seat,
@@ -567,6 +574,11 @@ export class GameService implements GameRuntime {
         if (away <= settings.blipMs) {
           // A blip: the disconnect is deleted and counted, and nothing is added.
           row.events.splice(idx, 1);
+          // What was noted for this seat while it was away said it was not connected: it was a blip, so it was.
+          for (let i = idx; i < row.events.length; i += 1) {
+            const e = row.events[i]!;
+            if ('seat' in e && e.seat === seat && e.connected === false) e.connected = true;
+          }
           const s = seatOf(seat)!;
           s.blips = (s.blips ?? 0) + 1;
           return { row: this.touched(row, at), stored: true, signals };
@@ -759,6 +771,7 @@ export class GameService implements GameRuntime {
         won: s.won === true,
         erased: s.erased === true,
         outcome: gameSeatOutcome(row, s.seatId),
+        ...(s.held === undefined || s.held.length === 0 ? {} : { held: s.held.map((h) => ({ subject: h.subject === null ? null : this.deps.canonical(h.subject), handle: h.handle, until: h.until })) }),
       })),
       events: row.events,
     };

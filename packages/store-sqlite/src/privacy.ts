@@ -364,8 +364,14 @@ function eraseInTransaction(db: DatabaseSync, plan: ErasePlan, set: string[], bu
   // The seats of the person in a game record keep their place in the timeline, blanked: the handle becomes the marker and no subject is attached. Counted by game, under `game_records`.
   for (const r of db.prepare(GAMES_NAMING_SQL).all(setJ)) {
     const seats = parseJson<GameSeatRow[]>(r.seats_json, []);
-    if (!seats.some((s) => s.subject !== null && setSet.has(s.subject))) continue;
-    const next = seats.map((s) => (s.subject !== null && setSet.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s));
+    const named = (s: GameSeatRow): boolean => (s.subject !== null && setSet.has(s.subject)) || (s.held ?? []).some((h) => h.subject !== null && setSet.has(h.subject));
+    if (!seats.some(named)) continue;
+    // The person in a chair now is blanked as before; a person who held it before is blanked in `held` (the time they were replaced stays).
+    const next = seats.map((s) => {
+      const held = s.held?.map((h) => (h.subject !== null && setSet.has(h.subject) ? { subject: null, handle: ERASED_LINE, until: h.until } : h));
+      const now = s.subject !== null && setSet.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s;
+      return held === undefined ? now : { ...now, held };
+    });
     db.prepare(GAME_SCRUB_SQL).run(JSON.stringify(next), String(r.id));
     addCount(removed, 'game_records', 1);
   }
@@ -712,7 +718,11 @@ export function exportSubjects(db: DatabaseSync, transaction: <T>(fn: () => T) =
         const events = parseJson<StoredGameEvent[]>(r.events_json, []);
         const startedAt = num(r.started_at);
         const endedAt = r.ended_at === null ? null : num(r.ended_at);
-        return seats.filter((s) => s.subject !== null && setSet.has(s.subject)).map((s) => ({ startedAt, endedAt, seat: s.seatId, outcome: gameSeatOutcome({ seats, events }, s.seatId) }));
+        return seats.flatMap((s) => [
+          ...(s.subject !== null && setSet.has(s.subject) ? [{ startedAt, endedAt, seat: s.seatId, outcome: gameSeatOutcome({ seats, events }, s.seatId) }] : []),
+          // A person who sat there before the one in the chair now: how it ended for them before they were replaced.
+          ...(s.held ?? []).filter((h) => h.subject !== null && setSet.has(h.subject)).map((h) => ({ startedAt, endedAt, seat: s.seatId, outcome: gameSeatOutcome({ seats, events }, s.seatId, h.until) })),
+        ]);
       }).flat(),
       holds: { reports: holds },
       workflow: { comments: num(db.prepare(EXPORT_COMMENTS_SQL).get(setJ, setJ, setJ)?.n) },

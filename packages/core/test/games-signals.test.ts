@@ -71,11 +71,11 @@ describe('vote_removed', () => {
     expect(signalRowsOf(w.store)).toEqual([]);
   });
 
-  it('a person the vote removed twice in a day counts once (the per-source daily cap), and the note still succeeds', async () => {
+  it('a seat the vote removed twice is removed once: the replay is refused and records nothing', async () => {
     const s = await setup();
     s.note({ kind: 'vote_started', vote: 'a', starter: 'p1', target: 'p2', voters: [] });
     expect(s.note({ kind: 'removed', seat: 'p2', how: 'vote' })).toBe(true);
-    expect(s.note({ kind: 'removed', seat: 'p2', how: 'vote' })).toBe(true);
+    expect(s.note({ kind: 'removed', seat: 'p2', how: 'vote' })).toBe(false);
     expect(s.rows()).toHaveLength(1);
   });
 

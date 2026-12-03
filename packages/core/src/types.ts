@@ -902,6 +902,20 @@ export interface GameSeatRow {
   blips?: number;
   won?: true;
   erased?: true;
+  /**
+   * The people who sat in this chair before the one in it now, oldest first, each with `until` (epoch ms): when they were replaced (the `at` of the `joined` that replaced them). An event of this seat
+   * with `at < until` is theirs (see `holderAt`). Every subject here is findable like the holder now, exported and erased like it (the entry becomes `{ subject: null, handle: '[erased]', until }`).
+   * Absent while the chair never changed hands.
+   */
+  held?: GameSeatHolder[];
+}
+
+/** A person who held a seat before the one in it now (`GameSeatRow.held`): who, the handle they showed, and when they were replaced. A person who was erased has a null subject and the handle `[erased]`. */
+export interface GameSeatHolder {
+  subject: SubjectId | null;
+  handle: string;
+  /** Epoch ms: the person was replaced at this time. */
+  until: number;
 }
 
 /**
@@ -910,8 +924,8 @@ export interface GameSeatRow {
  * it never decreases. `cut` says later events were dropped at the cap. Carries subject ids and handles: staff channels only, never send to a player.
  *
  * Seat ids are UNIQUE within a record: `seats` holds one row per seat id, and every seat field of an event names one of them. When a chair changes hands (a `joined` event for a seat id the record
- * already has, and a different person in it) the row is kept and names the person in the chair now; the older person's `out` or `removed` stays in the timeline under the same seat id. A game that
- * wants both people findable gives the second one a seat id of their own.
+ * already has, and a different person in it) the row is kept and names the person in the chair now, and the earlier person moves to the row's `held` (with the time they were replaced), so they are
+ * still found, exported and erased as a person of the game; their `out` or `removed` stays in the timeline under the same seat id, and `holderAt(seat, at)` says whose it was.
  */
 export interface GameRow {
   id: string;
@@ -965,7 +979,10 @@ export interface StaffGameSeat {
   blips: number;
   won: boolean;
   erased: boolean;
+  /** How the seat ended for the holder now (`won`, `conceded`, `removed_vote`, `bot_left`, `played`...). */
   outcome: string;
+  /** The people who sat here before the holder now, oldest first, with when each was replaced (canonical subjects). Absent when the chair never changed hands. Use `holderAt` to attribute an event. */
+  held?: GameSeatHolder[];
 }
 
 /** A game record as staff read it (`cw.games.get`): the seats with their people and how each ended, and the timeline, oldest first as it was noted. Staff only: it names people. */

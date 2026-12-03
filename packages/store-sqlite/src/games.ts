@@ -3,14 +3,14 @@ import type { GameListQuery, GameRow, GameSeatRow, StoredGameEvent, SubjectId } 
 
 // Game records (migration 30, release 0.4.0): the SQL behind `insertGame`, `loadGame`, `updateGame`, `listGames`, `listGamesBySubject`, `purgeGames` and `citeGame`. Every statement uses plain `?`
 // placeholders and binds exactly as many values as it has; a list travels as ONE JSON array bound to `json_each(?)`. The functions run inside the store's own transaction (a savepoint), so a row and
-// its seat lookup (`kit_game_seats`, one row for each seat that holds a person) are written, rewritten and deleted together or not at all.
+// its seat lookup (`kit_game_seats`, one row for each person who ever held a seat) are written, rewritten and deleted together or not at all.
 
 const COLUMNS = 'id, room_id, scope, tags_json, started_at, ended_at, last_at, keep_until, seats_json, events_json, cut';
 const IN_ARG = '(SELECT value FROM json_each(?))';
 
 /** Insert one game; a taken id writes nothing and returns no row. Binds: id, room, scope, tags, started, ended, last, keep, seats, events, cut. */
 export const GAME_INSERT_SQL = `INSERT INTO kit_games (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`;
-/** The lookup row of one seat that holds a person; a seat id repeated in one record keeps its first. Binds: game, seat, subject. */
+/** The lookup row of one person who held a seat (the one in it now, or one of its `held`); the same person on the same seat twice is one row. Binds: game, seat, subject. */
 export const GAME_SEAT_INSERT_SQL = 'INSERT OR IGNORE INTO kit_game_seats (game_id, seat_id, subject) VALUES (?, ?, ?)';
 export const GAME_LOAD_SQL = `SELECT ${COLUMNS} FROM kit_games WHERE id = ?`;
 /** Rewrite one game; the deadline only moves later. Binds: room, scope, tags, started, ended, last, keep, seats, events, cut, id. */
@@ -80,7 +80,11 @@ function toGame(r: Record<string, unknown>): GameRow {
 
 function writeSeats(db: DatabaseSync, row: GameRow): void {
   const insert = db.prepare(GAME_SEAT_INSERT_SQL);
-  for (const seat of row.seats) if (seat.subject !== null) insert.run(row.id, seat.seatId, seat.subject);
+  for (const seat of row.seats) {
+    if (seat.subject !== null) insert.run(row.id, seat.seatId, seat.subject);
+    // A person who sat in the chair before the one in it now is a person of the game too.
+    for (const held of seat.held ?? []) if (held.subject !== null) insert.run(row.id, seat.seatId, held.subject);
+  }
 }
 
 export function insertGame(db: DatabaseSync, row: GameRow): boolean {

@@ -1286,7 +1286,7 @@ export class MemoryStore implements Store {
     const wanted = new Set(typeof subject === 'string' ? [subject] : subject);
     const allowed = scope === undefined || scope === null ? null : new Set(scope);
     const rows = [...this.games.values()].filter(
-      (r) => r.seats.some((s) => s.subject !== null && wanted.has(s.subject)) && (allowed === null || (r.scope !== null && allowed.has(r.scope))),
+      (r) => r.seats.some((s) => seatPeople(s).some((p) => wanted.has(p))) && (allowed === null || (r.scope !== null && allowed.has(r.scope))),
     );
     return this.newestGames(rows, limit);
   }
@@ -1643,9 +1643,17 @@ export class MemoryStore implements Store {
     // The seats of the person in a game record keep their place in the timeline, blanked: the handle becomes the marker and no subject is attached (counted under `game_records`, by game).
     const games = new Map(this.games);
     for (const [id, game] of this.games) {
-      if (!game.seats.some((s) => s.subject !== null && set.has(s.subject))) continue;
+      if (!game.seats.some((s) => seatPeople(s).some((p) => set.has(p)))) continue;
       add('game_records', 1);
-      games.set(id, { ...game, seats: game.seats.map((s) => (s.subject !== null && set.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s)) });
+      // The person in a chair now is blanked as before; a person who held it before is blanked in `held` (the time they were replaced stays).
+      games.set(id, {
+        ...game,
+        seats: game.seats.map((s) => {
+          const held = s.held?.map((h) => (h.subject !== null && set.has(h.subject) ? { subject: null, handle: ERASED_LINE, until: h.until } : h));
+          const now = s.subject !== null && set.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s;
+          return held === undefined ? now : { ...now, held };
+        }),
+      });
     }
     if ([...games].some(([id, g]) => g !== this.games.get(id))) this.swap(this.games, games, (v) => (this.games = v));
     if (readsGone.size > 0) {
@@ -1858,7 +1866,7 @@ export class MemoryStore implements Store {
     for (const a of this.auditRows) if (a.target !== null) add(a.target.ref);
     for (const r of this.pace.values()) add(r.who);
     for (const snap of this.snapshots.values()) for (const p of snap.people) add(p);
-    for (const game of this.games.values()) for (const seat of game.seats) if (seat.subject !== null) add(seat.subject);
+    for (const game of this.games.values()) for (const seat of game.seats) for (const person of seatPeople(seat)) add(person);
     const hooks = this as unknown as Partial<Record<'privacyNamedBySignals' | 'privacyNamedByAppeals' | 'privacyNamedByNames' | 'privacyNamedByNoAutomation', (wanted: ReadonlySet<string>, into: Set<string>) => void>>;
     hooks.privacyNamedBySignals?.(wanted, into);
     hooks.privacyNamedByAppeals?.(wanted, into);
@@ -2142,13 +2150,15 @@ export class MemoryStore implements Store {
       games: cap(
         'games',
         desc(
-          [...this.games.values()].filter((g) => g.seats.some((s) => s.subject !== null && set.has(s.subject))),
+          [...this.games.values()].filter((g) => g.seats.some((s) => seatPeople(s).some((p) => set.has(p)))),
           (g) => g.startedAt,
           (g) => g.id,
         ).flatMap((g) =>
-          g.seats
-            .filter((s) => s.subject !== null && set.has(s.subject))
-            .map((s) => ({ startedAt: g.startedAt, endedAt: g.endedAt, seat: s.seatId, outcome: seatOutcome(g, s.seatId) })),
+          g.seats.flatMap((s) => [
+            ...(s.subject !== null && set.has(s.subject) ? [{ startedAt: g.startedAt, endedAt: g.endedAt, seat: s.seatId, outcome: seatOutcome(g, s.seatId) }] : []),
+            // A person who sat there before the one in the chair now: how it ended for them before they were replaced.
+            ...(s.held ?? []).filter((h) => h.subject !== null && set.has(h.subject)).map((h) => ({ startedAt: g.startedAt, endedAt: g.endedAt, seat: s.seatId, outcome: seatOutcome(g, s.seatId, h.until) })),
+          ]),
         ),
       ),
       // Only that something is held: a count, never which report, why or since when.
@@ -2216,11 +2226,12 @@ const EXPORT_CAP = 5000;
 const ERASED_LINE = '[erased]';
 
 /** How a seat of a game ended, in an export's words (core's `gameSeatOutcome`, spelled out here: this package links no runtime core code; the contract suite holds the two to the same answers). */
-function seatOutcome(game: Pick<GameRow, 'seats' | 'events'>, seatId: string): string {
+function seatOutcome(game: Pick<GameRow, 'seats' | 'events'>, seatId: string, until?: number): string {
   let ended: string | null = null;
   let bot: string | null = null;
   for (const e of game.events) {
     if (!('seat' in e) || e.seat !== seatId) continue;
+    if (until !== undefined && !(e.at < until)) continue;
     if (e.kind === 'joined') {
       ended = null;
       bot = null;
@@ -2229,7 +2240,16 @@ function seatOutcome(game: Pick<GameRow, 'seats' | 'events'>, seatId: string): s
     else if (e.kind === 'bot_took_over') bot = `bot_${e.cause}`;
     else if (e.kind === 'seat_reclaimed') bot = null;
   }
+  if (until !== undefined) return ended ?? bot ?? 'replaced';
   return ended ?? bot ?? (game.seats.find((s) => s.seatId === seatId)?.won === true ? 'won' : 'played');
+}
+
+/** Every person who ever held a seat of a game record: the one in it now and the ones in `held` (a bot and an erased person are nobody). */
+function seatPeople(seat: GameRow['seats'][number]): string[] {
+  const out: string[] = [];
+  if (seat.subject !== null) out.push(seat.subject);
+  for (const h of seat.held ?? []) if (h.subject !== null) out.push(h.subject);
+  return out;
 }
 
 /** The group id a webhook key's stored answer names (`{ groupId, refCode }`), or '' when it cannot be read. */

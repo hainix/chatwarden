@@ -61,4 +61,16 @@ describe('the game service is loaded on demand', () => {
     expect(logged).not.toContain('chatwarden.games_store_unsupported');
     expect(state.loads).toBe(1);
   });
+
+  it('a build that left the service out (a module without GameService) is inert and says so under its own name, not the store message', async () => {
+    vi.doMock('../src/gameService.js', () => ({ GameService: undefined, leftOut: true }));
+    const { cw, logged } = await kit(new MemoryStore());
+    cw.rooms.seat('r', 'a', { clientKey: 'k1' }, 'A');
+    cw.rooms.seat('r', 'b', { clientKey: 'k2' }, 'B');
+    expect(cw.games.start('r')).toBeNull();
+    expect(cw.games.note('r', { kind: 'disconnected', seat: 'a' })).toBe(false);
+    expect(cw.games.list({})).toEqual([]);
+    expect(logged.filter((e) => e === 'chatwarden.games_service_unavailable')).toHaveLength(1);
+    expect(logged).not.toContain('chatwarden.games_store_unsupported');
+  });
 });
