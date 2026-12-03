@@ -9,6 +9,7 @@ import {
   OTHER_REASON_ID,
   REPORT_AFTER_WINDOW_MAX_MS,
   REPORT_AFTER_WINDOW_MIN_MS,
+  REPORT_EVIDENCE_LABEL_MAX,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   REPORT_GROUP_MAX,
@@ -18,6 +19,7 @@ import {
   REPORT_THANKS_MAX,
   fillReporting,
   isEvidenceKind,
+  isEvidenceLabel,
   isReasonId,
   resolveReporting,
 } from './reporting.js';
@@ -531,7 +533,7 @@ function validateGuidelines(v: unknown, path: string): void {
   }
 }
 
-const REPORTING_KEYS = ['flow', 'reasons', 'thanks', 'evidenceUrl', 'afterWindowMs'] as const;
+const REPORTING_KEYS = ['flow', 'reasons', 'thanks', 'evidenceUrl', 'evidenceLabel', 'afterWindowMs'] as const;
 const REASON_KEYS = ['id', 'label', 'hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'] as const;
 const REASON_OPTIONAL: readonly string[] = ['hint', 'group', 'rules', 'asksNote', 'enabled', 'urgent', 'thanks', 'showResources', 'evidence'];
 
@@ -574,6 +576,9 @@ function validateReporting(v: unknown, path: string): void {
   if (Object.hasOwn(rep, 'flow')) oneOf(rep['flow'], `${path}.flow`, REPORT_FLOWS, "must be 'one_tap', 'reason_first' or 'reason_required'");
   if (Object.hasOwn(rep, 'thanks')) lineOf(rep['thanks'], `${path}.thanks`, 1, REPORT_THANKS_MAX);
   if (Object.hasOwn(rep, 'evidenceUrl') && rep['evidenceUrl'] !== null) httpsUrl(rep['evidenceUrl'], `${path}.evidenceUrl`, REPORT_EVIDENCE_URL_MAX, true);
+  if (Object.hasOwn(rep, 'evidenceLabel') && !isEvidenceLabel(rep['evidenceLabel'])) {
+    fail(`${path}.evidenceLabel`, `must be plain text of 1 to ${REPORT_EVIDENCE_LABEL_MAX} characters, on one line, with no markup`);
+  }
   if (Object.hasOwn(rep, 'afterWindowMs')) {
     const ms = rep['afterWindowMs'];
     if (typeof ms !== 'number' || !Number.isInteger(ms) || ms < REPORT_AFTER_WINDOW_MIN_MS || ms > REPORT_AFTER_WINDOW_MAX_MS) {

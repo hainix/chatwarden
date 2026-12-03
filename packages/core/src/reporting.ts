@@ -49,6 +49,16 @@ export const OTHER_REASON_ID = 'other';
 /** The longest evidence link template (`reporting.evidenceUrl`), in characters. */
 export const REPORT_EVIDENCE_URL_MAX = 300;
 
+/** The default `reporting.evidenceLabel`: what staff call the evidence link. */
+export const REPORT_EVIDENCE_LABEL_DEFAULT = 'Match or replay';
+/** The longest `reporting.evidenceLabel`, in characters. */
+export const REPORT_EVIDENCE_LABEL_MAX = 40;
+
+/** Is this an evidence label: plain text of 1 to 40 characters (not blank), on one line, with no angle bracket (markup) and no control, format or separator character (direction controls and zero-width characters included)? */
+export function isEvidenceLabel(v: unknown): v is string {
+  return typeof v === 'string' && v.length >= 1 && v.length <= REPORT_EVIDENCE_LABEL_MAX && v.trim() !== '' && !/[<>\p{C}\p{Zl}\p{Zp}]/u.test(v);
+}
+
 /** The default `reporting.afterWindowMs`: how long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`): 7 days. */
 export const REPORT_AFTER_WINDOW_DEFAULT_MS = 7 * 86_400_000;
 /** The shortest `reporting.afterWindowMs` accepted: 1 hour. */
@@ -122,6 +132,11 @@ export interface ReportingSettings {
    */
   evidenceUrl?: string | null;
   /**
+   * What staff call the evidence link (the game's own match, replay or logs), shown beside it on the case and on the game record: plain text of 1 to 40 characters. Default `'Match or replay'`
+   * ({@link REPORT_EVIDENCE_LABEL_DEFAULT}); a game that keeps logs may say "Player logs". Staff only: a player never reads it.
+   */
+  evidenceLabel?: string;
+  /**
    * How long after the conduct a report may still be filed after the game (`cw.reports.submitAfter`), in milliseconds: a whole number from 1 hour to 30 days. Default 7 days
    * ({@link REPORT_AFTER_WINDOW_DEFAULT_MS}), the same as the default `retention.snapshotsMs`. Only the game's server files these reports; a player's report from a seat is not limited by it.
    */
@@ -135,6 +150,8 @@ export interface ResolvedReporting {
   thanks: string;
   /** The evidence link template, or `null`. */
   evidenceUrl: string | null;
+  /** What staff call the evidence link: plain text of 1 to 40 characters. */
+  evidenceLabel: string;
   /** How long after the conduct a report may still be filed after the game, in milliseconds. */
   afterWindowMs: number;
 }
@@ -214,6 +231,7 @@ export function defaultReporting(): ResolvedReporting {
     reasons: DEFAULT_REPORT_REASONS.map((r) => ({ ...r, rules: [...r.rules] })),
     thanks: DEFAULT_REPORT_THANKS,
     evidenceUrl: null,
+    evidenceLabel: REPORT_EVIDENCE_LABEL_DEFAULT,
     afterWindowMs: REPORT_AFTER_WINDOW_DEFAULT_MS,
   };
 }
@@ -332,6 +350,7 @@ export function fillReporting(value: unknown): unknown {
   if (!Object.hasOwn(out, 'flow')) out['flow'] = DEFAULT_REPORT_FLOW;
   if (!Object.hasOwn(out, 'thanks')) out['thanks'] = DEFAULT_REPORT_THANKS;
   if (!Object.hasOwn(out, 'evidenceUrl')) out['evidenceUrl'] = null;
+  if (!Object.hasOwn(out, 'evidenceLabel')) out['evidenceLabel'] = REPORT_EVIDENCE_LABEL_DEFAULT;
   if (!Object.hasOwn(out, 'afterWindowMs')) out['afterWindowMs'] = REPORT_AFTER_WINDOW_DEFAULT_MS;
   if (!Object.hasOwn(out, 'reasons')) {
     out['reasons'] = defaultReporting().reasons;

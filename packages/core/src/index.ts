@@ -156,6 +156,8 @@ export {
 } from './reports.js';
 export { REPORT_DETAIL_WINDOW_MS } from './reports.js';
 export type {
+  AfterGameReportInput,
+  AfterGameWho,
   AfterReportInput,
   AfterWho,
   ReportCounts,
@@ -181,6 +183,7 @@ export {
   evidenceOfRule,
   findReason,
   isEvidenceKind,
+  isEvidenceLabel,
   isReasonId,
   legacyCategoryOf,
   LEGACY_REASON_ALIASES,
@@ -193,6 +196,8 @@ export {
   REPORT_AFTER_WINDOW_DEFAULT_MS,
   REPORT_AFTER_WINDOW_MAX_MS,
   REPORT_AFTER_WINDOW_MIN_MS,
+  REPORT_EVIDENCE_LABEL_DEFAULT,
+  REPORT_EVIDENCE_LABEL_MAX,
   REPORT_EVIDENCE_URL_MAX,
   REPORT_FLOWS,
   suggestedRule,
@@ -284,7 +289,7 @@ export { CaseWorkflow } from './caseWorkflow.js';
 export { evidenceLink } from './reporting.js';
 export { SURGE_MAX_REPORTERS, SURGE_MAX_REPORTS, surgeOf } from './surge.js';
 export type { ReportSurge } from './surge.js';
-export type { ReportEvidence } from './staffReports.js';
+export type { ReportEvidence, ReportGame } from './staffReports.js';
 export { computeInsights, INSIGHTS_DAYS, INSIGHTS_MIN_DECIDED, INSIGHTS_MIN_URGENT, INSIGHTS_READ_DAYS, INSIGHTS_ROW_CAP } from './insights.js';
 export type { InsightsBacklog, InsightsDays, InsightsResult } from './insights.js';
 export { COMMENT_MAX, CommentService, hasWorkflowMethods } from './commentService.js';

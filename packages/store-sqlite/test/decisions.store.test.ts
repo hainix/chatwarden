@@ -157,6 +157,7 @@ describe('loadReport / closeReport', () => {
       scope: null,
       entity: null,
       filedAfter: null,
+      gameId: null,
     });
   });
 

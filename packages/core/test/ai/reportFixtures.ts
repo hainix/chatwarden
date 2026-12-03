@@ -80,6 +80,7 @@ export function mkReport(
     scope: null,
     entity: null,
     filedAfter: null,
+    gameId: null,
     handoffAt: null,
     handoffBy: null,
     escalatedTo: null,

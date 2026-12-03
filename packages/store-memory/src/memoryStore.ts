@@ -748,6 +748,7 @@ export class MemoryStore implements Store {
       scope: row.scope ?? null,
       entity: row.entity ?? null,
       filedAfter: row.filedAfter ?? null,
+      gameId: row.gameId ?? null,
       handoffAt: null,
       handoffBy: null,
       escalatedTo: null,

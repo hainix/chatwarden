@@ -50,6 +50,7 @@ export function reportsContract(name: string, make: () => Store): void {
           scope: null,
           entity: null,
           filedAfter: null,
+          gameId: null,
           handoffAt: null,
           handoffBy: null,
           escalatedTo: null,
@@ -77,6 +78,28 @@ export function reportsContract(name: string, make: () => Store): void {
         const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.filedAfter]));
         expect(listed.get('r1')).toBe(NOW - 3_600_000);
         expect(listed.get('r2')).toBeNull();
+      });
+
+      it('gameId (the game record a report cites) round-trips; a report without one reads null, and an empty list read carries it too', () => {
+        const s = make();
+        expect(s.insertReport(report({ id: 'r1', gameId: 'game_1:a-b.c' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', roomId: 'ROOM2' }))).toBe(true);
+        expect(s.insertReport(report({ id: 'r3', roomId: 'ROOM3', gameId: null }))).toBe(true);
+        expect(s.loadReport('r1')?.gameId).toBe('game_1:a-b.c');
+        expect(s.loadReport('r2')?.gameId).toBeNull();
+        expect(s.loadReport('r3')?.gameId).toBeNull();
+        const listed = new Map(s.listReports({ limit: 10 }).map((r) => [r.id, r.gameId]));
+        expect(listed.get('r1')).toBe('game_1:a-b.c');
+        expect(listed.get('r2')).toBeNull();
+        expect(s.listReportsByPerson([report().targetSubject], 10).find((r) => r.id === 'r1')?.gameId).toBe('game_1:a-b.c');
+      });
+
+      it('a game id does not change the duplicate check or the other columns', () => {
+        const s = make();
+        const r = report({ id: 'r1', gameId: 'g1', filedAfter: NOW - 1 });
+        expect(s.insertReport(r)).toBe(true);
+        expect(s.insertReport(report({ id: 'r2', gameId: 'g2' }))).toBe(false);
+        expect(s.loadReport('r1')).toMatchObject({ reporterSubject: r.reporterSubject, targetSubject: r.targetSubject, gameId: 'g1', filedAfter: NOW - 1 });
       });
 
       it('a report filed after the game keeps its other columns as for any report (reporter, target, excerpt, people, tags)', () => {

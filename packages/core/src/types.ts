@@ -834,6 +834,11 @@ export interface StoredReport {
    * one that is not a finite number.
    */
   filedAfter?: number | null;
+  /**
+   * The game record this report cites (`cw.games`): the room's current game when a player filed it, or the game it was filed after (`cw.reports.submitAfter` with a `gameId`). Omitted or null reads as
+   * null (no game, or a report filed before 0.4.0). A report that cites a game keeps the record `retention.citedGamesMs` from the filing. A store returns it on every record.
+   */
+  gameId?: string | null;
   status: 'open';
 }
 
@@ -1057,7 +1062,7 @@ export interface FilterHitRow {
  * until then. `badFaith` marks a dismissal as the reporter's bad faith (it counts toward their suspension).
  * Private: moderator tools only.
  */
-export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity' | 'filedAfter'> {
+export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedReason' | 'origin' | 'originKey' | 'urgent' | 'evidenceRef' | 'scope' | 'entity' | 'filedAfter' | 'gameId'> {
   /** Where the report came from: `'filter'`, `'watch'`, or null for a player's report. Every first-party store returns it. See {@link StoredReport.origin}. */
   origin: ReportOrigin | null;
   /** The counter key of an origin report; null otherwise. */
@@ -1082,6 +1087,8 @@ export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedRea
   entity: ReportEntity | null;
   /** When the conduct happened, for a report filed after the game (see {@link StoredReport.filedAfter}), or null. Every store returns it (a custom `Store` must). */
   filedAfter: number | null;
+  /** The game record this report cites (see {@link StoredReport.gameId}), or null. Every store returns it (a custom `Store` must). */
+  gameId: string | null;
   /** When a moderator marked the case as passed to the game's safety team, and who: the first mark only. Null until then. Staff ids, not players. */
   handoffAt: number | null;
   handoffBy: string | null;

@@ -66,7 +66,7 @@ describe('ReportInput.evidenceRef', () => {
     const a = await roomsWorld({ overrides: { reporting: { evidenceUrl: 'https://replays.example.test/m/{ref}' } } });
     const id = await file(a, 'match_9:t-2');
     const got = a.cw.reports.get(id) as { evidence?: unknown } | null;
-    expect(got?.evidence).toEqual({ ref: 'match_9:t-2', url: 'https://replays.example.test/m/match_9%3At-2' });
+    expect(got?.evidence).toEqual({ ref: 'match_9:t-2', url: 'https://replays.example.test/m/match_9%3At-2', label: 'Match or replay' });
     const b = await roomsWorld();
     const idB = await file(b, 'match_9');
     expect((b.cw.reports.get(idB) as { evidence?: unknown } | null)?.evidence).toEqual({ ref: 'match_9', url: null });

@@ -81,7 +81,7 @@ import { NoticeService } from './notices.js';
 import type { PlayerNotice } from './notices.js';
 import { ReportService } from './reports.js';
 import { evidenceLink } from './reporting.js';
-import type { AfterReportInput, ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
+import type { AfterGameReportInput, AfterReportInput, ReportCounts, ReportDetailInput, ReportDetailResult, ReportInput, ReportResult, SystemReportInput, SystemReportResult } from './reports.js';
 import { checkLinkRow, hasLinkMethods, isLinkSystem, isLinkValue, linkLimit } from './links.js';
 import type { LinkRow, LinkSystem } from './links.js';
 import { checkRetentionFloors, purge, RETENTION_DEFAULTS } from './retention.js';
@@ -568,8 +568,13 @@ export interface Chatwarden {
      * when it is a snapshot of the same room, else the room's live buffer is used if it still has one. Refusals are those of `submit` (`off`, `reason_required`, `reason_unknown`, `not_player` for a side that
      * is not a person, `self`, `suspended`, `rate`, `duplicate`) plus `too_late` (`roomAt` older than `reporting.afterWindowMs`, 7 days by default, or more than a minute ahead). Budget, duplicate check
      * (per reporter, target and room), `onReport` and `report.created` are as for `submit`. Staff see the report with `filedAfter` set. There is no player route for it. See {@link AfterReportInput}.
+     *
+     * With a `gameId` (0.4.0) the same call files from a game record: `{ gameId, reporter, targetSeat, reason?, note? }`. The kit reads the record instead of the game's word: the reporter must be a person who sat in the
+     * game (a person who left and was replaced still counts), the reported person is who held `targetSeat` at the room time, `roomId` and the room time come from the record (the reporter's own removal or out,
+     * else the game's last event), and the excerpt is the record's chat snapshot nearest before it. Refusals in order: `off` (an unknown game too), the reason, `too_late`, `not_player` (a reporter who never sat, a bot
+     * seat, an erased person), `self`, `suspended`, `rate`, `duplicate`. A report that carries a game, live or after it, keeps the record `retention.citedGamesMs` (90 days) from the filing. See {@link AfterGameReportInput}.
      */
-    submitAfter(input: AfterReportInput): Promise<ReportResult>;
+    submitAfter(input: AfterReportInput | AfterGameReportInput): Promise<ReportResult>;
     /**
      * File the report of a chat filter's `flag` (and, later, of the AI watch): a report with no reporter, `origin: 'filter'`, the room's evidence as its
      * excerpt, for a person to decide. Nothing happens to the speaker until one does. The chat filters call this themselves when a rule's action is
@@ -1657,6 +1662,14 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     flagCap: () => policy.profileNow().filters.flagCapPerDay,
     // `submitAfter` names a person by what the game kept: a raw identity is resolved as seating resolves one.
     resolveWho: (who) => subjects.resolve(hashWho(hasher, who)),
+    // The game form of `submitAfter` only finds the reporter (a person of the game is one the kit already knows): never created.
+    lookupWho: (who) => {
+      const ids = hashWho(hasher, who);
+      return subjects.lookup({ clientKey: ids.clientKey, accountId: ids.accountId, ipHash: null });
+    },
+    // A live report cites the room's current game (the facade's `games` is built after the reports, and only asked when a report is filed).
+    currentGame: (roomId) => games.current(roomId),
+    citedGamesMs: () => retentionPolicy.citedGamesMs ?? RETENTION_DEFAULTS.citedGamesMs,
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),
   });
@@ -1911,7 +1924,9 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   // used by anything else; a failure of the surge read leaves the case without the hint.
   const caseOf = (report: StaffReport, withSurge = true): StaffReport => {
     const profile = policy.profileNow();
-    const evidence = report.evidenceRef === null ? null : { ref: report.evidenceRef, url: evidenceLink(profile.reporting, report.evidenceRef) };
+    const link = report.evidenceRef === null ? null : evidenceLink(profile.reporting, report.evidenceRef);
+    const evidence = report.evidenceRef === null ? null : link === null ? { ref: report.evidenceRef, url: null } : { ref: report.evidenceRef, url: link, label: profile.reporting.evidenceLabel };
+    const game = report.gameId === null ? null : { id: report.gameId };
     let surge: ReportSurge | null = null;
     try {
       if (withSurge) surge = surgeOf(report.targetPerson, clock.now(), profile.desk.surge, {
@@ -1923,7 +1938,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     } catch (err) {
       safeWarn(logger, 'chatwarden.surge_failed', { error: err instanceof Error ? err.name : typeof err });
     }
-    return { ...report, evidence, ...(surge === null ? {} : { surge }) };
+    return { ...report, evidence, game, ...(surge === null ? {} : { surge }) };
   };
   /** How a person is linked: counts only (see `people.links`). */
   const personLinks = (subject: SubjectId): PersonLinks => {
