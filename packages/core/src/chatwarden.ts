@@ -2,7 +2,7 @@ import { createInertAi } from './ai/inert.js';
 import type { AiFacade, AiOptions, AiService } from './ai/service.js';
 import { AuditService } from './audit.js';
 import type { AuditPage, AuditQuery, AuditRecordInput, Role } from './audit.js';
-import { roomAuditRef } from './audit.js';
+import { gameAuditRef, roomAuditRef } from './audit.js';
 import { ChatService } from './chat.js';
 import { ChatCounter, utcDay } from './chatCounter.js';
 import { AccountAges } from './accountAge.js';
@@ -36,7 +36,8 @@ import { hmacSha256Hex } from './crypto.js';
 import type { AutomationFacade } from './automation.js';
 import { CaseWorkflow } from './caseWorkflow.js';
 import { CommentService, hasWorkflowMethods } from './commentService.js';
-import { hasGameMethods, missingUrgentMethods } from './storeCapability.js';
+import { hasGameMethods, hasSnapshotMethods, missingUrgentMethods } from './storeCapability.js';
+import { isGameId } from './games.js';
 import type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 import type { CaseMarkResult } from './caseWorkflow.js';
 import { dismissMany } from './dismissMany.js';
@@ -144,6 +145,7 @@ import type {
   ReportComment,
   ReportExcerptLine,
   ConductLevel,
+  StaffGameChat,
   StaffGameRecord,
   StaffGameSummary,
   Store,
@@ -1005,6 +1007,11 @@ export interface Chatwarden {
      * malformed query reads []. A person's games are read over the newest 100 of theirs, then filtered.
      */
     list(q?: GameListRequest): StaffGameSummary[];
+    /**
+     * The chat a record kept (staff): the lines and people of `snapshotId`, only when that id is on a `removed` or `vote_started` event of THIS game, the snapshot is of the game's own room and still
+     * stored, and (with `scope`) the game is in the staff scope. Null for anything else (an id the game does not reference, a purged snapshot, a store failure). Never throws.
+     */
+    chat(gameId: string, snapshotId: string, scope?: readonly string[] | null): StaffGameChat | null;
   };
   /** The registry in use (the one given, or the starter rules for the profile). Retired rules stay listed. */
   rules: CommunityRules;
@@ -1220,6 +1227,11 @@ export interface Chatwarden {
      * hash (the kit's own secret, so the same id gives the same ref across restarts and the id never reaches the trail).
      */
     roomRef(roomId: string): string;
+    /**
+     * The audit ref of a game, for the `game.view` rows: the game id itself when it fits the ref alphabet (1 to 64 of `A-Z a-z 0-9 _ . : -`), else `h-` and 16 hex characters of a keyed hash. Game ids
+     * may be up to 128 characters, so a long one is hashed.
+     */
+    gameRef(gameId: string): string;
   };
   /**
    * Idempotency keys for incoming webhooks (`@chatwarden/http`'s `webhookIn`), on the kit's clock. A key is remembered
@@ -1791,6 +1803,24 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
             snapshot: (roomId) => reports.snapshot(roomId),
             ...(storeKeepsSignals(store) ? { signals: { record: (input: SignalInput) => signals.record(input) } } : {}),
           });
+  /** The chat a game record kept, by a snapshot id the record references (see `games.chat`). Fenced: any failure reads null. */
+  const gameChat = (gameId: string, snapshotId: string, scope?: readonly string[] | null): StaffGameChat | null => {
+    try {
+      if (!isGameId(gameId) || typeof snapshotId !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(snapshotId)) return null;
+      if (!hasSnapshotMethods(store)) return null;
+      const game = games.get(gameId, scope);
+      if (game === null) return null;
+      const referenced = game.events.some((e) => (e.kind === 'removed' || e.kind === 'vote_started') && e.snapshot === snapshotId);
+      if (!referenced) return null;
+      const snap = store.loadEvidenceSnapshot?.(snapshotId) ?? null;
+      if (snap === null || snap.roomId !== game.roomId) return null;
+      const people = snap.people.map((p) => subjects.canonical(p));
+      return { snapshot: snap.id, roomId: snap.roomId, at: snap.createdAt, lines: snap.excerpt.map((l) => ({ ...l })), people };
+    } catch (err) {
+      safeWarn(logger, 'chatwarden.game_chat_failed', { error: err instanceof Error ? err.name : typeof err });
+      return null;
+    }
+  };
   /** The sanction notices of a player's list with their signed appeal link, when one can be made. Fresh objects; any other notice is passed through untouched. */
   const withAppealUrls = (list: PlayerNotice[]): PlayerNotice[] => {
     // One link per notice id for this call only (a list that names a notice twice reads the store once for it); nothing is kept for the next call.
@@ -2174,6 +2204,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       acted: (roomId, seat) => games.acted(roomId, seat),
       get: (gameId, scope) => games.get(gameId, scope),
       list: (q) => games.list(q),
+      chat: (gameId, snapshotId, scope) => gameChat(gameId, snapshotId, scope),
     },
     rooms: {
       seat,
@@ -2609,6 +2640,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       record: (input) => audit.record(input),
       list: (q) => audit.list(q),
       roomRef: (roomId) => roomAuditRef(roomId, hasher),
+      gameRef: (gameId) => gameAuditRef(gameId, hasher),
     },
     webhookKeys: {
       reserve: (key, fingerprint) => {

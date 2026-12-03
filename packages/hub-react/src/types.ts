@@ -44,6 +44,7 @@ import type {
 } from '@chatwarden/core';
 import type { ErasePreview, ErasureReceipt, FilterCheckResult, FilterKeyCounts, FilterTestResult, HoldCode, PrivacyExport, PrivacyStatement, PromptExcluded, TeamNote } from '@chatwarden/core';
 import type { EvidenceKind, GameKind, PresetName } from '@chatwarden/core';
+import type { ReportExcerptLine, SeatActivity, StaffGameChat, StaffGameRecord, StaffGameSeat, StaffGameSummary, StoredGameEvent, SubjectId } from '@chatwarden/core';
 import type { AiReadAgainBody, ExceptionListRow, Me, PermissionKey, ReporterAccuracySummary, ReportSummary, Role, TermListRow } from '@chatwarden/http/admin';
 
 export type { PolicyLayer, PolicySection, PromptExcluded, TeamNote };
@@ -106,6 +107,33 @@ export interface RoomRow {
   mode: RoomMode;
   until: number | null;
 }
+/** One line of `GET /games` and `GET /people/:ref/games`: the counts of a game, no people and no timeline. Newest first. */
+export type GameSummaryRow = Omit<StaffGameSummary, 'scope'>;
+/** A person who sat in a chair before the one in it now: the staff ref the Person page opens by (null once erased), the handle they showed, and when they were replaced (epoch ms). */
+export interface GameSeatHolderView {
+  person: SubjectId | null;
+  handle: string;
+  until: number;
+}
+/**
+ * A seat of a game record as `GET /games/:id` sends it: the staff ref in `person` (null for a bot and for an erased person, whose `handle` is `[erased]`), how the seat ended for the holder now (`outcome`: `won`,
+ * `conceded`, `left`, `timed_out`, `forfeit`, `removed_host`, `removed_vote`, `removed_staff`, `removed_server`, `bot_left`, `bot_conceded`, `bot_away`, `bot_host`, `bot_other`, `played`...), what the record
+ * witnessed of them (`activity`, absent for a bot) and the people who held the chair before (`held`, oldest first, absent when it never changed hands).
+ */
+export type GameSeatView = Omit<StaffGameSeat, 'subject' | 'held'> & { person: SubjectId | null; held?: GameSeatHolderView[] };
+/** `GET /games/:id`: the game record. The timeline (`events`) names seats and carries the snapshot ids `GET /games/:id/chat/:snap` reads; it names no person and holds no chat text. */
+export type GameRecordView = Omit<StaffGameRecord, 'scope' | 'seats'> & { seats: GameSeatView[] };
+/** `GET /games/:id/chat/:snap`: the chat the record kept at a removal or a vote start, in the shape of a report's excerpt (`lines[].p` indexes `people`, the staff refs). */
+export type GameChatView = StaffGameChat;
+/** What `GET /games` takes. All optional: `room` (a room id), `person` (a staff ref), `from` and `to` (epoch ms, inclusive on the start time) and `limit` (1 to 100, default 50). */
+export interface ListGamesQuery {
+  room?: string;
+  person?: string;
+  from?: number;
+  to?: number;
+  limit?: number;
+}
+export type { ReportExcerptLine, SeatActivity, StoredGameEvent };
 /** `GET /people/:ref/links`: counts only, never an id, a key or an address. */
 export type PersonLinksView = PersonLinks;
 export type { RoomMode };

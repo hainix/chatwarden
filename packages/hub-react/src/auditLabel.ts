@@ -55,6 +55,7 @@ export const ACTION_LABEL: Record<AuditAction, HubText> = {
   'room.mode': 'hub.audit.label.room.mode',
   'room.retract': 'hub.audit.label.room.retract',
   'insights.view': 'hub.audit.label.insights.view',
+  'game.view': 'hub.audit.label.game.view',
 };
 
 // A settings save or reset is one audit action for two screens. The row's detail names the sections it changed, so its words can say which

@@ -79,8 +79,9 @@ describe('the eight audit actions', () => {
 });
 
 describe('the room target type and its audit ref', () => {
-  it('AUDIT_TARGET_TYPES ends with room, after the earlier types', () => {
-    expect(AUDIT_TARGET_TYPES.at(-1)).toBe('room');
+  it('AUDIT_TARGET_TYPES has room after the earlier types (game, 0.4.0, comes last)', () => {
+    expect(AUDIT_TARGET_TYPES.at(-1)).toBe('game');
+    expect(AUDIT_TARGET_TYPES.at(-2)).toBe('room');
     expect(AUDIT_TARGET_TYPES.filter((t) => t === 'room').length).toBe(1);
     for (const t of ['report', 'sanction', 'person', 'term', 'exception', 'reason', 'appeal', 'release']) expect(AUDIT_TARGET_TYPES).toContain(t);
   });

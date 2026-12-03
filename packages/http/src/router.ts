@@ -17,10 +17,13 @@ export const REF_PARAM_RE = /^(?!\.+$)[A-Za-z0-9_.:-]{1,64}$/;
  * characters) and answers 400, so a bad room id is not a silent 404.
  */
 export const ROOM_PARAM_RE = /^[\s\S]{1,2000}$/;
-/** The named param patterns a route may ask for, as `:name~ref` or `:name~room`. A param with no `~` uses `PARAM_RE`. */
+/** A game id as the game gave it: 1 to 128 of the audit-ref charset (`A-Z a-z 0-9 _ . : -`), never only dots. A game's own id may be longer than a ref's 64. */
+export const GAME_PARAM_RE = /^(?!\.+$)[A-Za-z0-9_.:-]{1,128}$/;
+/** The named param patterns a route may ask for, as `:name~ref`, `:name~room` or `:name~game`. A param with no `~` uses `PARAM_RE`. */
 const PATTERNS: ReadonlyMap<string, RegExp> = new Map([
   ['ref', REF_PARAM_RE],
   ['room', ROOM_PARAM_RE],
+  ['game', GAME_PARAM_RE],
 ]);
 const SEGMENT = '(?:[A-Za-z0-9_.~-]+|:[A-Za-z0-9_]+(?:~[a-z]+)?)';
 const KEY_RE = new RegExp(`^([A-Z]+) (/${SEGMENT}(?:/${SEGMENT})*|/)$`);
@@ -64,7 +67,7 @@ function matchPath(route: Route, segments: string[]): RouteParams | null {
  * A router over a route table. `createRouter(routes)` returns `(req) => Promise<KitResponse>`.
  * - the query string is stripped; a trailing slash, an empty segment or a path without a leading `/` is no match.
  * - a param is URI-decoded, then must match `^[A-Za-z0-9_-]{1,64}$`; a malformed encoding or a bad value is no match.
- *   `:name~ref` swaps in the audit-ref charset (`A-Z a-z 0-9 _ . : -`, never only dots) for that one param.
+ *   `:name~ref` swaps in the audit-ref charset (`A-Z a-z 0-9 _ . : -`, never only dots) for that one param; `:name~game` the same charset up to 128 characters (a game id).
  * - a literal segment beats a param segment.
  * - no match -> 404; a path that matches under other methods only -> 405 with an `allow` header.
  * - HEAD on a path with a GET route (and no HEAD route of its own) runs the GET handler and returns its response as is;

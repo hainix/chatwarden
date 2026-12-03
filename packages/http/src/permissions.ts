@@ -36,6 +36,7 @@ export const PERMISSION_KEYS = [
   'insights.read',
   'rooms.read',
   'rooms.manage',
+  'games.view',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
@@ -59,6 +60,8 @@ export type Permissions = Readonly<Record<PermissionKey, Role>>;
  * The urgent lane, the desk and the rooms (0.2.0): `reports.urgent` (mark a report urgent or not), `reports.handoff` (mark it passed to the game's safety team), `reports.comment`
  * (the staff thread), `reports.escalate` (ask for a second look), `insights.read` (the Insights page), `rooms.read` (the rooms list) and `rooms.manage` (lock a room, take a line
  * back) are all `moderator`. Raise any of them with the `permissions` option; a team that wants room control to be a senior's sets `{ 'rooms.manage': 'senior' }`.
+ * Game records (0.4.0): `games.view` (the game lookup, one game's record and the chat it kept, and a person's recent games) is `moderator`, the level that may read a report's transcript. A team that keeps the
+ * records for seniors sets `{ 'games.view': 'senior' }`.
  */
 export const PERMISSIONS: Permissions = Object.freeze({
   'reports.read': 'moderator',
@@ -94,6 +97,7 @@ export const PERMISSIONS: Permissions = Object.freeze({
   'insights.read': 'moderator',
   'rooms.read': 'moderator',
   'rooms.manage': 'moderator',
+  'games.view': 'moderator',
 });
 
 const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as readonly string[]).includes(v);

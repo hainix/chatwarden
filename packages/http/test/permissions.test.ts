@@ -63,6 +63,7 @@ describe('PERMISSIONS defaults', () => {
       'insights.read': 'moderator',
       'rooms.read': 'moderator',
       'rooms.manage': 'moderator',
+      'games.view': 'moderator',
     });
   });
 

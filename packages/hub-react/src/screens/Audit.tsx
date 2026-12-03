@@ -54,6 +54,8 @@ function Target({ item }: { item: AuditItem }) {
       return <span>{t('hub.audit.target.release', { version: target.ref })}</span>;
     case 'room':
       return <span>{t('hub.audit.target.room', { room: target.ref })}</span>;
+    case 'game':
+      return <span>{t('hub.audit.target.game', { game: target.ref })}</span>;
     default:
       return <span className="cw-hint">{t('hub.audit.target.none')}</span>;
   }

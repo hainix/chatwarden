@@ -309,6 +309,30 @@ describe('createRouter: route table validation', () => {
   });
 });
 
+describe('createRouter: the `~game` param pattern', () => {
+  const echo = (_r: KitRequest, p: Record<string, string>): KitResponse => ok({ id: p['id'] });
+  const router = createRouter({ 'GET /games/:id~game': echo });
+
+  it('takes the audit-ref charset up to 128 characters, raw or percent-encoded', async () => {
+    for (const [raw, id] of [
+      ['g1', 'g1'],
+      ['match:eu.west_42-a', 'match:eu.west_42-a'],
+      ['match%3Aeu', 'match:eu'],
+      ['x'.repeat(64), 'x'.repeat(64)],
+      ['x'.repeat(65), 'x'.repeat(65)],
+      ['x'.repeat(128), 'x'.repeat(128)],
+    ] as const) {
+      expect(await router(req('GET', `/games/${raw}`)), raw).toEqual({ status: 200, body: { id } });
+    }
+  });
+
+  it('refuses 129 characters, all-dot values and anything outside the charset', async () => {
+    for (const bad of ['x'.repeat(129), '.', '..', '...', '%2E%2E', 'a%2Fb', 'a%20b', 'a b', 'a%00b', 'a;b', 'a%E2%82%ACb', '%ZZ']) {
+      expect((await router(req('GET', `/games/${bad}`))).status, bad).toBe(404);
+    }
+  });
+});
+
 describe('createRouter: the `~ref` param pattern', () => {
   const echo = (_r: KitRequest, p: Record<string, string>): KitResponse => ok({ id: p['id'] });
   const router = createRouter({ 'GET /rows/:id~ref': echo, 'GET /plain/:id': echo });

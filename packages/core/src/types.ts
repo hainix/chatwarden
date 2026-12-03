@@ -1082,6 +1082,18 @@ export interface StaffGameRecord {
   events: StoredGameEvent[];
 }
 
+/**
+ * The chat a game record kept at a removal or a vote start (`cw.games.chat`): the lines and the people who wrote them, as a report's excerpt carries them (`lines[].p` indexes `people`, canonical
+ * subjects; null for a writer with no subject). `snapshot` is the snapshot id, `at` when it was taken. Staff only: it carries chat text and subject ids.
+ */
+export interface StaffGameChat {
+  snapshot: string;
+  roomId: string;
+  at: number;
+  lines: ReportExcerptLine[];
+  people: SubjectId[];
+}
+
 /** One line of a game list (`cw.games.list`): no people, no timeline. `people` counts the seats that are not bots. */
 export interface StaffGameSummary {
   id: string;

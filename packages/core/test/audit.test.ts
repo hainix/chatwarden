@@ -79,6 +79,7 @@ describe('AUDIT_ACTIONS and ROLES', () => {
       'room.mode',
       'room.retract',
       'insights.view',
+      'game.view',
     ]);
     expect([...ROLES]).toEqual(['moderator', 'senior', 'owner']);
   });
@@ -131,7 +132,9 @@ describe('cw.audit.record and list', () => {
               ? { target: { type: 'report', ref: 'r1' } }
               : action.startsWith('room.')
                 ? { target: { type: 'room', ref: 'lobby' } }
-                : {};
+                : action === 'game.view'
+                  ? { target: { type: 'game', ref: 'g1' } }
+                  : {};
       expect(rec(cw, { action, ...detail, ...ai, ...own, ...who })).toBe(true);
     }
     for (const role of ROLES) expect(rec(cw, { role })).toBe(true);

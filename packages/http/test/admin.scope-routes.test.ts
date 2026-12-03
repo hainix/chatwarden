@@ -15,8 +15,12 @@ const body = (res: KitResponse): Record<string, any> => res.body as Record<strin
 
 const SCOPE_AWARE_ROUTES = [
   'GET /changes',
+  'GET /games',
+  'GET /games/:id~game',
+  'GET /games/:id~game/chat/:snap~ref',
   'GET /me',
   'GET /people/:ref/history',
+  'GET /people/:ref~ref/games',
   'GET /policy/rules',
   'GET /reasons',
   'GET /reports',
@@ -111,7 +115,7 @@ const DENIED_ROUTES = [
 /** A concrete path for a route key: every param filled with something the router accepts. */
 const concrete = (key: string): { method: string; path: string } => {
   const [method, pattern] = key.split(' ') as [string, string];
-  return { method, path: pattern.replace(/:room~room/, 'R1').replace(/:[A-Za-z]+(~ref)?/g, 'x1') };
+  return { method, path: pattern.replace(/:room~room/, 'R1').replace(/:[A-Za-z]+(~(ref|game))?/g, 'x1') };
 };
 
 describe('the table: every admin route is scope-aware or 403 to a scoped caller', () => {

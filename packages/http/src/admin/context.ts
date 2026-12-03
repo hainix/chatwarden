@@ -23,7 +23,7 @@ export const SCOPED_DEFAULT_LIMITS: Readonly<ScopedLimits> = Object.freeze({ kin
  * The permissions a scoped caller may hold at all: the ones the scope-aware routes ask for. `GET /me` lists only these as true for a scoped caller, so the hub hides what the server would
  * refuse; every other permission is false for them whatever their role holds.
  */
-export const SCOPE_AWARE_PERMISSIONS: readonly PermissionKey[] = Object.freeze(['reports.read', 'reports.decide', 'history.read', 'sanctions.apply', 'sanctions.revoke', 'reasons.read', 'claims.override'] as const);
+export const SCOPE_AWARE_PERMISSIONS: readonly PermissionKey[] = Object.freeze(['reports.read', 'reports.decide', 'history.read', 'sanctions.apply', 'sanctions.revoke', 'reasons.read', 'claims.override', 'games.view'] as const);
 
 /** The route handlers that declared themselves scope-aware (`secure(..., { scoped: true })`). Everything else answers 403 to a scoped caller. */
 const SCOPE_AWARE = new WeakSet<RouteHandler>();

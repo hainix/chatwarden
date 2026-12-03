@@ -389,3 +389,57 @@ export function bodyRetract(body: Record<string, unknown>): { allFromAuthor: boo
   if (typeof body.allFromAuthor !== 'boolean') throw new ValidationError();
   return { allFromAuthor: body.allFromAuthor };
 }
+
+/** The most games a game list returns (the core's own cap), and what it returns when `limit` is absent. */
+export const GAME_LIST_MAX = 100;
+export const GAME_LIST_DEFAULT = 50;
+
+/** What a game list query asks for, validated. */
+export interface GameQuery {
+  room?: string;
+  person?: string;
+  from?: number;
+  to?: number;
+  limit: number;
+}
+
+/** A query time: absent is `undefined`; otherwise 1 to 16 digits that are a safe whole number of epoch milliseconds, else 400 `invalid_query`. */
+function queryTime(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || !/^\d{1,16}$/.test(raw)) throw new HttpError('invalid_query');
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) throw new HttpError('invalid_query');
+  return value;
+}
+
+/** A game list `limit`: absent is 50; otherwise a whole number from 1, held to 100 (a bigger one is not refused), else 400 `invalid_query`. */
+function queryGameLimit(raw: string | undefined): number {
+  const limit = queryLimit(raw);
+  if (limit === undefined) return GAME_LIST_DEFAULT;
+  if (limit < 1) throw new HttpError('invalid_query');
+  return Math.min(limit, GAME_LIST_MAX);
+}
+
+/**
+ * The query of the game lookups: `room` (a room id, 1 to 128 characters and no control character), `person` (a staff ref: 1 to 64 of `A-Z a-z 0-9 _ . : -`, never only dots), `from` and `to` (epoch ms,
+ * inclusive bounds on the start time, `from` not after `to`) and `limit` (1 to 100, default 50). Anything else is 400 `invalid_query`; a key that is not one of these is ignored. `withRoomAndPerson: false` is for the
+ * route that already has its person in the path: `room` and `person` are then not read.
+ */
+export function queryGames(query: Record<string, string | undefined>, withRoomAndPerson = true): GameQuery {
+  const out: GameQuery = { limit: queryGameLimit(query.limit) };
+  if (withRoomAndPerson) {
+    const room = query.room;
+    // eslint-disable-next-line no-control-regex -- a control character is exactly what is refused
+    if (room !== undefined && (typeof room !== 'string' || room.length < 1 || room.length > ROOM_ID_MAX || /[\u0000-\u001f\u007f]/.test(room))) throw new HttpError('invalid_query');
+    if (room !== undefined) out.room = room;
+    const person = query.person;
+    if (person !== undefined && (typeof person !== 'string' || !/^(?!\.+$)[A-Za-z0-9_.:-]{1,64}$/.test(person))) throw new HttpError('invalid_query');
+    if (person !== undefined) out.person = person;
+  }
+  const from = queryTime(query.from);
+  const to = queryTime(query.to);
+  if (from !== undefined && to !== undefined && from > to) throw new HttpError('invalid_query');
+  if (from !== undefined) out.from = from;
+  if (to !== undefined) out.to = to;
+  return out;
+}

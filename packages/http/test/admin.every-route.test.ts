@@ -120,7 +120,7 @@ describe('every new admin route: 401 without authz, 403 below the needed role', 
   it('the route table has exactly the new routes plus the report and team routes', async () => {
     const { routes } = await world();
     // `:id~ref` is the audit-ref charset for a term id; the shape is the same.
-    expect(Object.keys(routes).map((k) => k.replace('~ref', '').replace('~room', '')).sort()).toEqual(
+    expect(Object.keys(routes).map((k) => k.replace('~ref', '').replace('~room', '').replace('~game', '')).sort()).toEqual(
       [
         'GET /me',
         // 0.2.0: the room contexts (admin.contexts.test.ts has its checks).
@@ -143,6 +143,11 @@ describe('every new admin route: 401 without authz, 403 below the needed role', 
         'POST /rooms/:room/mode',
         'POST /rooms/:room/lines/:line/retract',
         'GET /people/:ref/links',
+        // The game record routes (0.4.0): their own checks are in admin.games.test.ts.
+        'GET /games',
+        'GET /games/:id',
+        'GET /games/:id/chat/:snap',
+        'GET /people/:ref/games',
         // The staff workflow routes (0.2.0): their own checks are in admin.workflow.test.ts (they need a world with desk.workflow on).
         'POST /reports/:id/comments',
         'DELETE /reports/:id/comments/:cid',
