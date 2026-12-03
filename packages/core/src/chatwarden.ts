@@ -36,7 +36,7 @@ import { hmacSha256Hex } from './crypto.js';
 import type { AutomationFacade } from './automation.js';
 import { CaseWorkflow } from './caseWorkflow.js';
 import { CommentService, hasWorkflowMethods } from './commentService.js';
-import { missingUrgentMethods } from './storeCapability.js';
+import { hasGameMethods, missingUrgentMethods } from './storeCapability.js';
 import type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 import type { CaseMarkResult } from './caseWorkflow.js';
 import { dismissMany } from './dismissMany.js';
@@ -65,6 +65,8 @@ import { checkDeliveryOptions, DeliveryService } from './delivery.js';
 import type { NoticeDeliveryOptions } from './delivery.js';
 import type { AppealCaseResult, AppealDecideResult, AppealDecision, AppealDetail, AppealFileResult, AppealPage, AppealStats, AppealSummary, PlayerAppeal } from './appeals.js';
 import { isSanction } from './noticeCopy.js';
+import { createInertGames } from './gameInert.js';
+import type { GameRuntime } from './gameService.js';
 import { createInertSignals } from './signalInert.js';
 import type { SignalRuntime } from './signalService.js';
 import { BUILTIN_SIGNAL_KINDS, checkSignalFeeds } from './signals.js';
@@ -128,6 +130,9 @@ import { WEBHOOK_KEY_TTL_MS } from './types.js';
 import type {
   Clock,
   DiscordThreadRow,
+  GameEventInput,
+  GameListRequest,
+  GameStart,
   Logger,
   Matcher,
   Platform,
@@ -138,6 +143,8 @@ import type {
   ReportComment,
   ReportExcerptLine,
   ConductLevel,
+  StaffGameRecord,
+  StaffGameSummary,
   Store,
   StoredReport,
   SubjectId,
@@ -944,6 +951,45 @@ export interface Chatwarden {
     /** The lines the Person page record shows (`feeds.record`: its kinds and window). `[]` when the feed is off. Never throws. */
     forRecord(subject: SubjectId): SignalCount[];
   };
+  /**
+   * Game records (0.4.0): what the game's server witnessed, kept for moderators. The game is the only writer: it says what happened (`note`), the kit reads who sat where from the roster, adds what it
+   * knows (was the seat connected, who was still at the table, a chat snapshot) and keeps the record `retention.gamesMs` (7 days) after its last event. Staff-side data: `get` and `list` carry people,
+   * never send them to a player. Nothing here throws: a refusal or a store failure answers null or false (a failure is logged by error class), as does moderation off and a store without the game
+   * methods (`SqliteStore` and the in-memory store have them). The settings are the profile's `games` section (code only).
+   */
+  games: {
+    /**
+     * Start recording a game in a room. Takes every seat the roster holds for the room (subject and handle now) and `opts.bots`; a game with fewer than `games.minPeople` (2) people is not recorded
+     * (null). Returns the game id: `opts.id` (1 to 128 of `A-Za-z0-9_.:-`) or a generated one. An id the store already has, not ended and of this room, re-attaches it as the room's current game and
+     * changes nothing else (a restart or a second call); an ended game's id, or another room's, is refused. A room whose current game has not ended has it ended first, with no winner (also when
+     * the new game is not recorded). `opts.at` is epoch ms, at most one minute ahead of the kit clock. A seat id outside 1 to 64 of `A-Za-z0-9_.:-` is left out; more than 100 seats is refused.
+     * The room's current game lives in this process (like the roster) and is dropped by `rooms.close`.
+     */
+    start(roomId: string, opts?: GameStart): string | null;
+    /**
+     * Note what happened in the room's current game. Every field is checked against the record, and an event that fails any check answers false and stores nothing: a seat is a seat id of the record
+     * (`joined` takes it from the roster: it must hold the seat now), a reason is a code (`^[a-z0-9_]{1,32}$`), a vote id is 1 to 64 of `A-Za-z0-9_.:-`, a custom `id` is declared in
+     * `games.kinds`, and a field the kind does not have refuses the event. `at` is epoch ms (default the kit clock, at most one minute ahead). A `disconnected` for a seat that is disconnected, a
+     * `reconnected` for one that is not, a `bot_took_over` for a seat a bot plays, a `seat_reclaimed` for one that none does, and a ballot or the end of a vote with no open vote are refused. A
+     * `reconnected` within `games.blipMs` of its `disconnected` deletes that disconnect and counts a blip on the seat. 500 events per game: later ones are dropped (false) and the record is `cut`.
+     * True means the event was stored (or, for a blip, folded).
+     */
+    note(roomId: string, event: GameEventInput, at?: number): boolean;
+    /**
+     * End the room's current game: `endedAt`, and `won` on each seat in `opts.winners` (seat ids of the record, no repeats; any other refuses the whole call and the game keeps running). False when the
+     * room has no current game. Later events for the room are refused until the next `start`.
+     */
+    end(roomId: string, opts?: { winners?: string[]; at?: number }): boolean;
+    /** The room's current game id in this process, or null. */
+    current(roomId: string): string | null;
+    /** The record, for staff: the seats with their people and how each ended, and the timeline. Null when there is none, or when `scope` is given and the game's staff scope is not in it. */
+    get(gameId: string, scope?: readonly string[] | null): StaffGameRecord | null;
+    /**
+     * Game summaries, newest first, by room, by person (their whole alias set) and by start time (`from` and `to` inclusive), at most `limit` (1 to 100, default 50). `scope` is a staff scope. A
+     * malformed query reads []. A person's games are read over the newest 100 of theirs, then filtered.
+     */
+    list(q?: GameListRequest): StaffGameSummary[];
+  };
   /** The registry in use (the one given, or the starter rules for the profile). Retired rules stay listed. */
   rules: CommunityRules;
   /**
@@ -1323,6 +1369,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   // The signal service (and the counting under it) is loaded only for a store that can keep signals, so a bundler can leave it out of a build
   // that never has one (the in-memory store has the methods only through `withMemorySignals`). Without it `cw.signals` is inert.
   const signalModule = storeKeepsSignals(opts.store) ? await import('./signalService.js') : undefined;
+  // The game service likewise: loaded only for a store that has the seven game methods (both bundled stores do); without it `cw.games` is inert.
+  const gameModule = hasGameMethods(opts.store) ? await import('./gameService.js') : undefined;
   const purgeEveryMs = everyMs ?? DEFAULT_PURGE_EVERY_MS;
   if (opts.retention !== false && (!Number.isFinite(purgeEveryMs) || purgeEveryMs <= 0)) {
     throw new Error('createChatwarden: retention.everyMs must be a positive finite number');
@@ -1696,6 +1744,23 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     ...(opts.signals?.accountAgeDays === undefined ? {} : { accountAgeDays: opts.signals.accountAgeDays }),
   });
   const signals = signalRef.service;
+  // A build that left the service out (a browser page) hands back a module without it: the same inert answer.
+  const games: GameRuntime =
+    gameModule === undefined || typeof (gameModule as { GameService?: unknown }).GameService !== 'function'
+      ? createInertGames(logger)
+      : new gameModule.GameService({
+          store,
+          clock,
+          logger,
+          enabled,
+          settings: () => policy.profileNow().games,
+          gamesMs: () => retentionPolicy.gamesMs ?? RETENTION_DEFAULTS.gamesMs,
+          roster,
+          canonical: (subject) => subjects.canonical(subject),
+          aliasesOf: (subject) => subjects.aliasesOf(subject),
+          snapshot: (roomId) => reports.snapshot(roomId),
+          ...(storeKeepsSignals(store) ? { signals: { record: (input: SignalInput) => signals.record(input) } } : {}),
+        });
   /** The sanction notices of a player's list with their signed appeal link, when one can be made. Fresh objects; any other notice is passed through untouched. */
   const withAppealUrls = (list: PlayerNotice[]): PlayerNotice[] => {
     // One link per notice id for this call only (a list that names a notice twice reads the store once for it); nothing is kept for the next call.
@@ -2059,6 +2124,14 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       boosted: (people) => signals.boosted(people),
       forRecord: (subject) => signals.forRecord(subject),
     },
+    games: {
+      start: (roomId, o) => games.start(roomId, o),
+      note: (roomId, event, at) => games.note(roomId, event, at),
+      end: (roomId, o) => games.end(roomId, o),
+      current: (roomId) => games.current(roomId),
+      get: (gameId, scope) => games.get(gameId, scope),
+      list: (q) => games.list(q),
+    },
     rooms: {
       seat,
       seatConnection: (roomId, seatId, ctx, handle, tags) => {
@@ -2069,6 +2142,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       },
       close: (roomId) => {
         roster.close(roomId);
+        games.forgetRoom(roomId);
         buffer.drop(roomId);
         paceOverrides.delete(roomId);
         paceMerged.delete(roomId);

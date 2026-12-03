@@ -56,9 +56,14 @@ export type {
   BotCause,
   GameEventInput,
   GameListQuery,
+  GameListRequest,
   GameRow,
   GameSeatRow,
+  GameStart,
   SeatOutReason,
+  StaffGameRecord,
+  StaffGameSeat,
+  StaffGameSummary,
   StoredGameEvent,
   SignalSourceRow,
   AppealRow,
@@ -295,6 +300,22 @@ export {
   missingUrgentMethods,
 } from './storeCapability.js';
 export { gameSeatOutcome } from './gameOutcome.js';
+// Game records (0.4.0): the profile's `games` section (code only) and the id grammars `cw.games` checks. The service itself is loaded on demand (./gameService.js) and is not exported.
+export {
+  GAME_BLIP_MS_DEFAULT,
+  GAME_EVENTS_MAX,
+  GAME_KINDS_MAX,
+  GAME_MIN_PEOPLE_DEFAULT,
+  GAME_REASONS_MAX,
+  GAME_SEATS_MAX,
+  gameKindOf,
+  gameReasonLabel,
+  isGameId,
+  isGameReason,
+  isGameRef,
+  resolveGames,
+} from './games.js';
+export type { GameKindSpec, GameSettings, ResolvedGames } from './games.js';
 export type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 export type { CaseMarkResult } from './caseWorkflow.js';
 export type { DoorKind, DoorRefusal, DoorServiceDeps } from './doors.js';

@@ -41,6 +41,8 @@ import type { NameSettings, ResolvedNames } from './names.js';
 import { checkSignalFeeds, resolveSignals } from './signals.js';
 import type { ResolvedSignals, SignalFeeds, SignalSettings } from './signals.js';
 import { resolveContexts } from './contexts.js';
+import { resolveGames } from './games.js';
+import type { GameSettings, ResolvedGames } from './games.js';
 import type { ContextSettings, ResolvedContexts } from './contexts.js';
 import { ProfileError } from './profileError.js';
 import { resolveTeamNotes } from './teamNotes.js';
@@ -231,6 +233,12 @@ export interface ModerationProfile extends ModerationProfileBase {
    * never holds it and the hub only lists it. A room tagged with a name that is not declared refuses every line. See {@link ContextSettings}.
    */
   contexts?: Record<string, ContextSettings>;
+  /**
+   * Game records (0.4.0, `cw.games`): how many people make a game worth recording (`minPeople`), how short a disconnect folds into a blip (`blipMs`), whether the kit records the removal signals from the events
+   * (`signals`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
+   * See {@link GameSettings}.
+   */
+  games?: GameSettings;
 }
 
 /**
@@ -298,6 +306,8 @@ export interface ResolvedProfile extends ModerationProfileBase {
   teamNotes: TeamNote[];
   /** The declared contexts, validated, with the labels filled in (`{}` when none). Code only: a stored layer never changes it. */
   contexts: ResolvedContexts;
+  /** The game record settings in force, every field filled in. Code only: a stored layer never changes it. */
+  games: ResolvedGames;
 }
 
 /** @deprecated The same as {@link ModerationProfile}, which now has the two fields optional. */
@@ -345,12 +355,13 @@ const TOP_KEYS = [
   'rooms',
   'teamNotes',
   'contexts',
+  'games',
   'levels',
   'guidelines',
 ] as const;
 /** Top-level keys that may be left out (the kit falls back to its defaults). */
 const RULE_LIST_KEYS: readonly string[] = ['areaRules', 'severeRules'];
-const OPTIONAL_TOP_KEYS: readonly string[] = [...RULE_LIST_KEYS, 'durations', 'customDuration', 'reporting', 'ai', 'pace', 'signals', 'appeals', 'names', 'filters', 'desk', 'safety', 'rooms', 'teamNotes', 'contexts'];
+const OPTIONAL_TOP_KEYS: readonly string[] = [...RULE_LIST_KEYS, 'durations', 'customDuration', 'reporting', 'ai', 'pace', 'signals', 'appeals', 'names', 'filters', 'desk', 'safety', 'rooms', 'teamNotes', 'contexts', 'games'];
 const AI_KEYS = ['level', 'learn', 'dailyCalls', 'actExcludeRules'] as const;
 /** The most rule numbers `areaRules` or `severeRules` may list. */
 export const MAX_RULE_LIST = 100;
@@ -660,6 +671,7 @@ export function validateProfile(value: unknown): asserts value is ModerationProf
   if (Object.hasOwn(p, 'rooms')) resolveRooms(p['rooms'] as RoomsSettings, 'profile.rooms');
   if (Object.hasOwn(p, 'teamNotes')) resolveTeamNotes(p['teamNotes'] as TeamNote[], 'profile.teamNotes');
   if (Object.hasOwn(p, 'contexts')) resolveContexts(p['contexts'] as Record<string, ContextSettings>, 'profile.contexts');
+  if (Object.hasOwn(p, 'games')) resolveGames(p['games'] as GameSettings, 'profile.games');
 
   const prof = obj(p['profanity'], 'profile.profanity', PROFANITY_KEYS);
   oneOf(prof['mode'], 'profile.profanity.mode', PROFANITY_MODES, "must be 'allow', 'star' or 'refuse'");
@@ -782,6 +794,7 @@ function finalize(value: unknown): ResolvedProfile {
     setOwn(copy, 'rooms', resolveRooms(copy['rooms'] as RoomsSettings | undefined, 'profile.rooms'));
     setOwn(copy, 'teamNotes', resolveTeamNotes(copy['teamNotes'] as TeamNote[] | undefined, 'profile.teamNotes'));
     setOwn(copy, 'contexts', resolveContexts(copy['contexts'] as Record<string, ContextSettings> | undefined, 'profile.contexts'));
+    setOwn(copy, 'games', resolveGames(copy['games'] as GameSettings | undefined, 'profile.games'));
   }
   return deepFreeze(copy as ResolvedProfile);
 }
@@ -807,6 +820,7 @@ export function withDurationDefaults(p: ModerationProfile): ResolvedProfile {
     rooms: resolveRooms(p.rooms),
     teamNotes: resolveTeamNotes(p.teamNotes),
     contexts: resolveContexts(p.contexts),
+    games: resolveGames(p.games),
   };
 }
 

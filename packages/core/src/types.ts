@@ -877,8 +877,8 @@ export type GameEventInput =
 
 /**
  * An event as a game record keeps it: the input and the time (`at`, epoch ms), and what the kit adds where it helps a reader. `connected` (on `out` and `removed`) is whether the seat was connected;
- * `standing` (on `removed` and `vote_started`) the seats of the people not out, removed or bot-played at that moment; `snapshot` (on `removed` and `vote_started`) the id of a chat snapshot the kit took
- * then, or null when it could not; `awayMs` (on `reconnected`) how long the seat was away when that was longer than a blip.
+ * `standing` (on `removed` and `vote_started`) the seats of the people not out, removed or bot-played as things stand once the event is in (so a removed seat is not in it, a vote's target is); `snapshot` (on `removed` and `vote_started`) the id of a chat snapshot the kit took
+ * then, or null when it could not; `awayMs` (on `reconnected`) how long the seat was away when that was longer than a blip. A null `by` and an absent `vote` or `reason` are left out of the stored event.
  */
 export type StoredGameEvent = GameEventInput & {
   at: number;
@@ -908,6 +908,10 @@ export interface GameSeatRow {
  * The record of one game: what the game's server witnessed (`cw.games`), kept for moderators. `scope` is the room's staff scope tag when the game started (null when it had none) and `tags` the room's
  * tags. `endedAt` is null while the game runs. `lastAt` is the time of the last event; `keepUntil` is when the record may be deleted (`retention.gamesMs` after `lastAt`, longer once a report cites it) and
  * it never decreases. `cut` says later events were dropped at the cap. Carries subject ids and handles: staff channels only, never send to a player.
+ *
+ * Seat ids are UNIQUE within a record: `seats` holds one row per seat id, and every seat field of an event names one of them. When a chair changes hands (a `joined` event for a seat id the record
+ * already has, and a different person in it) the row is kept and names the person in the chair now; the older person's `out` or `removed` stays in the timeline under the same seat id. A game that
+ * wants both people findable gives the second one a seat id of their own.
  */
 export interface GameRow {
   id: string;
@@ -924,6 +928,72 @@ export interface GameRow {
   keepUntil: number;
   seats: GameSeatRow[];
   events: StoredGameEvent[];
+  cut: boolean;
+}
+
+/**
+ * What a game passes to `cw.games.start`. `id` is the game's own id (1 to 128 of `A-Za-z0-9_.:-`), generated when absent; starting with an id the store already has, and not ended, re-attaches it (a
+ * server restart). `at` is epoch ms (default the kit clock, at most one minute ahead). `bots` are the seats a bot plays from the start: a bot has no identity (`seatId` 1 to 64 of `A-Za-z0-9_.:-`, `handle`
+ * 1 to 64 characters); the people come from the room's roster.
+ */
+export interface GameStart {
+  id?: string;
+  at?: number;
+  bots?: Array<{ seatId: string; handle: string }>;
+}
+
+/** What `cw.games.list` takes. All optional; `limit` is held to 1..100 (default 50). `scope` is a staff scope (as `GameListQuery.scope`). A malformed field reads `[]`. */
+export interface GameListRequest {
+  roomId?: string;
+  subject?: SubjectId;
+  from?: number;
+  to?: number;
+  limit?: number;
+  scope?: readonly string[] | null;
+}
+
+/** A seat of a game record as staff read it: the stored seat, with its counts filled in and how it ended (`outcome`, the words of `gameSeatOutcome`: `won`, `conceded`, `removed_vote`, `bot_left`, `played`...). */
+export interface StaffGameSeat {
+  seatId: string;
+  handle: string;
+  /** The person, canonical; null for a bot and for an erased person. */
+  subject: SubjectId | null;
+  bot: boolean;
+  /** Epoch ms a bot took the seat over, while it plays it. */
+  botSince?: number;
+  /** Disconnects shorter than a blip that were folded away. */
+  blips: number;
+  won: boolean;
+  erased: boolean;
+  outcome: string;
+}
+
+/** A game record as staff read it (`cw.games.get`): the seats with their people and how each ended, and the timeline, oldest first as it was noted. Staff only: it names people. */
+export interface StaffGameRecord {
+  id: string;
+  roomId: string;
+  scope: string | null;
+  tags: Record<string, string>;
+  startedAt: number;
+  endedAt: number | null;
+  lastAt: number;
+  /** Later events were dropped at the cap of 500. */
+  cut: boolean;
+  seats: StaffGameSeat[];
+  events: StoredGameEvent[];
+}
+
+/** One line of a game list (`cw.games.list`): no people, no timeline. `people` counts the seats that are not bots. */
+export interface StaffGameSummary {
+  id: string;
+  roomId: string;
+  scope: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  lastAt: number;
+  people: number;
+  bots: number;
+  events: number;
   cut: boolean;
 }
 
