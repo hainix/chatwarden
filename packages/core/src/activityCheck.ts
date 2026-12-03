@@ -223,6 +223,7 @@ export function analyseActivity(
     longestIdleMs: idle.reduce((a, b) => Math.max(a, b), 0),
     awayMs: measures.reduce((a, m) => a + m.awayMs, 0),
     playedMs: measures.reduce((a, m) => a + m.played, 0),
+    idleMs: settings.idleMs,
     window: { from: Math.min(...measures.map((m) => m.start)), to },
   };
   const openAway = measures.some((m) => m.openAway);

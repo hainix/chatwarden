@@ -1,25 +1,42 @@
 import { evidenceLink } from '@chatwarden/core';
 import type { GameSeatHolder, StaffGameRecord, StaffGameSeat, StaffGameSummary } from '@chatwarden/core';
 import { NotFoundError } from '../errors.js';
+import { flagKey, handleFlags } from './handles.js';
 import type { RouteTable } from '../router.js';
 import type { AdminContext } from './context.js';
 import { queryGames } from './validate.js';
 
 /** A summary as the wire shows it: the core's, without the staff scope (the label of who may see the room is the server's business, not a field of the record). */
 function summaryOf(g: StaffGameSummary): Omit<StaffGameSummary, 'scope'> {
-  return { id: g.id, roomId: g.roomId, startedAt: g.startedAt, endedAt: g.endedAt, lastAt: g.lastAt, people: g.people, bots: g.bots, events: g.events, cut: g.cut };
+  return {
+    id: g.id,
+    roomId: g.roomId,
+    startedAt: g.startedAt,
+    endedAt: g.endedAt,
+    lastAt: g.lastAt,
+    people: g.people,
+    bots: g.bots,
+    events: g.events,
+    cut: g.cut,
+    // Only a list by person has them: the seat the person held and how it went for them.
+    ...(g.seat === undefined ? {} : { seat: g.seat }),
+    ...(g.outcome === undefined ? {} : { outcome: g.outcome }),
+  };
 }
 
 /** A person who held a seat before: `person` is the staff ref the Person page opens by (null once erased), `until` when they were replaced. */
-const holderOf = (h: GameSeatHolder): { person: string | null; handle: string; until: number } => ({ person: h.subject, handle: h.handle, until: h.until });
+const holderOf = (h: GameSeatHolder, flagged: Flagged): Record<string, unknown> => ({ person: h.subject, handle: h.handle, until: h.until, ...flagKey(flagged, 'handleFlagged', h.handle) });
+
+/** Whether a handle is flagged for the hub to mask (`names.maskInHub`): see `handleFlags`. */
+type Flagged = (handle: string | null | undefined) => boolean;
 
 /**
  * A seat as the wire shows it: the core's with `subject` renamed `person` (the staff ref, the canonical subject id the hub already links a Person page by; null for a bot and for an erased person)
  * and each past holder the same. Nothing else about a person (key, address, account) is in a record.
  */
-function seatOf(s: StaffGameSeat): Record<string, unknown> {
+function seatOf(s: StaffGameSeat, flagged: Flagged): Record<string, unknown> {
   const { subject, held, ...rest } = s;
-  return { ...rest, person: subject, ...(held === undefined || held.length === 0 ? {} : { held: held.map(holderOf) }) };
+  return { ...rest, person: subject, ...flagKey(flagged, 'handleFlagged', s.handle), ...(held === undefined || held.length === 0 ? {} : { held: held.map((h) => holderOf(h, flagged)) }) };
 }
 
 /** The game's own evidence link (`reporting.evidenceUrl` with the game id as the ref, named by `reporting.evidenceLabel`), or null with no usable template. */
@@ -28,8 +45,13 @@ function evidenceOf(id: string, reporting: { evidenceUrl: string | null; evidenc
   return url === null ? null : { ref: id, url, label: reporting.evidenceLabel };
 }
 
+/** The game's own words for its reason codes and custom kinds (`games.reasons`, `games.kinds`), as plain strings: a kind's label may hold `{seat}` and `{by}`. The hub shows a code with no entry as the code with spaces. */
+function labelsOf(games: { reasons: Readonly<Record<string, string>>; kinds: Readonly<Record<string, { label: string }>> }): { reasons: Record<string, string>; kinds: Record<string, string> } {
+  return { reasons: { ...games.reasons }, kinds: Object.fromEntries(Object.entries(games.kinds).map(([id, spec]) => [id, spec.label])) };
+}
+
 /** A record as the wire shows it: no `scope`, seats by `person`, the stored events as they are (they name seats, never people), and the evidence link when the owner set a template. */
-function recordOf(g: StaffGameRecord, evidence: ReturnType<typeof evidenceOf>): Record<string, unknown> {
+function recordOf(g: StaffGameRecord, evidence: ReturnType<typeof evidenceOf>, flagged: Flagged, labels: { reasons: Record<string, string>; kinds: Record<string, string> }): Record<string, unknown> {
   return {
     id: g.id,
     roomId: g.roomId,
@@ -38,9 +60,10 @@ function recordOf(g: StaffGameRecord, evidence: ReturnType<typeof evidenceOf>): 
     endedAt: g.endedAt,
     lastAt: g.lastAt,
     cut: g.cut,
-    seats: g.seats.map(seatOf),
+    seats: g.seats.map((s) => seatOf(s, flagged)),
     events: g.events,
     evidence,
+    labels,
   };
 }
 
@@ -89,7 +112,7 @@ export function gameRoutes(ctx: AdminContext): RouteTable {
         const game = cw.games.get(id, c.scope ?? null);
         if (game === null) throw new NotFoundError();
         c.audit('game.view', { type: 'game', ref: cw.audit.gameRef(id) });
-        return { status: 200, body: { game: recordOf(game, evidenceOf(id, cw.policy.get().effective.reporting)) } };
+        return { status: 200, body: { game: recordOf(game, evidenceOf(id, cw.policy.get().effective.reporting), handleFlags(cw), labelsOf(cw.profile.games)) } };
       },
       { scoped: true },
     ),
@@ -101,7 +124,8 @@ export function gameRoutes(ctx: AdminContext): RouteTable {
         const chat = cw.games.chat(id, c.params.snap as string, c.scope ?? null);
         if (chat === null) throw new NotFoundError();
         c.audit('game.view', { type: 'game', ref: cw.audit.gameRef(id) });
-        return { status: 200, body: { chat } };
+        const flagged = handleFlags(cw);
+        return { status: 200, body: { chat: { ...chat, lines: chat.lines.map((l) => ({ ...l, ...flagKey(flagged, 'handleFlagged', l.handle) })) } } };
       },
       { scoped: true },
     ),

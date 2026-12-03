@@ -550,3 +550,21 @@ describe('analyseActivity: what is still open at the filing, and the settle wind
     expect(a(gone, T0 + 10 * MIN, T0 + 20 * MIN).check).toMatchObject({ awayMs: 50 * SEC });
   });
 });
+
+describe('the threshold the check was made with', () => {
+  it('carries idleMs from the settings on every check made from a record, whatever the verdict', () => {
+    const tracked = rec();
+    expect(check(tracked, T0 + 22 * MIN)).toMatchObject({ verdict: 'contradicts', idleMs: 60_000 });
+    expect(check(rec({ events: [out('p1', T0 + 6 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', idleMs: 60_000 });
+    expect(check(rec({ activity: undefined }), T0 + 10 * MIN)).toMatchObject({ verdict: 'unclear', why: 'not_tracked', idleMs: 60_000 });
+    expect(check(rec(), T0 + MIN)).toMatchObject({ verdict: 'unclear', why: 'too_short', idleMs: 60_000 });
+  });
+
+  it('is the setting in force, not a default: 30 s reads 30 000', () => {
+    expect(computeActivityCheck(rec(), 'sub-a', T0 + 22 * MIN, { idleMs: 30_000, minCheckMs: 300_000 }, canon)).toMatchObject({ idleMs: 30_000 });
+  });
+
+  it('a check with no game has none (there is no threshold to speak of)', () => {
+    expect(check(null, T0 + MIN)).not.toHaveProperty('idleMs');
+  });
+});

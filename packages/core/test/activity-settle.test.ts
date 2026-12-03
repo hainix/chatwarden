@@ -55,6 +55,7 @@ describe('pending at the filing: an open wait', () => {
       longestIdleMs: 0,
       awayMs: 0,
       playedMs: 10 * MIN + 59 * SEC,
+      idleMs: 60_000,
       window: { from: NOW, to: filed },
       settleAt: filed + SETTLE,
       pendingFor: 'wait',
@@ -84,6 +85,7 @@ describe('pending at the filing: an open wait', () => {
       longestIdleMs: 59 * SEC + SETTLE,
       awayMs: 0,
       playedMs: 10 * MIN + 59 * SEC,
+      idleMs: 60_000,
       window: { from: NOW, to: filed },
     });
     expect(idles(w, g.id)).toEqual([{ kind: 'idle', seat: 'p2', ms: 59 * SEC + SETTLE, connected: true, at: started }]);
@@ -263,7 +265,7 @@ describe('an engine-measured game is pending until the engine has had time to re
     const id = idOf(await live(w, g.room));
     expect(stored(w, id)).toMatchObject({ verdict: 'pending', why: 'checking', settleAt: filed + SETTLE, playedMs: 10 * MIN });
     w.clock.t = filed + SETTLE;
-    expect(read(w, id)).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 10 * MIN, window: { from: NOW, to: filed } });
+    expect(read(w, id)).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 10 * MIN, idleMs: 60_000, window: { from: NOW, to: filed } });
   });
 
   it('an idle note that arrives 40 s after the filing, for a stretch that began before it, settles to supports', async () => {

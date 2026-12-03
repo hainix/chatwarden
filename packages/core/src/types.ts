@@ -1051,6 +1051,11 @@ export interface ActivityCheck {
   longestIdleMs: number;
   awayMs: number;
   playedMs: number;
+  /**
+   * The `games.idleMs` the check was made with (ms): how long the table had to wait on them for it to count, so staff can be told "never kept the table waiting a minute" in the number that was in force. Absent from a check
+   * with no game (there is no threshold to speak of) and from one stored before this field existed.
+   */
+  idleMs?: number;
   /** The target's time in the game up to the filing (epoch ms): from their first stint's start to the filing time (live) or the room time (after the game). */
   window: { from: number; to: number };
   /**
@@ -1106,6 +1111,12 @@ export interface StaffGameSummary {
   bots: number;
   events: number;
   cut: boolean;
+  /**
+   * Only in a list by person (`cw.games.list({ subject })`): the seat id they held and how it went for them (`gameSeatOutcome`'s words: `won`, `conceded`, `removed_vote`, `bot_away`, `played`...; for a chair they left, up to the
+   * moment they were replaced, `replaced` when nothing ended it). A list that is not by person names no seat and no outcome.
+   */
+  seat?: string;
+  outcome?: string;
 }
 
 /** What `listGames` reads. `from` and `to` are inclusive bounds on `startedAt`. `limit` is clamped to 1..100 (default 50). */

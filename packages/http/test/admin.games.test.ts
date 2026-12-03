@@ -267,7 +267,7 @@ describe('GET /games/:id', () => {
     expect(res.headers?.['cache-control']).toBe('no-store');
     expect(Object.keys(body(res))).toEqual(['game']);
     const game = body(res).game;
-    expect(Object.keys(game).sort()).toEqual(['cut', 'endedAt', 'events', 'evidence', 'id', 'lastAt', 'roomId', 'seats', 'startedAt', 'tags']);
+    expect(Object.keys(game).sort()).toEqual(['cut', 'endedAt', 'events', 'evidence', 'id', 'labels', 'lastAt', 'roomId', 'seats', 'startedAt', 'tags']);
     expect(game.evidence).toBeNull();
     expect(game).toMatchObject({ id: g.id, roomId: g.room, cut: false });
     expect(game.endedAt).toBe(w.clock.t);
@@ -478,7 +478,8 @@ describe('GET /people/:ref/games', () => {
     expect(res.headers?.['cache-control']).toBe('no-store');
     expect(Object.keys(body(res))).toEqual(['games']);
     expect(body(res).games.map((x: { id: string }) => x.id)).toEqual([a.id]);
-    expect(Object.keys(body(res).games[0]).sort()).toEqual(SUMMARY_KEYS);
+    // a list by person also names the person's seat and how it went for them
+    expect(Object.keys(body(res).games[0]).sort()).toEqual([...SUMMARY_KEYS, 'outcome', 'seat'].sort());
     const other = await w.call('GET', `/people/${b.subjects.p1}/games`);
     expect(body(other).games.map((x: { id: string }) => x.id)).toEqual([b.id]);
     expect(JSON.stringify(res.body)).not.toContain(mine);

@@ -76,7 +76,7 @@ describe('a live report under afk', () => {
     const w2 = await kit();
     const b = tracked(w2);
     w2.clock.t += MIN_CHECK;
-    expect(checkOf(w2, idOf(await live(w2, b.room)))).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: MIN_CHECK, window: { from: NOW, to: NOW + MIN_CHECK } });
+    expect(checkOf(w2, idOf(await live(w2, b.room)))).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: MIN_CHECK, idleMs: 60_000, window: { from: NOW, to: NOW + MIN_CHECK } });
   });
 
   it('games.minCheckMs and games.idleMs move the lines', async () => {
@@ -436,7 +436,7 @@ describe('a live report under afk', () => {
       w.clock.t += 10 * MIN;
       const id = idOf(await live(w, g.room));
       const c = checkOf(w, id)!;
-      expect(Object.keys(c).sort()).toEqual(['awayMs', 'idleStretches', 'longestIdleMs', 'playedMs', 'verdict', 'why', 'window']);
+      expect(Object.keys(c).sort()).toEqual(['awayMs', 'idleMs', 'idleStretches', 'longestIdleMs', 'playedMs', 'verdict', 'why', 'window']);
       expect(Object.keys(c.window).sort()).toEqual(['from', 'to']);
       const json = JSON.stringify(c);
       for (const secret of ['Vlemmo', 'Zorbak', g.subjects.p2!, g.room, g.id, 'p2']) expect(json).not.toContain(secret);
@@ -506,7 +506,7 @@ describe('a report filed after the game (the game form)', () => {
     const w = await kit();
     const g = ran(w, 10);
     const id = idOf(await after(w, g));
-    expect(checkOf(w, id)).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 10 * MIN, window: { from: NOW, to: NOW + 10 * MIN } });
+    expect(checkOf(w, id)).toEqual({ verdict: 'contradicts', why: 'active', idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 10 * MIN, idleMs: 60_000, window: { from: NOW, to: NOW + 10 * MIN } });
   });
 
   it('the window ends at the reporter\'s own out time, and what the target did after it is not read', async () => {

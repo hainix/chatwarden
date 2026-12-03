@@ -999,6 +999,7 @@ export class GameService implements GameRuntime {
         } else {
           rows = store.listGames?.({ ...query, limit, ...(scope === null ? {} : { scope }) }) ?? [];
         }
+        const mine = has(f, 'subject') ? new Set(this.deps.aliasesOf(subject as string)) : null;
         return rows.map((r) => ({
           id: r.id,
           roomId: r.roomId,
@@ -1010,12 +1011,27 @@ export class GameService implements GameRuntime {
           bots: r.seats.filter((s) => s.bot).length,
           events: r.events.length,
           cut: r.cut,
+          ...(mine === null ? {} : seatOfPerson(r, mine)),
         }));
       });
     } catch {
       return [];
     }
   }
+}
+
+/**
+ * The seat a person held in a game and how it went for them, for a list by person: the seat they hold now (`gameSeatOutcome` of it), else the chair they left (their outcome up to the moment they were replaced, `replaced`
+ * when nothing ended it). Nothing when no seat is theirs (a record read by an alias the seats no longer carry).
+ */
+function seatOfPerson(row: GameRow, mine: ReadonlySet<string>): { seat?: string; outcome?: string } {
+  const now = row.seats.find((s) => s.subject !== null && mine.has(s.subject));
+  if (now !== undefined) return { seat: now.seatId, outcome: gameSeatOutcome(row, now.seatId) };
+  for (const s of row.seats) {
+    const held = (s.held ?? []).find((h) => h.subject !== null && mine.has(h.subject));
+    if (held !== undefined) return { seat: s.seatId, outcome: gameSeatOutcome(row, s.seatId, held.until) };
+  }
+  return {};
 }
 
 /** The room's open waits: the game they belong to, whether the kit measures its activity, whether the record already says the server called `waiting`, and when the table started waiting on each seat (epoch ms). */
