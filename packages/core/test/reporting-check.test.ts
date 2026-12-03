@@ -187,7 +187,7 @@ describe('the policy layer', () => {
 
 describe('a player reads that a reason is checked, and nothing else of the check', () => {
   it("the player's view carries check: 'activity' on a reason that has it (the built-in afk), and no key at all on the others", () => {
-    const view = playerReporting(defaultReporting());
+    const view = playerReporting(defaultReporting(), undefined, { games: true });
     const afk = view.reasons.find((r) => r.id === 'afk');
     expect(afk?.check).toBe('activity');
     for (const r of view.reasons.filter((x) => x.id !== 'afk')) expect(Object.keys(r)).not.toContain('check');
@@ -196,7 +196,7 @@ describe('a player reads that a reason is checked, and nothing else of the check
   it('a reason of your own that asks for the check carries it, and one turned off (null) does not', () => {
     const base = defaultReporting();
     const reasons = base.reasons.map((r) => (r.id === 'afk' ? { ...r, check: null } : r.id === 'griefing' ? { ...r, check: 'activity' as const } : r));
-    const view = playerReporting({ ...base, reasons });
+    const view = playerReporting({ ...base, reasons }, undefined, { games: true });
     expect(view.reasons.find((r) => r.id === 'afk')).not.toHaveProperty('check');
     expect(view.reasons.find((r) => r.id === 'griefing')?.check).toBe('activity');
   });
@@ -204,13 +204,127 @@ describe('a player reads that a reason is checked, and nothing else of the check
   it('a value that is not a known check never reaches a player', () => {
     const base = defaultReporting();
     const reasons = base.reasons.map((r) => (r.id === 'afk' ? ({ ...r, check: 'secret-check' } as never) : r));
-    const view = playerReporting({ ...base, reasons });
+    const view = playerReporting({ ...base, reasons }, undefined, { games: true });
     expect(view.reasons.find((r) => r.id === 'afk')).not.toHaveProperty('check');
     expect(JSON.stringify(view)).not.toContain('secret-check');
   });
 
   it('the staff side stays off the wire: no rule mapping, no evidence kind, no urgent flag', () => {
-    const view = playerReporting(defaultReporting());
+    const view = playerReporting(defaultReporting(), undefined, { games: true });
     for (const r of view.reasons) for (const k of ['rules', 'evidence', 'urgent', 'enabled']) expect(Object.keys(r), k).not.toContain(k);
+  });
+});
+
+// Final review U4: a host that records no games has nothing to check a report against. Telling its players "we'll check the game's activity record" would be false, so `check` reaches a player only when the kit
+// has recorded games (`cw.games.recorded()`), the same condition as `GET /me` `features.games`.
+describe('a player is told of the check only where games are recorded', () => {
+  it.each([[undefined], [{}], [{ games: false }]])('without games (%j) no reason carries a check, not even afk', (opts) => {
+    const view = playerReporting(defaultReporting(), undefined, opts as never);
+    for (const r of view.reasons) expect(Object.keys(r), r.id).not.toContain('check');
+    expect(JSON.stringify(view)).not.toContain('activity');
+  });
+
+  it('with games the afk reason carries it, and the other fields are the same either way', () => {
+    const base = defaultReporting();
+    const withGames = playerReporting(base, undefined, { games: true });
+    const without = playerReporting(base);
+    expect(withGames.reasons.find((r) => r.id === 'afk')?.check).toBe('activity');
+    expect(withGames.reasons.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'check')))).toEqual(without.reasons);
+    expect(withGames.flow).toBe(without.flow);
+    expect(withGames.thanks).toBe(without.thanks);
+  });
+
+  it('a reason of your own with the check is held back the same way', () => {
+    const base = defaultReporting();
+    const reasons = base.reasons.map((r) => (r.id === 'griefing' ? { ...r, check: 'activity' as const } : r));
+    expect(playerReporting({ ...base, reasons }).reasons.find((r) => r.id === 'griefing')).not.toHaveProperty('check');
+    expect(playerReporting({ ...base, reasons }, undefined, { games: true }).reasons.find((r) => r.id === 'griefing')?.check).toBe('activity');
+  });
+
+  it('only a literal true counts', () => {
+    for (const games of [1, 'true', {}, null]) expect(playerReporting(defaultReporting(), undefined, { games } as never).reasons.find((r) => r.id === 'afk')).not.toHaveProperty('check');
+  });
+});
+
+describe('cw.games.recorded(): has the kit recorded a game', () => {
+  const SEC = 1000;
+  const MIN = 60 * SEC;
+  async function kit() {
+    return gworld({ onReport: () => undefined } as never);
+  }
+
+  it('false with no game, true once one exists, and the answer is kept for five minutes', async () => {
+    const w = await kit();
+    expect(w.cw.games.recorded()).toBe(false);
+    const g = w.game(2);
+    expect(g.id).toBeTruthy();
+    expect(w.cw.games.recorded()).toBe(false);
+    w.clock.t += 5 * MIN - 1;
+    expect(w.cw.games.recorded()).toBe(false);
+    w.clock.t += 1;
+    expect(w.cw.games.recorded()).toBe(true);
+  });
+
+  it('a true answer is kept as well, and a game that was purged is noticed at the next look', async () => {
+    const w = await kit();
+    w.game(2);
+    w.clock.t += 5 * MIN;
+    expect(w.cw.games.recorded()).toBe(true);
+    (w.store as unknown as { purgeGames: (n: number) => number }).purgeGames(Number.MAX_SAFE_INTEGER);
+    w.clock.t += 5 * MIN - 1;
+    expect(w.cw.games.recorded()).toBe(true);
+    w.clock.t += 1;
+    expect(w.cw.games.recorded()).toBe(false);
+  });
+
+  it('reads one game only', async () => {
+    const w = await kit();
+    w.game(2);
+    const store = w.store as unknown as { listGames: (q: { limit?: number }) => unknown[] };
+    const orig = store.listGames.bind(store);
+    const seen: Array<{ limit?: number }> = [];
+    store.listGames = (q) => (seen.push(q), orig(q));
+    w.cw.games.recorded();
+    w.cw.games.recorded();
+    expect(seen).toEqual([{ limit: 1 }]);
+  });
+
+  it('a store failure reads false, is not kept, and is logged by event only', async () => {
+    const w = await kit();
+    w.game(2);
+    const store = w.store as unknown as { listGames: (q: unknown) => unknown[] };
+    const orig = store.listGames.bind(store);
+    store.listGames = () => {
+      throw new Error('disk gone');
+    };
+    w.logged.length = 0;
+    expect(w.cw.games.recorded()).toBe(false);
+    // by event and error class only: never the message
+    expect(w.logged.filter(([e]) => e === 'chatwarden.games_recorded_failed')).toEqual([['chatwarden.games_recorded_failed', { error: 'Error' }]]);
+    store.listGames = orig;
+    expect(w.cw.games.recorded()).toBe(true);
+  });
+
+  it('a store that cannot keep games reads false without saying so (a chat-only kit has no complaint to make)', async () => {
+    const { MemoryStore } = await import('@chatwarden/store-memory');
+    const store = new MemoryStore();
+    for (const m of ['insertGame', 'loadGame', 'updateGame', 'listGames', 'listGamesBySubject', 'purgeGames', 'citeGame']) Object.defineProperty(store, m, { value: undefined, configurable: true });
+    const w = await gworld({} as never, store as never);
+    w.logged.length = 0;
+    expect(w.cw.games.recorded()).toBe(false);
+    expect(w.logged.filter(([e]) => e === 'chatwarden.games_store_unsupported')).toEqual([]);
+  });
+
+  it("the policy preview's player reporting follows it: no check hint until a game is recorded", async () => {
+    const w = await kit();
+    const checkOf = (): unknown => {
+      const res = w.cw.policy.preview({});
+      if (!res.ok) throw new Error('preview refused');
+      return res.reporting.reasons.find((r) => r.id === 'afk')?.check;
+    };
+    expect(checkOf()).toBeUndefined();
+    w.game(2);
+    w.clock.t += 5 * MIN;
+    expect(checkOf()).toBe('activity');
   });
 });

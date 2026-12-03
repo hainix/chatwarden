@@ -61,7 +61,7 @@ export type Permissions = Readonly<Record<PermissionKey, Role>>;
  * (the staff thread), `reports.escalate` (ask for a second look), `insights.read` (the Insights page), `rooms.read` (the rooms list) and `rooms.manage` (lock a room, take a line
  * back) are all `moderator`. Raise any of them with the `permissions` option; a team that wants room control to be a senior's sets `{ 'rooms.manage': 'senior' }`.
  * Game records (0.4.0): `games.view` (the game lookup, one game's record and the chat it kept, and a person's recent games) is `moderator`, the level that may read a report's transcript. A team that keeps the
- * records for seniors sets `{ 'games.view': 'senior' }`.
+ * records for seniors sets `{ 'games.view': 'senior' }`. A list of games by person also needs `history.read` (it reads that person's history and is audited `history.view`).
  */
 export const PERMISSIONS: Permissions = Object.freeze({
   'reports.read': 'moderator',

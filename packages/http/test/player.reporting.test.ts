@@ -57,14 +57,26 @@ describe('GET /rules: reporting', () => {
     expect(r.reasons.map((x) => x.asksNote)).toEqual([false, false, false, false, false, false, false, false, false, false, true]);
   });
 
-  it('each reason has exactly id, label, hint, group, asksNote, thanks, showResources, and check only on a reason that is checked (the built-in afk)', async () => {
-    const { rules } = await setup();
+  it('each reason has exactly id, label, hint, group, asksNote, thanks, showResources, and, once the kit has recorded a game, check on a reason that is checked (the built-in afk)', async () => {
+    const { cw, rules } = await setup();
+    // a seated pair and a game on the record: the kit has something to check a report against
+    cw.rooms.seat('rep-room', 'p1', { clientKey: 'rep-key-1' }, 'Zorbak');
+    cw.rooms.seat('rep-room', 'p2', { clientKey: 'rep-key-2' }, 'Vlemmo');
+    expect(cw.games.start('rep-room')).not.toBeNull();
     for (const x of reportingOf(await rules()).reasons) {
       const keys = ['asksNote', 'group', 'hint', 'id', 'label', 'showResources', 'thanks'];
       expect(Object.keys(x).sort(), x.id).toEqual(x.id === 'afk' ? [...keys, 'check'].sort() : keys);
     }
     const afk = reportingOf(await rules()).reasons.find((x) => x.id === 'afk') as unknown as { check?: string };
     expect(afk.check).toBe('activity');
+  });
+
+  it('a host that has recorded no game tells its players nothing of a check: no reason carries one (the dialog shows no check hint)', async () => {
+    const { rules } = await setup();
+    const res = reportingOf(await rules());
+    for (const x of res.reasons) expect(Object.keys(x), x.id).not.toContain('check');
+    expect(JSON.stringify(res)).not.toContain('activity');
+    expect(res.reasons.find((x) => x.id === 'afk')).toBeDefined();
   });
 
   it('lists enabled reasons only, and follows the studio’s order, labels, hints and groups', async () => {

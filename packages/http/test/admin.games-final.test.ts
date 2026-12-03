@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { KitResponse } from '../src/index.js';
 import { MIN, errorOf, world } from './world.js';
 
@@ -142,45 +142,31 @@ describe('person-keyed game lists need history.read besides games.view', () => {
 });
 
 describe('GET /me features.games', () => {
-  afterEach(() => vi.useRealTimers());
-
   const games = async (w: W, o: { role?: 'moderator' | 'senior' | 'owner'; scope?: string[] } = {}): Promise<unknown> =>
     body(await w.call('GET', '/me', { role: o.role ?? 'moderator', ...(o.scope === undefined ? {} : { scope: o.scope }) })).features.games;
 
-  it('false with no game record, true once one exists', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('false with no game record, true once one exists (and its five minutes have passed)', async () => {
     const w = await world();
     expect(await games(w)).toBe(false);
     startGame(w);
     // still the answer from a moment ago
     expect(await games(w)).toBe(false);
-    vi.advanceTimersByTime(5 * MIN + 1);
+    w.clock.t += 5 * MIN;
     expect(await games(w)).toBe(true);
   });
 
-  it('is cached for about five minutes: the first answer stands until then, true as well as false', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('is cw.games.recorded(): the same answer, kept for about five minutes, true as well as false', async () => {
     const w = await world();
     startGame(w);
-    const spy = vi.spyOn(w.cw.games, 'list');
-    expect(await games(w)).toBe(true);
+    const spy = vi.spyOn(w.cw.games, 'recorded');
     expect(await games(w)).toBe(true);
     expect(await games(w, { role: 'owner' })).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(4 * MIN);
-    expect(await games(w)).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(MIN + 1);
-    expect(await games(w)).toBe(true);
     expect(spy).toHaveBeenCalledTimes(2);
-  });
-
-  it('asks the store for one game only (limit 1), unscoped', async () => {
-    const w = await world();
-    startGame(w);
-    const spy = vi.spyOn(w.cw.games, 'list');
-    await games(w);
-    expect(spy).toHaveBeenCalledWith({ limit: 1 });
+    w.store.purgeGames?.(Number.MAX_SAFE_INTEGER);
+    w.clock.t += 4 * MIN;
+    expect(await games(w)).toBe(true);
+    w.clock.t += MIN;
+    expect(await games(w)).toBe(false);
   });
 
   it('a store that cannot keep games reads false, whatever the profile', async () => {
@@ -192,18 +178,17 @@ describe('GET /me features.games', () => {
     expect(await games(w)).toBe(false);
   });
 
-  it('a failing read is fenced: false, no error, nothing logged with detail, and not remembered', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('a failing read is fenced: false, no error, and not remembered', async () => {
     const w = await world();
     startGame(w);
-    const orig = w.cw.games.list.bind(w.cw.games);
-    w.cw.games.list = () => {
+    const orig = w.store.listGames!.bind(w.store);
+    w.store.listGames = () => {
       throw new Error('disk gone');
     };
     const res = await w.call('GET', '/me');
     expect(res.status).toBe(200);
     expect(body(res).features.games).toBe(false);
-    w.cw.games.list = orig;
+    w.store.listGames = orig;
     // the failure was not cached: the very next read asks again
     expect(await games(w)).toBe(true);
   });
@@ -218,7 +203,6 @@ describe('GET /me features.games', () => {
     const w = await world();
     const f = body(await w.call('GET', '/me')).features;
     expect(f).toEqual({ appeals: false, renames: false, keepBlocked: false, rooms: true, workflow: false, insights: false, games: false });
-    expect(Object.keys(f).sort()).toContain('games');
   });
 });
 

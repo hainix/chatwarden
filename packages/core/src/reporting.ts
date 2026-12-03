@@ -352,10 +352,12 @@ export function suggestedRule(
 }
 
 /**
- * What a player may read: the enabled reasons in order, with no rule mapping (a reason checked against the game record carries `check`), and the owner's resource list (`safety`, optional: none
- * when left out). Each field is copied by name, so nothing added later leaks (the safety guidance and contact line never do).
+ * What a player may read: the enabled reasons in order, with no rule mapping (a reason checked against the game record carries `check`, but only with `opts.games`: when the kit has recorded games, see
+ * `cw.games.recorded()`; a host that records none has nothing to check a report against and says nothing of it), and the owner's resource list (`safety`, optional: none when left out). Each field is
+ * copied by name, so nothing added later leaks (the safety guidance and contact line never do).
  */
-export function playerReporting(reporting: ResolvedReporting, safety?: { resources: readonly SafetyResource[] }): PlayerReporting {
+export function playerReporting(reporting: ResolvedReporting, safety?: { resources: readonly SafetyResource[] }, opts?: { games?: boolean }): PlayerReporting {
+  const games = opts?.games === true;
   return {
     flow: reporting.flow,
     reasons: reporting.reasons
@@ -369,7 +371,7 @@ export function playerReporting(reporting: ResolvedReporting, safety?: { resourc
         thanks: r.thanks,
         showResources: r.showResources,
         // That a reason is checked against the game's activity record is said to the player (the dialog tells them), nothing else of the check; present only when the reason has it.
-        ...(isReportCheck(r.check) ? { check: r.check } : {}),
+        ...(games && isReportCheck(r.check) ? { check: r.check } : {}),
       })),
     thanks: reporting.thanks,
     resources: (safety?.resources ?? []).map((r) => ({ label: r.label, detail: r.detail, url: r.url })),

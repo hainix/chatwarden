@@ -156,6 +156,8 @@ import type {
 
 /** The wall clock, used only when the adopter injects none. Tests and replays pass their own. */
 const systemClock: Clock = { now: () => Date.now() };
+/** How long `cw.games.recorded()` keeps its answer. */
+const GAMES_RECORDED_MS = 5 * 60_000;
 
 /** How often the built-in retention purge runs unless `retention.everyMs` says otherwise: 6 hours. */
 const DEFAULT_PURGE_EVERY_MS = 21_600_000;
@@ -1010,6 +1012,12 @@ export interface Chatwarden {
      */
     list(q?: GameListRequest): StaffGameSummary[];
     /**
+     * Has the kit recorded a game: the store keeps games AND at least one record exists (one cheap read of a single game). The answer is kept for five minutes, so a first game shows within five minutes; a
+     * store error reads false and is not kept, and a store that cannot keep games reads false without a word (a chat-only host has nothing to complain of). The staff `GET /me` (`features.games`) and
+     * what a player is told of the check on a report reason (`playerReporting`) both read it: a host that records no games shows neither the Games screens nor "we'll check the game's activity record".
+     */
+    recorded(): boolean;
+    /**
      * The chat a record kept (staff): the lines and people of `snapshotId`, only when that id is on a `removed` or `vote_started` event of THIS game, the snapshot is of the game's own room and still
      * stored, and (with `scope`) the game is in the staff scope. Null for anything else (an id the game does not reference, a purged snapshot, a store failure). Never throws.
      */
@@ -1460,7 +1468,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   await mutes.load();
   await strikes.load();
   // The stored edits to the profile. Read last, so a store that fails here has not left anything half built.
-  const policy = new PolicyService({ store, clock, logger, base: baseProfile, isActiveRule: isActiveRule, ruleExists, signalsMs: () => retentionPolicy.signalsMs ?? RETENTION_DEFAULTS.signalsMs, chatRate: limits.chatRate, appealsKept: hasAppealMethods(store), workflowKept: hasWorkflowMethods(store), accountAge: typeof opts.signals?.accountAgeDays === 'function' });
+  const policy = new PolicyService({ store, clock, logger, base: baseProfile, isActiveRule: isActiveRule, ruleExists, signalsMs: () => retentionPolicy.signalsMs ?? RETENTION_DEFAULTS.signalsMs, chatRate: limits.chatRate, appealsKept: hasAppealMethods(store), workflowKept: hasWorkflowMethods(store), accountAge: typeof opts.signals?.accountAgeDays === 'function', gamesRecorded: () => gamesRecordedNow() });
   policy.load();
 
   // Room contexts: the lookup over the profile in force and the room's tag. The profanity handling of each context is built once, here: it is code-only, so a stored layer never
@@ -1805,6 +1813,24 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
             snapshot: (roomId) => reports.snapshot(roomId),
             ...(storeKeepsSignals(store) ? { signals: { record: (input: SignalInput) => signals.record(input) } } : {}),
           });
+  /** `games.recorded`: has any game been recorded (see there). Kept for five minutes; a failure reads false and is not kept. */
+  let gamesRecordedAt: { at: number; value: boolean } | null = null;
+  const gamesRecordedNow = (): boolean => {
+    const now = clock.now();
+    if (gamesRecordedAt !== null && now >= gamesRecordedAt.at && now - gamesRecordedAt.at < GAMES_RECORDED_MS) return gamesRecordedAt.value;
+    // A store that cannot keep games, or a build without the service, is the answer false and has nothing to say about it.
+    if (gameModule === undefined || typeof (gameModule as { GameService?: unknown }).GameService !== 'function') return false;
+    try {
+      if (!enabled()) return false;
+      // The store itself, not `games.list` (which swallows a failure into an empty list): a failure must read false WITHOUT being kept for five minutes.
+      const value = (store.listGames?.({ limit: 1 }) ?? []).length > 0;
+      gamesRecordedAt = { at: now, value };
+      return value;
+    } catch (err) {
+      safeWarn(logger, 'chatwarden.games_recorded_failed', { error: err instanceof Error ? err.name : typeof err });
+      return false;
+    }
+  };
   /** The chat a game record kept, by a snapshot id the record references (see `games.chat`). Fenced: any failure reads null. */
   const gameChat = (gameId: string, snapshotId: string, scope?: readonly string[] | null): StaffGameChat | null => {
     try {
@@ -2206,6 +2232,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       acted: (roomId, seat) => games.acted(roomId, seat),
       get: (gameId, scope) => games.get(gameId, scope),
       list: (q) => games.list(q),
+      recorded: () => gamesRecordedNow(),
       chat: (gameId, snapshotId, scope) => gameChat(gameId, snapshotId, scope),
     },
     rooms: {

@@ -23,14 +23,12 @@ export interface MeFeatures {
   insights: boolean;
   /**
    * The store keeps game records AND at least one exists (0.4.0): the hub shows the Games screens (the Detailed tab, the More entry, the Person page's "Recent games") only then, so a chat-only deployment
-   * has none. Read with one cheap list of a single game, remembered in the process for about five minutes (a store error reads false and is not remembered), so a first game shows up within five minutes.
+   * has none. It is `cw.games.recorded()`: one cheap read of a single game, remembered in the process for about five minutes (a store error reads false and is not remembered), so a first game shows up within five minutes.
    * The same answer for every caller, a scoped one included: what a caller may see in the screens is still scoped by the routes.
    */
   games: boolean;
 }
 
-/** How long the answer of `features.games` is kept in the process. */
-const GAMES_FEATURE_MS = 5 * 60_000;
 
 /** What `GET /me` answers: who the caller is and, for each permission, whether their role holds it. */
 export interface Me {
@@ -62,19 +60,6 @@ export interface Me {
  */
 export function meRoutes(ctx: AdminContext, options: { community?: boolean } = {}): RouteTable {
   const { permissions, cw } = ctx;
-  // Whether any game record exists, remembered for a few minutes (per route table): one cheap read of one row, fenced, and an error is the answer `false` that is not remembered.
-  let gamesSeen: { at: number; value: boolean } | null = null;
-  const hasGames = (): boolean => {
-    const now = Date.now();
-    if (gamesSeen !== null && now - gamesSeen.at >= 0 && now - gamesSeen.at < GAMES_FEATURE_MS) return gamesSeen.value;
-    try {
-      const value = cw.games.list({ limit: 1 }).length > 0;
-      gamesSeen = { at: now, value };
-      return value;
-    } catch {
-      return false;
-    }
-  };
   return {
     'GET /me': ctx.authenticated(({ authz, scope }) => {
       const can = {} as Record<PermissionKey, boolean>;
@@ -95,7 +80,7 @@ export function meRoutes(ctx: AdminContext, options: { community?: boolean } = {
         rooms: true,
         workflow: cw.desk.workflowEnabled(),
         insights: cw.insights.enabled(),
-        games: hasGames(),
+        games: cw.games.recorded(),
       };
       body.features = features;
       return { status: 200, body };
