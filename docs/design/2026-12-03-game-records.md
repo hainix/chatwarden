@@ -102,8 +102,14 @@ generic timeline per game, kept with retention, linked to reports, readable in t
 6. **Activity, and checking "they went AFK" reports** (owner, 2026-12-03, from a moderator: "leaving the game/afk is a pain to
    moderate ... there's never evidence that can prove it. and a lot of times feel like spite reporting"). People leave, idle and
    drop in every game, so the kit witnesses activity and checks AFK reports against it.
-   - **Tracking is declared.** `start({ activity: true })` marks a record as tracking activity. Only a tracked record can show
-     that someone never kept the table waiting: without tracking, the absence of idle events proves nothing.
+   - **Tracking is declared.** `start({ activity })` marks a record as tracking activity. Only a tracked record can show that
+     someone never kept the table waiting: without tracking, the absence of idle events proves nothing. There are two modes:
+     - `true` / `'kit'`: the server calls `waiting`/`acted` and the kit measures. A "doesn't support" also needs the kit to have
+       seen at least one `waiting` call in the game.
+     - `'engine'`: the game's engine measures and sends `idle` notes, possibly late, and the engine vouches for them. An `idle`
+       note for the same seat and start as a stored one replaces it when it is longer, so an engine can send a provisional
+       record at the threshold and the final one later.
+     - `waiting` lists only seats whose input is still needed. A seat that has answered must be dropped or marked `acted`.
    - **Two ways to feed it.**
      - The server sees the game: `cw.games.waiting(roomId, seats: string[])` says whose input the game waits on now (empty
        for nobody), and `cw.games.acted(roomId, seat)` marks a seat's action. Both are in memory and cheap (no store write per
@@ -118,20 +124,32 @@ generic timeline per game, kept with retention, linked to reports, readable in t
      and total idle, disconnects past blips and total time away, blips, how the seat ended, and the time the seat played.
    - **The activity check on a report.** A reason can ask for it: `reporting.reasons[].check: 'activity'`. The built-in `afk`
      reason has it by default. A report under such a reason, filed live or with the game form of `submitAfter`, gets an
-     `activityCheck` computed at filing from the record (live: open stretches flushed first). The check is stored on the report
-     and never recomputed:
+     `activityCheck` computed from the record:
      ```ts
      interface ActivityCheck {
-       verdict: 'supports' | 'contradicts' | 'unclear';
-       why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+       verdict: 'supports' | 'contradicts' | 'unclear' | 'pending';
+       why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'removed' | 'checking'
+          | 'not_tracked' | 'too_short' | 'no_game';
        idleStretches: number; longestIdleMs: number; awayMs: number; playedMs: number; window: { from: number; to: number };
+       settleAt?: number;
      }
      ```
-     - **`supports`:** the target was idle at least `idleMs` while the table waited on them, was away (disconnected past blips)
-       at least `idleMs`, or went out by leaving, timing out or forfeiting.
-     - **`contradicts`:** the record tracked activity for at least `games.minCheckMs` (default 5 minutes) of the target's play,
-       and none of the above happened.
-     - **`unclear`:** no game, not tracked, or too short.
+     - **Checking, then settled.** A false "doesn't support" would clear an idle player and dismiss a valid report in one click,
+       so a live check that cannot be sure yet waits. It is stored as `pending` (why `checking`) when, at filing, the target has
+       an open wait or an open disconnect, or the record's mode is `'engine'`.
+       - It settles after `games.settleMs` (default `idleMs` + 30 s) over the same window. Idle stretches that began before the
+         filing count, including ones reported late.
+       - It settles when staff read it, or in the retention pass. Once settled it never changes.
+       - A report filed after the game settles at once.
+     - **`supports`:**
+       - the target was idle at least `idleMs` while the table waited on them;
+       - they were away (disconnected past blips) at least `idleMs` in total;
+       - they went out by leaving, timing out or forfeiting;
+       - a bot took their seat because they left, conceded or were away.
+     - **`contradicts`:** the record tracked activity, complete (not cut short, and fed), for at least `games.minCheckMs`
+       (default 5 minutes) of the target's play, and none of the above happened.
+     - **`unclear`:** no game, not tracked, too short, or the target was removed in the window (by a vote, the host or staff).
+       In those cases the moderator reads the record.
      - The window is the target's time in the game up to the filing (`roomAt` for a report after the game).
    - **Hub.** The case shows the check as a fact, in plain words:
      - "Activity check: supports the report. The table waited on them 3 times for over a minute (longest 4m 10s); connected
