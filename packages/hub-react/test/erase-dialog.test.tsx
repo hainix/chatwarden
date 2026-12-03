@@ -40,6 +40,24 @@ async function open(w: HubWorld, person: string) {
 }
 const world = () => hubWorld({ role: 'owner', actor: 'owen@example.test' });
 
+describe('the dry run counts the game records in words', () => {
+  it('a person who sat in a game: "Game records" is a line of the preview, with its count, not the raw category name', async () => {
+    const w = await world();
+    const f = await w.file({ room: 'erase-game-room' });
+    w.cw.games.start('erase-game-room', { id: 'erase-game-1' });
+    const { dialog } = await open(w, f.person);
+    expect(within(dialog).getByText('Game records (their seat, with the name removed)').parentElement).toHaveTextContent('1');
+    expect(dialog).not.toHaveTextContent('game_records');
+  });
+
+  it('has its words in Spanish and Portuguese too', async () => {
+    const { esPrivacy } = await import('../src/locales/es.js');
+    const { ptPrivacy } = await import('../src/locales/pt.js');
+    expect(esPrivacy['hub.privacy.erase.cat.game_records']).toBe('Registros de partidas (su asiento, sin su nombre)');
+    expect(ptPrivacy['hub.privacy.erase.cat.game_records']).toBe('Registros de partidas (o assento dela, sem o nome)');
+  });
+});
+
 describe('the dry run is called on open and its counts are shown in words', () => {
   it('shows what would be removed, what stays, and says it is not legal advice and that the player is not told', async () => {
     const w = await world();

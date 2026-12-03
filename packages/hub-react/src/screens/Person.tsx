@@ -4,7 +4,7 @@ import { ReporterStanding, ReporterTotals } from '../case/ReporterStanding.js';
 import { useHub } from '../context.js';
 import { useHubData } from '../hooks.js';
 import { categoryLabel, groupName, kindLabel } from '../labels.js';
-import { LazyPersonAutomation, LazyPersonPrivacy, LazySignalLines } from '../lazyParts.js';
+import { LazyPersonAutomation, LazyPersonPrivacy, LazyRecentGames, LazySignalLines } from '../lazyParts.js';
 import { LocalReveal, NameToggle, NameValue } from '../names.js';
 import { PersonMenu } from '../person/PersonMenu.js';
 import { Revoke } from '../person/Revoke.js';
@@ -178,6 +178,7 @@ function PersonBody({ person, onMarked, history, revoking, setRevoking, onRevoke
         )}
         {Array.isArray(history.signals) && history.signals.length > 0 && <LazySignalLines signals={history.signals} />}
       </Panel>
+      {can('games.view') && <LazyRecentGames person={person} />}
       {/* A scoped caller's history carries no reporter record (it spans every room): no panel. */}
       {asReporter !== undefined && (
         <Panel title={t('hub.person.reporter.title')}>
