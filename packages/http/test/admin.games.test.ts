@@ -258,6 +258,8 @@ describe('GET /games/:id', () => {
   it('answers { game } with seats (person refs, never subject), the timeline and no scope; no-store', async () => {
     const w = await world();
     const g = startGame(w, { scope: A, activity: true, bots: true });
+    // a kit-measured record is tracked once its server has said whom it waits on (the final review: the summary shares the check's rule)
+    w.cw.games.waiting(g.room, []);
     const { vote, removed } = withChat(w, g);
     w.cw.games.note(g.room, { kind: 'disconnected', seat: 'p3' });
     w.clock.t += 2 * MIN;
