@@ -1,0 +1,745 @@
+import { describe, expect, it } from 'vitest';
+import type { ErasePlan, GameRow, GameSeatRow, Store, StoredGameEvent } from '@chatwarden/core';
+
+// The contract of game records (0.4.0): `insertGame`, `loadGame`, `updateGame`, `listGames`, `listGamesBySubject`, `purgeGames` and `citeGame`, the optional methods that keep what a game's
+// server witnessed (the seats, the departures, the votes, the end) for moderators, and what an erase and an export do with the people in it. One suite, run against every Store; SqliteStore
+// is the reference. `dump` (optional) turns a whole store into one string, to prove no id and no handle of an erased person survives in any table.
+
+interface WithGames {
+  insertGame(row: GameRow): boolean;
+  loadGame(id: string): GameRow | null;
+  updateGame(id: string, fn: (row: GameRow) => GameRow | null): GameRow | null;
+  listGames(q: { roomId?: string; from?: number; to?: number; limit?: number; scope?: readonly string[] | null }): GameRow[];
+  listGamesBySubject(subject: string | readonly string[], scope?: readonly string[] | null, limit?: number): GameRow[];
+  purgeGames(now: number): number;
+  citeGame(id: string, until: number): boolean;
+}
+
+const games = (s: Store): Store & WithGames => {
+  for (const m of ['insertGame', 'loadGame', 'updateGame', 'listGames', 'listGamesBySubject', 'purgeGames', 'citeGame'] as const) {
+    if (typeof (s as unknown as Record<string, unknown>)[m] !== 'function') throw new Error(`this store has no ${m}`);
+  }
+  return s as Store & WithGames;
+};
+
+const NOW = 1_800_000_000_000;
+const DAY = 86_400_000;
+const MIN = 60_000;
+
+const person = (seatId: string, handle: string, subject: string, over: Partial<GameSeatRow> = {}): GameSeatRow => ({ seatId, handle, subject, bot: false, ...over });
+const bot = (seatId: string, handle: string): GameSeatRow => ({ seatId, handle, subject: null, bot: true });
+
+const game = (id: string, over: Partial<GameRow> = {}): GameRow => ({
+  id,
+  roomId: `ROOM-${id}`,
+  scope: null,
+  tags: { mode: 'ranked' },
+  startedAt: NOW,
+  endedAt: null,
+  lastAt: NOW + 5 * MIN,
+  keepUntil: NOW + 5 * MIN + 7 * DAY,
+  seats: [person('p1', 'Fenrisk', 's_game_a'), person('p2', 'Tarvo', 's_game_b'), bot('p3', 'Snerp')],
+  events: [
+    { kind: 'joined', seat: 'p2', at: NOW + MIN },
+    { kind: 'disconnected', seat: 'p1', at: NOW + 2 * MIN },
+    { kind: 'removed', seat: 'p2', how: 'vote', by: 'p1', reason: 'afk', at: NOW + 5 * MIN, connected: true, standing: ['p1'], snapshot: 'snap-1' },
+  ],
+  cut: false,
+  ...over,
+});
+
+const plan = (over: Partial<ErasePlan> = {}): ErasePlan => ({ subjects: ['s_game_a'], mode: 'none', heldReportIds: new Set(), receiptId: 'e_game', at: NOW, ...over });
+const ids = (rows: Array<{ id: string }>): string[] => rows.map((r) => r.id);
+
+export function gamesContract(name: string, make: () => Store, dump?: (s: Store) => string): void {
+  describe(`games contract: ${name}`, () => {
+    const seedPeople = async (s: Store): Promise<void> => {
+      for (const id of ['s_game_a', 's_game_b', 's_game_c']) await s.saveSubject({ id, createdAt: NOW - 100 * DAY, mergedInto: null });
+    };
+
+    it('has the seven methods', () => {
+      const s = make();
+      for (const m of ['insertGame', 'loadGame', 'updateGame', 'listGames', 'listGamesBySubject', 'purgeGames', 'citeGame']) {
+        expect(typeof (s as unknown as Record<string, unknown>)[m], m).toBe('function');
+      }
+    });
+
+    describe('insert and load', () => {
+      it('round-trips every field', () => {
+        const s = games(make());
+        const events: StoredGameEvent[] = [
+          { kind: 'joined', seat: 'p2', at: NOW + 1 },
+          { kind: 'out', seat: 'p1', reason: 'conceded', at: NOW + 2, connected: true },
+          { kind: 'removed', seat: 'p2', how: 'host', by: null, reason: 'afk', at: NOW + 3, connected: false, standing: ['p1', 'p4'], snapshot: null },
+          { kind: 'bot_took_over', seat: 'p1', cause: 'away', by: 'p9', at: NOW + 4 },
+          { kind: 'reconnected', seat: 'p1', at: NOW + 5, awayMs: 42_000 },
+          { kind: 'vote_started', vote: 'v1', starter: 'p1', target: 'p2', reason: 'afk', voters: ['p1', 'p4'], at: NOW + 6, standing: ['p1', 'p4'], snapshot: 'snap-9' },
+          { kind: 'ballot', vote: 'v1', seat: 'p4', allow: false, at: NOW + 7 },
+          { kind: 'vote_ended', vote: 'v1', result: 'failed', at: NOW + 8 },
+          { kind: 'custom', id: 'muted', seat: 'p2', by: 'p1', at: NOW + 9 },
+        ];
+        const row = game('g1', {
+          scope: 'creator:alice',
+          endedAt: NOW + 10 * MIN,
+          cut: true,
+          tags: { mode: 'ranked', region: 'eu' },
+          seats: [person('p1', 'Fenrisk', 's_game_a', { botSince: NOW + 4, blips: 3, won: true }), person('p2', 'Tarvo', 's_game_b'), bot('p3', 'Snerp'), person('p4', 'Quissel', 's_game_c', { erased: true, subject: null, handle: '[erased]' })],
+          events,
+        });
+        expect(s.insertGame(row)).toBe(true);
+        expect(s.loadGame('g1')).toEqual(row);
+      });
+
+      it('an unknown id loads as null, and so does an empty id', () => {
+        const s = games(make());
+        expect(s.loadGame('nope')).toBeNull();
+        expect(s.loadGame('')).toBeNull();
+      });
+
+      it('a second insert of the same id writes nothing and answers false; the first stays', () => {
+        const s = games(make());
+        expect(s.insertGame(game('g1'))).toBe(true);
+        expect(s.insertGame(game('g1', { roomId: 'ROOM-other', events: [], seats: [] }))).toBe(false);
+        expect(s.loadGame('g1')?.roomId).toBe('ROOM-g1');
+        expect(s.loadGame('g1')?.events).toHaveLength(3);
+        // the seat lookup of the second row did not leak in either
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['g1']);
+      });
+
+      it('no seats, no events, no tags and a null scope are valid', () => {
+        const s = games(make());
+        const row = game('g1', { seats: [], events: [], tags: {}, scope: null });
+        expect(s.insertGame(row)).toBe(true);
+        expect(s.loadGame('g1')).toEqual(row);
+      });
+
+      it('keeps the row as it was given: changing the row afterwards changes nothing in the store', () => {
+        const s = games(make());
+        const row = game('g1');
+        s.insertGame(row);
+        row.seats[0]!.handle = 'changed';
+        row.seats.push(person('p9', 'Late', 's_game_c'));
+        row.events.push({ kind: 'reconnected', seat: 'p1', at: NOW + 99 });
+        (row.events[2] as { standing?: string[] }).standing!.push('p9');
+        row.tags['mode'] = 'casual';
+        row.keepUntil = 1;
+        const back = s.loadGame('g1')!;
+        expect(back.seats).toHaveLength(3);
+        expect(back.seats[0]?.handle).toBe('Fenrisk');
+        expect(back.events).toHaveLength(3);
+        expect(back.events[2]).toMatchObject({ standing: ['p1'] });
+        expect(back.tags).toEqual({ mode: 'ranked' });
+        expect(back.keepUntil).toBe(NOW + 5 * MIN + 7 * DAY);
+        expect(ids(s.listGamesBySubject('s_game_c'))).toEqual([]);
+      });
+
+      it('returns a copy: changing a loaded row changes nothing in the store', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const first = s.loadGame('g1')!;
+        first.seats[0]!.handle = 'changed';
+        first.seats.length = 0;
+        first.events.length = 0;
+        first.tags['x'] = 'y';
+        const again = s.loadGame('g1')!;
+        expect(again).toEqual(game('g1'));
+      });
+
+      it('is part of a transaction: a game written inside one that throws is not kept, nor its seat lookup', () => {
+        const s = games(make());
+        expect(() =>
+          s.transaction(() => {
+            s.insertGame(game('g1'));
+            throw new Error('undo');
+          }),
+        ).toThrow('undo');
+        expect(s.loadGame('g1')).toBeNull();
+        expect(s.listGamesBySubject('s_game_a')).toEqual([]);
+      });
+
+      it.each([['startedAt'], ['lastAt'], ['keepUntil']] as const)('refuses a %s that is not a finite number, and writes nothing', (field) => {
+        const s = games(make());
+        for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+          expect(() => s.insertGame(game('g1', { [field]: bad }))).toThrow(new RegExp(`insertGame: ${field} must be a finite number`));
+        }
+        expect(s.loadGame('g1')).toBeNull();
+      });
+
+      it('a finished game keeps its end time, and a running one a null', () => {
+        const s = games(make());
+        s.insertGame(game('run'));
+        s.insertGame(game('done', { endedAt: NOW + 9 }));
+        expect(s.loadGame('run')?.endedAt).toBeNull();
+        expect(s.loadGame('done')?.endedAt).toBe(NOW + 9);
+      });
+    });
+
+    describe('updateGame', () => {
+      it('hands the function a copy, stores what it returns and answers the stored row', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const out = s.updateGame('g1', (row) => {
+          row.events.push({ kind: 'reconnected', seat: 'p1', at: NOW + 6 * MIN });
+          row.lastAt = NOW + 6 * MIN;
+          return row;
+        });
+        expect(out?.events).toHaveLength(4);
+        expect(out?.lastAt).toBe(NOW + 6 * MIN);
+        expect(s.loadGame('g1')).toEqual(out);
+        expect(s.loadGame('g1')?.events.at(-1)).toEqual({ kind: 'reconnected', seat: 'p1', at: NOW + 6 * MIN });
+      });
+
+      it('the function returning null changes nothing and the answer is null, even if it changed its copy', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const out = s.updateGame('g1', (row) => {
+          row.events.length = 0;
+          row.seats[0]!.handle = 'changed';
+          return null;
+        });
+        expect(out).toBeNull();
+        expect(s.loadGame('g1')).toEqual(game('g1'));
+      });
+
+      it('an unknown id answers null and the function is not called', () => {
+        const s = games(make());
+        let called = false;
+        expect(
+          s.updateGame('nope', (row) => {
+            called = true;
+            return row;
+          }),
+        ).toBeNull();
+        expect(called).toBe(false);
+      });
+
+      it('the function sees what an earlier update stored (read, change, write, in order)', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        for (let i = 0; i < 3; i++) {
+          s.updateGame('g1', (row) => {
+            row.events.push({ kind: 'custom', id: `k${i}`, at: NOW + 10 * MIN + i });
+            return row;
+          });
+        }
+        expect(s.loadGame('g1')?.events.slice(3).map((e) => (e as { id: string }).id)).toEqual(['k0', 'k1', 'k2']);
+      });
+
+      it('keepUntil never decreases: a lower value is ignored, a higher one is taken', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const was = NOW + 5 * MIN + 7 * DAY;
+        expect(s.updateGame('g1', (row) => ({ ...row, keepUntil: was - DAY }))?.keepUntil).toBe(was);
+        expect(s.loadGame('g1')?.keepUntil).toBe(was);
+        expect(s.updateGame('g1', (row) => ({ ...row, keepUntil: was + DAY }))?.keepUntil).toBe(was + DAY);
+        expect(s.loadGame('g1')?.keepUntil).toBe(was + DAY);
+      });
+
+      it('a cited game keeps its citation when the game moves on (the service sets keepUntil from the new last event)', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        s.citeGame('g1', NOW + 90 * DAY);
+        s.updateGame('g1', (row) => ({ ...row, lastAt: NOW + 20 * MIN, keepUntil: NOW + 20 * MIN + 7 * DAY }));
+        expect(s.loadGame('g1')?.keepUntil).toBe(NOW + 90 * DAY);
+        expect(s.loadGame('g1')?.lastAt).toBe(NOW + 20 * MIN);
+      });
+
+      it('the id is the stored one whatever the function returns', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        s.updateGame('g1', (row) => ({ ...row, id: 'other', roomId: 'ROOM-moved' }));
+        expect(s.loadGame('g1')?.roomId).toBe('ROOM-moved');
+        expect(s.loadGame('other')).toBeNull();
+      });
+
+      it('ends a game: endedAt and the winners on the seats', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        s.updateGame('g1', (row) => {
+          row.endedAt = NOW + 9 * MIN;
+          row.seats[0]!.won = true;
+          return row;
+        });
+        const back = s.loadGame('g1')!;
+        expect(back.endedAt).toBe(NOW + 9 * MIN);
+        expect(back.seats.map((x) => x.won)).toEqual([true, undefined, undefined]);
+      });
+
+      it('a function that throws stores nothing and the error comes out', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        expect(() =>
+          s.updateGame('g1', (row) => {
+            row.events.length = 0;
+            throw new Error('boom');
+          }),
+        ).toThrow('boom');
+        expect(s.loadGame('g1')).toEqual(game('g1'));
+      });
+
+      it('the answer is a copy', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const out = s.updateGame('g1', (row) => row)!;
+        out.events.length = 0;
+        expect(s.loadGame('g1')?.events).toHaveLength(3);
+      });
+
+      it('an update inside a transaction that throws is undone, the seat lookup too', async () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        expect(() =>
+          s.transaction(() => {
+            s.updateGame('g1', (row) => ({ ...row, seats: [person('p1', 'Fenrisk', 's_game_c')], events: [] }));
+            throw new Error('undo');
+          }),
+        ).toThrow('undo');
+        expect(s.loadGame('g1')).toEqual(game('g1'));
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['g1']);
+        expect(s.listGamesBySubject('s_game_c')).toEqual([]);
+      });
+
+      it('keeps the seat lookup in step: a seat added is found, a seat dropped is not, a seat without a subject is never', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        s.updateGame('g1', (row) => {
+          row.seats.push(person('p4', 'Quissel', 's_game_c'));
+          row.seats[0]!.subject = null;
+          row.seats[0]!.handle = '[erased]';
+          return row;
+        });
+        expect(s.listGamesBySubject('s_game_a')).toEqual([]);
+        expect(ids(s.listGamesBySubject('s_game_c'))).toEqual(['g1']);
+        expect(ids(s.listGamesBySubject('s_game_b'))).toEqual(['g1']);
+      });
+    });
+
+    describe('listGames', () => {
+      const seed = (s: Store & WithGames): void => {
+        s.insertGame(game('a1', { roomId: 'R-A', startedAt: NOW + 1 * MIN, scope: 'creator:alice' }));
+        s.insertGame(game('a2', { roomId: 'R-A', startedAt: NOW + 3 * MIN, scope: 'creator:alice' }));
+        s.insertGame(game('b1', { roomId: 'R-B', startedAt: NOW + 2 * MIN, scope: 'creator:bob' }));
+        s.insertGame(game('n1', { roomId: 'R-A', startedAt: NOW + 4 * MIN, scope: null }));
+        s.insertGame(game('c1', { roomId: 'R-C', startedAt: NOW + 5 * MIN, scope: 'creator:carol' }));
+      };
+
+      it('an empty store lists none', () => {
+        expect(games(make()).listGames({})).toEqual([]);
+      });
+
+      it('lists every game newest first by startedAt', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGames({}))).toEqual(['c1', 'n1', 'a2', 'b1', 'a1']);
+      });
+
+      it('games that started in one millisecond list in a fixed order (the larger id first)', () => {
+        const s = games(make());
+        for (const id of ['g2', 'g9', 'g1']) s.insertGame(game(id, { startedAt: NOW }));
+        expect(ids(s.listGames({}))).toEqual(['g9', 'g2', 'g1']);
+      });
+
+      it('by room', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGames({ roomId: 'R-A' }))).toEqual(['n1', 'a2', 'a1']);
+        expect(s.listGames({ roomId: 'R-nope' })).toEqual([]);
+      });
+
+      it('by time window: from and to are both inclusive, either alone is open ended', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGames({ from: NOW + 2 * MIN, to: NOW + 4 * MIN }))).toEqual(['n1', 'a2', 'b1']);
+        expect(ids(s.listGames({ from: NOW + 4 * MIN }))).toEqual(['c1', 'n1']);
+        expect(ids(s.listGames({ to: NOW + 1 * MIN }))).toEqual(['a1']);
+        expect(s.listGames({ from: NOW + 6 * MIN })).toEqual([]);
+        expect(s.listGames({ from: NOW + 4 * MIN, to: NOW + 2 * MIN })).toEqual([]);
+      });
+
+      it('room and window and scope together', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGames({ roomId: 'R-A', from: NOW + 2 * MIN, scope: ['creator:alice'] }))).toEqual(['a2']);
+      });
+
+      it('the limit: default 50, at most 100, at least 1; a fraction is floored; NaN is the default', () => {
+        const s = games(make());
+        for (let i = 0; i < 120; i++) s.insertGame(game(`g${String(i).padStart(3, '0')}`, { startedAt: NOW + i }));
+        expect(s.listGames({})).toHaveLength(50);
+        expect(s.listGames({ limit: 500 })).toHaveLength(100);
+        expect(s.listGames({ limit: 10 })).toHaveLength(10);
+        expect(s.listGames({ limit: 3.9 })).toHaveLength(3);
+        expect(s.listGames({ limit: 0 })).toHaveLength(1);
+        expect(s.listGames({ limit: -5 })).toHaveLength(1);
+        expect(s.listGames({ limit: Number.NaN })).toHaveLength(50);
+        // the newest are the ones kept
+        expect(ids(s.listGames({ limit: 2 }))).toEqual(['g119', 'g118']);
+      });
+
+      it('scope: a list is any-of, an empty list is nobody, a game with no scope is invisible to a scoped read, null or absent is every game', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGames({ scope: ['creator:alice'] }))).toEqual(['a2', 'a1']);
+        expect(ids(s.listGames({ scope: ['creator:alice', 'creator:bob'] }))).toEqual(['a2', 'b1', 'a1']);
+        expect(s.listGames({ scope: [] })).toEqual([]);
+        expect(s.listGames({ scope: ['creator:nobody'] })).toEqual([]);
+        expect(ids(s.listGames({ scope: null }))).toEqual(['c1', 'n1', 'a2', 'b1', 'a1']);
+        expect(ids(s.listGames({}))).toEqual(['c1', 'n1', 'a2', 'b1', 'a1']);
+      });
+
+      it('returns whole rows as copies', () => {
+        const s = games(make());
+        seed(s);
+        const first = s.listGames({ roomId: 'R-B' })[0]!;
+        expect(first).toEqual(game('b1', { roomId: 'R-B', startedAt: NOW + 2 * MIN, scope: 'creator:bob' }));
+        first.events.length = 0;
+        expect(s.loadGame('b1')?.events).toHaveLength(3);
+      });
+    });
+
+    describe('listGamesBySubject', () => {
+      const seed = (s: Store & WithGames): void => {
+        s.insertGame(game('x1', { startedAt: NOW + 1 * MIN, scope: 'creator:alice' }));
+        s.insertGame(game('x2', { startedAt: NOW + 3 * MIN, scope: 'creator:bob', seats: [person('p1', 'Fenrisk', 's_game_a'), person('p2', 'Tarvo', 's_game_a')] }));
+        s.insertGame(game('x3', { startedAt: NOW + 2 * MIN, scope: null, seats: [person('p1', 'Zorbak', 's_game_c'), bot('p2', 'Glarn')] }));
+        s.insertGame(game('x4', { startedAt: NOW + 4 * MIN, scope: 'creator:alice', seats: [person('p1', 'Vlemmo', 's_game_b')] }));
+      };
+
+      it('lists the games a person sat in, newest first, once each even with two seats', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['x2', 'x1']);
+        expect(ids(s.listGamesBySubject('s_game_b'))).toEqual(['x4', 'x1']);
+        expect(ids(s.listGamesBySubject('s_game_c'))).toEqual(['x3']);
+      });
+
+      it('a bot is nobody, an unknown subject and an empty one list none', () => {
+        const s = games(make());
+        seed(s);
+        expect(s.listGamesBySubject('s_nobody')).toEqual([]);
+        expect(s.listGamesBySubject('')).toEqual([]);
+        expect(s.listGamesBySubject([])).toEqual([]);
+      });
+
+      it('takes a whole alias set: the games of every subject in it, once each, newest first', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGamesBySubject(['s_game_a', 's_game_b']))).toEqual(['x4', 'x2', 'x1']);
+      });
+
+      it('scope: any-of, an empty list is nobody, no scope is invisible to a scoped read, null or absent is every game', () => {
+        const s = games(make());
+        seed(s);
+        expect(ids(s.listGamesBySubject('s_game_a', ['creator:alice']))).toEqual(['x1']);
+        expect(ids(s.listGamesBySubject('s_game_a', ['creator:alice', 'creator:bob']))).toEqual(['x2', 'x1']);
+        expect(s.listGamesBySubject('s_game_c', ['creator:alice'])).toEqual([]);
+        expect(s.listGamesBySubject('s_game_a', [])).toEqual([]);
+        expect(ids(s.listGamesBySubject('s_game_c', null))).toEqual(['x3']);
+      });
+
+      it('the limit: default 50, at most 100, at least 1', () => {
+        const s = games(make());
+        for (let i = 0; i < 120; i++) s.insertGame(game(`g${String(i).padStart(3, '0')}`, { startedAt: NOW + i, seats: [person('p1', 'Fenrisk', 's_game_a')] }));
+        expect(s.listGamesBySubject('s_game_a')).toHaveLength(50);
+        expect(s.listGamesBySubject('s_game_a', null, 500)).toHaveLength(100);
+        expect(s.listGamesBySubject('s_game_a', null, 0)).toHaveLength(1);
+        expect(ids(s.listGamesBySubject('s_game_a', null, 2))).toEqual(['g119', 'g118']);
+      });
+
+      it('returns whole rows as copies', () => {
+        const s = games(make());
+        seed(s);
+        const [first] = s.listGamesBySubject('s_game_c');
+        expect(first).toEqual(s.loadGame('x3'));
+        first!.seats.length = 0;
+        expect(s.loadGame('x3')?.seats).toHaveLength(2);
+      });
+    });
+
+    describe('purgeGames', () => {
+      it('deletes the games with keepUntil strictly before the time and counts them; one exactly on it stays', () => {
+        const s = games(make());
+        s.insertGame(game('old', { keepUntil: NOW - 1 }));
+        s.insertGame(game('edge', { keepUntil: NOW }));
+        s.insertGame(game('new', { keepUntil: NOW + 1 }));
+        expect(s.purgeGames(NOW)).toBe(1);
+        expect(s.loadGame('old')).toBeNull();
+        expect(s.loadGame('edge')).not.toBeNull();
+        expect(s.loadGame('new')).not.toBeNull();
+        expect(s.purgeGames(NOW + 2)).toBe(2);
+        expect(s.purgeGames(NOW + 2)).toBe(0);
+      });
+
+      it('an empty store purges nothing', () => {
+        expect(games(make()).purgeGames(NOW)).toBe(0);
+      });
+
+      it('goes by keepUntil, not by age: a long-finished game that was cited stays', () => {
+        const s = games(make());
+        s.insertGame(game('cited', { startedAt: NOW - 100 * DAY, lastAt: NOW - 100 * DAY, keepUntil: NOW - 93 * DAY }));
+        s.citeGame('cited', NOW + 10 * DAY);
+        s.insertGame(game('plain', { startedAt: NOW - 100 * DAY, lastAt: NOW - 100 * DAY, keepUntil: NOW - 93 * DAY }));
+        expect(s.purgeGames(NOW)).toBe(1);
+        expect(ids([s.loadGame('cited')!])).toEqual(['cited']);
+        expect(s.loadGame('plain')).toBeNull();
+      });
+
+      it('the seat lookup goes with the game', () => {
+        const s = games(make());
+        s.insertGame(game('old', { keepUntil: NOW - 1 }));
+        s.insertGame(game('new', { keepUntil: NOW + 1 }));
+        s.purgeGames(NOW);
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['new']);
+        expect(ids(s.listGames({}))).toEqual(['new']);
+      });
+
+      it('a purge inside a transaction that throws deletes nothing', () => {
+        const s = games(make());
+        s.insertGame(game('old', { keepUntil: NOW - DAY }));
+        expect(() =>
+          s.transaction(() => {
+            s.purgeGames(NOW);
+            throw new Error('undo');
+          }),
+        ).toThrow('undo');
+        expect(s.loadGame('old')).not.toBeNull();
+        expect(ids(s.listGamesBySubject('s_game_a'))).toEqual(['old']);
+      });
+    });
+
+    describe('citeGame', () => {
+      it('extends keepUntil to the time and answers true', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        expect(s.citeGame('g1', NOW + 90 * DAY)).toBe(true);
+        expect(s.loadGame('g1')?.keepUntil).toBe(NOW + 90 * DAY);
+      });
+
+      it('never shortens: an earlier time answers true and changes nothing', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        const was = s.loadGame('g1')!.keepUntil;
+        expect(s.citeGame('g1', was - DAY)).toBe(true);
+        expect(s.loadGame('g1')?.keepUntil).toBe(was);
+        s.citeGame('g1', NOW + 90 * DAY);
+        s.citeGame('g1', NOW + 30 * DAY);
+        expect(s.loadGame('g1')?.keepUntil).toBe(NOW + 90 * DAY);
+      });
+
+      it('an unknown game answers false and writes nothing', () => {
+        const s = games(make());
+        expect(s.citeGame('nope', NOW + DAY)).toBe(false);
+        expect(s.listGames({})).toEqual([]);
+      });
+
+      it('changes only keepUntil', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        s.citeGame('g1', NOW + 90 * DAY);
+        expect(s.loadGame('g1')).toEqual(game('g1', { keepUntil: NOW + 90 * DAY }));
+      });
+
+      it('a time that is not a finite number is refused', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) expect(() => s.citeGame('g1', bad)).toThrow('citeGame: until must be a finite number');
+        expect(s.loadGame('g1')).toEqual(game('g1'));
+      });
+
+      it('a citation inside a transaction that throws is undone', () => {
+        const s = games(make());
+        s.insertGame(game('g1'));
+        expect(() =>
+          s.transaction(() => {
+            s.citeGame('g1', NOW + 90 * DAY);
+            throw new Error('undo');
+          }),
+        ).toThrow('undo');
+        expect(s.loadGame('g1')).toEqual(game('g1'));
+      });
+    });
+
+    describe('privacy: the seats of a person in a game record', () => {
+      const seed = async (s: Store): Promise<void> => {
+        await seedPeople(s);
+        const x = games(s);
+        x.insertGame(
+          game('g-ab', {
+            startedAt: NOW + 1 * MIN,
+            seats: [person('p1', 'AHandle', 's_game_a', { blips: 2 }), person('p2', 'BHandle', 's_game_b'), bot('p3', 'Robo')],
+            events: [
+              { kind: 'out', seat: 'p1', reason: 'left', at: NOW + 2 * MIN, connected: true },
+              { kind: 'removed', seat: 'p2', how: 'host', by: 'p1', at: NOW + 3 * MIN, standing: ['p1'] },
+            ],
+          }),
+        );
+        x.insertGame(
+          game('g-bc', {
+            startedAt: NOW + 2 * MIN,
+            seats: [person('p1', 'BHandle', 's_game_b'), person('p2', 'CHandle', 's_game_c')],
+            events: [{ kind: 'removed', seat: 'p2', how: 'vote', at: NOW + 4 * MIN }],
+          }),
+        );
+        x.insertGame(
+          game('g-a-late', {
+            startedAt: NOW + 9 * MIN,
+            endedAt: NOW + 10 * MIN,
+            seats: [person('p1', 'AHandle', 's_game_a', { won: true }), person('p2', 'AHandle2', 's_game_a'), person('p3', 'CHandle', 's_game_c')],
+            events: [],
+          }),
+        );
+      };
+
+      it('an erase blanks the seats of the person (handle [erased], no subject, erased) and keeps every other seat and every event', async () => {
+        const s = make();
+        await seed(s);
+        s.eraseSubjects(plan());
+        const ab = games(s).loadGame('g-ab')!;
+        expect(ab.seats[0]).toEqual({ seatId: 'p1', handle: '[erased]', subject: null, bot: false, blips: 2, erased: true });
+        expect(ab.seats[1]).toEqual(person('p2', 'BHandle', 's_game_b'));
+        expect(ab.seats[2]).toEqual(bot('p3', 'Robo'));
+        expect(ab.events).toEqual([
+          { kind: 'out', seat: 'p1', reason: 'left', at: NOW + 2 * MIN, connected: true },
+          { kind: 'removed', seat: 'p2', how: 'host', by: 'p1', at: NOW + 3 * MIN, standing: ['p1'] },
+        ]);
+        // a game the person was not in is untouched, and the rest of the row stays
+        expect(games(s).loadGame('g-bc')).toEqual(
+          game('g-bc', { startedAt: NOW + 2 * MIN, seats: [person('p1', 'BHandle', 's_game_b'), person('p2', 'CHandle', 's_game_c')], events: [{ kind: 'removed', seat: 'p2', how: 'vote', at: NOW + 4 * MIN }] }),
+        );
+        expect(ab).toMatchObject({ id: 'g-ab', roomId: 'ROOM-g-ab', endedAt: null, keepUntil: NOW + 5 * MIN + 7 * DAY, cut: false });
+        // both seats of one person in a game go
+        const late = games(s).loadGame('g-a-late')!;
+        expect(late.seats.map((x) => [x.handle, x.subject, x.erased === true])).toEqual([
+          ['[erased]', null, true],
+          ['[erased]', null, true],
+          ['CHandle', 's_game_c', false],
+        ]);
+        // the winner mark is not an identity: it stays on the blanked seat
+        expect(late.seats[0]?.won).toBe(true);
+      });
+
+      it('the person is found in no game afterwards, and the others are still found', async () => {
+        const s = make();
+        await seed(s);
+        expect(ids(games(s).listGamesBySubject('s_game_a'))).toEqual(['g-a-late', 'g-ab']);
+        s.eraseSubjects(plan());
+        expect(games(s).listGamesBySubject('s_game_a')).toEqual([]);
+        expect(ids(games(s).listGamesBySubject('s_game_b'))).toEqual(['g-bc', 'g-ab']);
+        // the game is still listed by its room: the timeline keeps its place
+        expect(ids(games(s).listGames({ roomId: 'ROOM-g-ab' }))).toEqual(['g-ab']);
+      });
+
+      it.each(['none', 'safety'] as const)('an erase (%s) counts the games it changed under game_records', async (mode) => {
+        const s = make();
+        await seed(s);
+        const counts = s.eraseSubjects(plan({ mode }));
+        expect(counts.removed.game_records).toBe(2);
+      });
+
+      it('an erase through an alias set works the same (every merged subject)', async () => {
+        const s = make();
+        await seed(s);
+        await s.saveSubject({ id: 's_game_a2', createdAt: NOW - 100 * DAY, mergedInto: null });
+        await s.markMerged('s_game_a2', 's_game_a');
+        games(s).insertGame(game('g-a2', { seats: [person('p1', 'A2Handle', 's_game_a2')] }));
+        const counts = s.eraseSubjects(plan());
+        expect(counts.removed.game_records).toBe(3);
+        expect(games(s).loadGame('g-a2')?.seats[0]).toMatchObject({ handle: '[erased]', subject: null, erased: true });
+        expect(games(s).listGamesBySubject(['s_game_a', 's_game_a2'])).toEqual([]);
+      });
+
+      it('a dry run counts what a real erase would and writes nothing', async () => {
+        const s = make();
+        await seed(s);
+        const before = ['g-ab', 'g-bc', 'g-a-late'].map((id) => games(s).loadGame(id));
+        const preview = s.eraseSubjects(plan({ dryRun: true }));
+        expect(['g-ab', 'g-bc', 'g-a-late'].map((id) => games(s).loadGame(id))).toEqual(before);
+        expect(ids(games(s).listGamesBySubject('s_game_a'))).toEqual(['g-a-late', 'g-ab']);
+        expect(preview.removed.game_records).toBe(2);
+        expect(s.eraseSubjects(plan())).toEqual(preview);
+      });
+
+      it('an erase of a person who is in no game changes none and counts none', async () => {
+        const s = make();
+        await seed(s);
+        await s.saveSubject({ id: 's_game_z', createdAt: NOW, mergedInto: null });
+        const before = ['g-ab', 'g-bc', 'g-a-late'].map((id) => games(s).loadGame(id));
+        const counts = s.eraseSubjects(plan({ subjects: ['s_game_z'] }));
+        expect(counts.removed.game_records).toBeUndefined();
+        expect(['g-ab', 'g-bc', 'g-a-late'].map((id) => games(s).loadGame(id))).toEqual(before);
+      });
+
+      it('an erase twice counts nothing the second time', async () => {
+        const s = make();
+        await seed(s);
+        s.eraseSubjects(plan());
+        expect(s.eraseSubjects(plan({ receiptId: 'e_game2' })).removed.game_records).toBeUndefined();
+      });
+
+      it('after an erase no id and no handle of the person is anywhere in the store', async () => {
+        if (dump === undefined) return;
+        const s = make();
+        await seed(s);
+        s.eraseSubjects(plan());
+        const all = dump(s);
+        for (const bad of ['s_game_a', 'AHandle', 'AHandle2']) expect(all, bad).not.toContain(bad);
+        expect(all).toContain('BHandle');
+        expect(all).toContain('s_game_b');
+      });
+
+      it('an export lists the games the person sat in, newest first: when it began and ended, their seat and how it ended', async () => {
+        const s = make();
+        await seed(s);
+        const out = s.exportSubjects(['s_game_a']);
+        expect(out.games).toEqual([
+          { startedAt: NOW + 9 * MIN, endedAt: NOW + 10 * MIN, seat: 'p1', outcome: 'won' },
+          { startedAt: NOW + 9 * MIN, endedAt: NOW + 10 * MIN, seat: 'p2', outcome: 'played' },
+          { startedAt: NOW + 1 * MIN, endedAt: null, seat: 'p1', outcome: 'left' },
+        ]);
+      });
+
+      it('an export of a person who was removed says how; one who sat in one game of three lists only that one', async () => {
+        const s = make();
+        await seed(s);
+        expect(s.exportSubjects(['s_game_c']).games).toEqual([
+          { startedAt: NOW + 9 * MIN, endedAt: NOW + 10 * MIN, seat: 'p3', outcome: 'played' },
+          { startedAt: NOW + 2 * MIN, endedAt: null, seat: 'p2', outcome: 'removed_vote' },
+        ]);
+        expect(s.exportSubjects(['s_game_b']).games?.map((g) => [g.seat, g.outcome])).toEqual([
+          ['p1', 'played'],
+          ['p2', 'removed_host'],
+        ]);
+        await s.saveSubject({ id: 's_game_z', createdAt: NOW, mergedInto: null });
+        expect(s.exportSubjects(['s_game_z']).games).toEqual([]);
+        expect(s.exportSubjects(['s_nobody']).games).toEqual([]);
+      });
+
+      it('an export of an alias set reads the games of every alias', async () => {
+        const s = make();
+        await seed(s);
+        await s.saveSubject({ id: 's_game_a2', createdAt: NOW - 100 * DAY, mergedInto: null });
+        await s.markMerged('s_game_a2', 's_game_a');
+        games(s).insertGame(game('g-a2', { startedAt: NOW + 20 * MIN, seats: [person('p5', 'A2Handle', 's_game_a2')], events: [] }));
+        const out = s.exportSubjects(['s_game_a', 's_game_a2']);
+        expect(out.games).toHaveLength(4);
+        expect(out.games?.[0]).toEqual({ startedAt: NOW + 20 * MIN, endedAt: null, seat: 'p5', outcome: 'played' });
+      });
+
+      it('an export names no game id, room, tag, handle, scope or other player, and is not cut below the cap', async () => {
+        const s = make();
+        await seed(s);
+        const out = s.exportSubjects(['s_game_a']);
+        expect(out.truncated).not.toContain('games');
+        const text = JSON.stringify(out.games);
+        expect(text).not.toMatch(/ROOM-|ranked|Handle|g-ab|g-bc|g-a-late|s_game|Robo|snap-1/);
+      });
+
+      it('an export after an erase lists nothing', async () => {
+        const s = make();
+        await seed(s);
+        s.eraseSubjects(plan());
+        expect(s.exportSubjects(['s_game_a']).games ?? []).toEqual([]);
+      });
+    });
+  });
+}

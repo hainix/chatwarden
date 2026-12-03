@@ -65,14 +65,15 @@ describe('migration 26 blocks 4 and 5 from an earlier database', () => {
     expect(names(b, 'index')).toEqual(names(a, 'index'));
   });
 
-  it('migration 26 is the only migration of its release: the versions are 1..N, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0 and there is no 30', () => {
+  it('migration 26 is the only migration of its release: the versions are 1..N, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0, 30 is release 0.4.0 and there is no 31', () => {
     const versions = MIGRATIONS.map((m) => m.version);
     expect(versions).toEqual(versions.map((_, i) => i + 1));
     expect(versions).toContain(26);
     expect(versions).toContain(27);
     expect(versions).toContain(28);
     expect(versions).toContain(29);
-    expect(versions).not.toContain(30);
+    expect(versions).toContain(30);
+    expect(versions).not.toContain(31);
   });
 
   it('kit_erasures takes the two modes only and the pending index is partial', () => {

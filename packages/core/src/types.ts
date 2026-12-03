@@ -852,6 +852,91 @@ export interface EvidenceSnapshotRow {
   tags: Record<string, string>;
 }
 
+/** Why a seat's player is out by their own doing or the rules (a `GameEventInput` of kind `out`). */
+export type SeatOutReason = 'conceded' | 'left' | 'timed_out' | 'forfeit' | 'lost';
+
+/** Why a bot took over a person's seat (a `GameEventInput` of kind `bot_took_over`). */
+export type BotCause = 'left' | 'conceded' | 'away' | 'host' | 'other';
+
+/**
+ * What a game's server tells the kit it witnessed (`cw.games.note`). Seats are the game's own seat ids (`p1`, `p2`, ...); a person is never named here, the kit reads who sat where from the
+ * roster. A reason is a code (`^[a-z0-9_]{1,32}$`), never free text. The kit checks every field before it stores an event (Task 2 of 0.4.0); a store keeps what it is given.
+ */
+export type GameEventInput =
+  | { kind: 'joined'; seat: string }
+  | { kind: 'out'; seat: string; reason: SeatOutReason }
+  | { kind: 'removed'; seat: string; how: 'host' | 'vote' | 'staff' | 'server'; by?: string | null; reason?: string }
+  | { kind: 'disconnected'; seat: string }
+  | { kind: 'reconnected'; seat: string }
+  | { kind: 'bot_took_over'; seat: string; cause: BotCause; by?: string | null }
+  | { kind: 'seat_reclaimed'; seat: string }
+  | { kind: 'vote_started'; vote?: string; starter: string; target: string; reason?: string; voters: string[] }
+  | { kind: 'ballot'; vote?: string; seat: string; allow: boolean }
+  | { kind: 'vote_ended'; vote?: string; result: 'passed' | 'failed' | 'cancelled' | 'void'; reason?: string }
+  | { kind: 'custom'; id: string; seat?: string; by?: string | null };
+
+/**
+ * An event as a game record keeps it: the input and the time (`at`, epoch ms), and what the kit adds where it helps a reader. `connected` (on `out` and `removed`) is whether the seat was connected;
+ * `standing` (on `removed` and `vote_started`) the seats of the people not out, removed or bot-played at that moment; `snapshot` (on `removed` and `vote_started`) the id of a chat snapshot the kit took
+ * then, or null when it could not; `awayMs` (on `reconnected`) how long the seat was away when that was longer than a blip.
+ */
+export type StoredGameEvent = GameEventInput & {
+  at: number;
+  connected?: boolean;
+  standing?: string[];
+  snapshot?: string | null;
+  awayMs?: number;
+};
+
+/**
+ * One seat of a game record. `subject` is the person who sat there, null for a bot and for an erased person; `handle` is the name the seat showed (`[erased]` once the person was erased). A seat a bot
+ * took over stays the person's, with `botSince` (the time it was taken over). `blips` counts the disconnects shorter than a blip that were folded away. `won` is set on a winner when the game ends.
+ * `erased` is set when the person was erased: the seat keeps its place in the timeline and names nobody.
+ */
+export interface GameSeatRow {
+  seatId: string;
+  handle: string;
+  subject: SubjectId | null;
+  bot: boolean;
+  botSince?: number;
+  blips?: number;
+  won?: true;
+  erased?: true;
+}
+
+/**
+ * The record of one game: what the game's server witnessed (`cw.games`), kept for moderators. `scope` is the room's staff scope tag when the game started (null when it had none) and `tags` the room's
+ * tags. `endedAt` is null while the game runs. `lastAt` is the time of the last event; `keepUntil` is when the record may be deleted (`retention.gamesMs` after `lastAt`, longer once a report cites it) and
+ * it never decreases. `cut` says later events were dropped at the cap. Carries subject ids and handles: staff channels only, never send to a player.
+ */
+export interface GameRow {
+  id: string;
+  roomId: string;
+  scope: string | null;
+  tags: Record<string, string>;
+  /** Epoch ms. */
+  startedAt: number;
+  /** Epoch ms, or null while the game runs. */
+  endedAt: number | null;
+  /** Epoch ms of the last event. */
+  lastAt: number;
+  /** Epoch ms: the record is deleted by the retention pass once this is past. Never decreases. */
+  keepUntil: number;
+  seats: GameSeatRow[];
+  events: StoredGameEvent[];
+  cut: boolean;
+}
+
+/** What `listGames` reads. `from` and `to` are inclusive bounds on `startedAt`. `limit` is clamped to 1..100 (default 50). */
+export interface GameListQuery {
+  roomId?: string;
+  from?: number;
+  to?: number;
+  limit?: number;
+  /** Only games whose `scope` is one of these (a staff scope). An empty list matches nothing and a game with no scope is never matched. `null` or absent: every game. */
+  scope?: readonly string[] | null;
+}
+
 /**
  * What a report says it is about when it is not a player alone: a clan, guild, team, deck, pet or item. `kind` is a word of the game's (`^[a-z][a-z_]{0,23}$`), `ref` the game's opaque id for the entity (1 to 64 of `A-Za-z0-9_:-`),
  * `label` its name as the players see it (1 to 64 characters, no control character, trimmed).
@@ -1785,6 +1870,49 @@ export interface Store {
 
   /** OPTIONAL. Delete rows with `createdAt < before` (a row exactly on the line is kept); returns how many. */
   purgeEvidenceSnapshots?(before: number): number;
+
+  // Game records (0.4.0, `cw.games`). OPTIONAL: a store without them cannot keep a game, so `games.start` answers null and a report carries no game. SYNCHRONOUS on purpose (like signals and
+  // snapshots); they run inside `transaction`. They do not move the change token. A game holds the seats of the people in it, so the privacy erase and export (`eraseSubjects`, `exportSubjects`)
+  // reach it: an erase blanks the person's seats (handle `[erased]`, no subject), an export lists the games the person sat in. Every read returns copies.
+
+  /**
+   * OPTIONAL. Insert one game as ONE atomic statement: false, and nothing written, when the id is taken (the first row stays). True when a row was written. The row is stored as given (a later change
+   * to the object the caller holds changes nothing in the store), and so is the lookup of its people: a seat with a subject is findable by `listGamesBySubject`. Throws when `startedAt`, `lastAt` or
+   * `keepUntil` is not a finite number.
+   */
+  insertGame?(row: GameRow): boolean;
+
+  /** OPTIONAL. The game with this id, or null. A copy: changing it changes nothing in the store. */
+  loadGame?(id: string): GameRow | null;
+
+  /**
+   * OPTIONAL. Read, change and write one game in ONE call (the service runs it inside `store.transaction`, so the read and the write are one unit). `fn` is handed a COPY of the stored row and
+   * returns the row to store, or null to change nothing (a copy it altered is dropped). The stored row keeps its id whatever `fn` returns, and its `keepUntil` never decreases (the larger of the old
+   * and the returned value stays). The seat lookup is rewritten to match the returned seats. Answers a copy of what is now stored, or null when the id is unknown (`fn` is not called) or `fn`
+   * returned null. When `fn` throws nothing is written and the error comes out.
+   */
+  updateGame?(id: string, fn: (row: GameRow) => GameRow | null): GameRow | null;
+
+  /**
+   * OPTIONAL. Games newest first by `startedAt` (the larger id first among equal times), at most `limit` of them: clamped to 1..100 (a fraction is floored, anything that is not a number is 50).
+   * See {@link GameListQuery} for the filters. Copies.
+   */
+  listGames?(q: GameListQuery): GameRow[];
+
+  /**
+   * OPTIONAL. The games a person sat in, newest first by `startedAt` (same order and limit as `listGames`, `limit` is the third argument), each once however many seats the person held. `subject` is
+   * one subject or a whole alias set. Found through the seats that hold a subject: a bot, and a person who was erased, are nobody. `scope` as in {@link GameListQuery.scope}. Copies.
+   */
+  listGamesBySubject?(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[];
+
+  /** OPTIONAL. Delete the games with `keepUntil < now` (a game exactly on the line is kept) and their seat lookup; returns how many games. */
+  purgeGames?(now: number): number;
+
+  /**
+   * OPTIONAL. Keep a game longer because a report cites it: `keepUntil` becomes the larger of its value and `until`. True when the game exists (even when `until` changed nothing), false when it does
+   * not. Throws when `until` is not a finite number.
+   */
+  citeGame?(id: string, until: number): boolean;
 
   // Appeals (appeals inbox, design 4.7). OPTIONAL: a store without them cannot keep appeals, and `createChatwarden` refuses a profile with
   // `appeals.enabled` for one. SYNCHRONOUS on purpose (like claims and notices); they run inside `transaction`. Every insert, decide and moot

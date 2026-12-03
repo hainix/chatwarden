@@ -49,9 +49,9 @@ const notice = (id: string, over: Partial<NoticeRow> = {}): NoticeRow => ({
 });
 
 describe('migration 28: kit_notices.evidence', () => {
-  it('is the release 0.2.2 migration, the only one between 27 and 29, and the versions run 1..N without a gap', () => {
+  it('is the release 0.2.2 migration, the only one between 27 and 29 (30 is release 0.4.0), and the versions run 1..N without a gap', () => {
     expect(M28).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28, 29]);
+    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28, 29, 30]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M28?.sql ?? '').toMatch(/-- Block 1 \(evidence kind\)/);
   });

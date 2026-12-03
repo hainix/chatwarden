@@ -111,6 +111,12 @@ A kit that declares signal kinds or feeds over a store without the methods is re
 `MemoryStore` itself has the three snapshot methods (`insertEvidenceSnapshot`, `loadEvidenceSnapshot`, `purgeEvidenceSnapshots`), so `cw.evidence.snapshot` and `cw.reports.submitAfter` work over
 `createMemoryStore()` with nothing added. They are small, so unlike the signal and appeal methods they are not opt-in. A snapshot lives in this process only, like everything else the store keeps, and the privacy export and erase reach it as they reach a report's excerpt.
 
+## Game records (0.4.0)
+
+`MemoryStore` itself has the seven game-record methods (`insertGame`, `loadGame`, `updateGame`, `listGames`, `listGamesBySubject`, `purgeGames`, `citeGame`), so `cw.games` works over `createMemoryStore()` with
+nothing added. A game is kept in this process only, as a copy in and a copy out, and each write is undone with its transaction. The privacy export lists the games a person sat in and an erase blanks
+their seats (handle `[erased]`, no subject) and leaves the rest of the timeline.
+
 ## The appeal and name methods (opt-in)
 
 Appeals need optional store methods (`insertAppeal`, `loadAppeal`, `listAppeals`, `decideAppeal`, the counts the weekly cap and the mistake rate read, the

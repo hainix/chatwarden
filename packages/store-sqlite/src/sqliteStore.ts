@@ -4,6 +4,8 @@ import { AUDIT_ACTIONS, AUDIT_TARGET_TYPES, COMMENTS_PER_REPORT_MAX, CONDUCT_LEV
 import type {
   AppealRow,
   EvidenceSnapshotRow,
+  GameListQuery,
+  GameRow,
   AppealStatus,
   BlockedNameRow,
   LinkRow,
@@ -112,6 +114,7 @@ import {
   purgeIdleSubjects as purgeIdleSubjectsSql,
   purgeStrayRows as purgeStrayRowsSql,
 } from './privacy.js';
+import * as games from './games.js';
 
 /** A term-editor action name (`LiveTerms`) mapped to the audit union; the prefix is the row's subject type. */
 const LEGACY_ACTIONS: ReadonlyArray<readonly [string, string]> = [
@@ -1798,6 +1801,37 @@ export class SqliteStore implements Store, TermStore {
 
   purgeEvidenceSnapshots(before: number): number {
     return Number(this.db.prepare(EVIDENCE_SNAPSHOT_PURGE_SQL).run(before).changes);
+  }
+
+  // Game records (migration 30, release 0.4.0). SYNCHRONOUS on purpose (like signals); they run inside `transaction`, and each write is one savepoint so a game and its seat lookup (`kit_game_seats`)
+  // are written together. Not a queue change: none of these moves the change token. The SQL is in games.ts.
+
+  insertGame(row: GameRow): boolean {
+    return this.transaction(() => games.insertGame(this.db, row));
+  }
+
+  loadGame(id: string): GameRow | null {
+    return games.loadGame(this.db, id);
+  }
+
+  updateGame(id: string, fn: (row: GameRow) => GameRow | null): GameRow | null {
+    return this.transaction(() => games.updateGame(this.db, id, fn));
+  }
+
+  listGames(q: GameListQuery): GameRow[] {
+    return games.listGames(this.db, q);
+  }
+
+  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[] {
+    return games.listGamesBySubject(this.db, subject, scope, limit);
+  }
+
+  purgeGames(now: number): number {
+    return this.transaction(() => games.purgeGames(this.db, now));
+  }
+
+  citeGame(id: string, until: number): boolean {
+    return this.transaction(() => games.citeGame(this.db, id, until));
   }
 
   // Appeals (migration 22). SYNCHRONOUS on purpose (like claims and notices); they run inside `transaction`. A write that changes

@@ -96,6 +96,8 @@ describe('defaults', () => {
       chatCountsMs: 400 * DAY,
       subjectsMs: 400 * DAY,
       snapshotsMs: 7 * DAY,
+      gamesMs: 7 * DAY,
+      citedGamesMs: 90 * DAY,
     });
   });
 });

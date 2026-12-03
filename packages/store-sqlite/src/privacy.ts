@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { ERASED_LINE, EXPORT_SECTION_MAX, erasedReporter, registrySubjectColumns } from '@chatwarden/core';
-import type { ErasePlan, ErasureCounts, ErasureRemoved, ErasureRow, PrivacyCategory, ReportExcerptLine, SubjectExport } from '@chatwarden/core';
+import { ERASED_LINE, EXPORT_SECTION_MAX, erasedReporter, gameSeatOutcome, registrySubjectColumns } from '@chatwarden/core';
+import type { ErasePlan, ErasureCounts, ErasureRemoved, ErasureRow, GameSeatRow, PrivacyCategory, ReportExcerptLine, StoredGameEvent, SubjectExport } from '@chatwarden/core';
 
 // The privacy half of the SQLite store (0.2.0, design section 5): export, erase and the receipts. Every statement uses plain `?` placeholders and binds
 // exactly as many values as it has (node:sqlite on Node 22.13 throws on a surplus); lists travel as ONE JSON array bound to `json_each(?)`, so each
@@ -63,6 +63,12 @@ export const SNAPSHOTS_NAMING_SQL = `SELECT id, excerpt_json, people_json FROM k
   WHERE EXISTS (SELECT 1 FROM json_each(kit_evidence_snapshots.people_json) p WHERE p.value IN ${IN_ARG})`;
 /** One snapshot whose lines are rewritten. Binds: the excerpt, the people, the id. */
 export const SNAPSHOT_SCRUB_SQL = 'UPDATE kit_evidence_snapshots SET excerpt_json = ?, people_json = ? WHERE id = ?';
+/** The games that have a seat held by the set, for the seat blanking. Binds: the set. */
+export const GAMES_NAMING_SQL = `SELECT id, seats_json FROM kit_games WHERE id IN (SELECT game_id FROM kit_game_seats WHERE subject IN ${IN_ARG})`;
+/** One game whose seats are rewritten. Binds: the seats, the id. */
+export const GAME_SCRUB_SQL = 'UPDATE kit_games SET seats_json = ? WHERE id = ?';
+/** The lookup rows of the set: they go once the seats are blanked. Binds: the set. */
+export const GAME_SEATS_OF_SET_DELETE_SQL = `DELETE FROM kit_game_seats WHERE subject IN ${IN_ARG}`;
 /** Delete the reports of a list. Binds: the ids. */
 export const REPORTS_DELETE_SQL = `DELETE FROM kit_reports WHERE id IN ${IN_ARG}`;
 /** The staff thread entries of a list of reports (they go with the reports). Binds: the ids. */
@@ -188,6 +194,9 @@ export const EXPORT_COMMENTS_SQL = `SELECT COUNT(*) AS n FROM kit_report_comment
 /** The snapshots that name the set among their people, newest first. Binds: the set, a limit. */
 export const EXPORT_SNAPSHOTS_SQL = `SELECT created_at, excerpt_json, people_json FROM kit_evidence_snapshots
   WHERE EXISTS (SELECT 1 FROM json_each(kit_evidence_snapshots.people_json) p WHERE p.value IN ${IN_ARG}) ORDER BY created_at DESC, id DESC LIMIT ?`;
+/** The games that have a seat held by the set, newest first. Binds: the set, a limit. */
+export const EXPORT_GAMES_SQL = `SELECT id, started_at, ended_at, seats_json, events_json FROM kit_games
+  WHERE id IN (SELECT game_id FROM kit_game_seats WHERE subject IN ${IN_ARG}) ORDER BY started_at DESC, id DESC LIMIT ?`;
 export const EXPORT_AUDIT_SQL = `SELECT at, action FROM kit_audit WHERE subject_type = 'person' AND subject_ref IN ${IN_ARG} ORDER BY at, id LIMIT ?`;
 
 const j = (values: Iterable<string>): string => JSON.stringify([...values]);
@@ -352,6 +361,15 @@ function eraseInTransaction(db: DatabaseSync, plan: ErasePlan, set: string[], bu
     db.prepare(SNAPSHOT_SCRUB_SQL).run(JSON.stringify(lines.excerpt), JSON.stringify(lines.people), String(r.id));
     addCount(removed, 'report_lines', 1);
   }
+  // The seats of the person in a game record keep their place in the timeline, blanked: the handle becomes the marker and no subject is attached. Counted by game, under `game_records`.
+  for (const r of db.prepare(GAMES_NAMING_SQL).all(setJ)) {
+    const seats = parseJson<GameSeatRow[]>(r.seats_json, []);
+    if (!seats.some((s) => s.subject !== null && setSet.has(s.subject))) continue;
+    const next = seats.map((s) => (s.subject !== null && setSet.has(s.subject) ? { ...s, handle: ERASED_LINE, subject: null, erased: true as const } : s));
+    db.prepare(GAME_SCRUB_SQL).run(JSON.stringify(next), String(r.id));
+    addCount(removed, 'game_records', 1);
+  }
+  db.prepare(GAME_SEATS_OF_SET_DELETE_SQL).run(setJ);
   // A staff comment on a report that stays can quote the person: its text goes too (who wrote it and when stay: staff rows). The report itself is only scrubbed, so this counts under `workflow`.
   if (readsGone.length > 0) addCount(removed, 'workflow', num(db.prepare(COMMENTS_SCRUB_SQL).run(ERASED_LINE, j(readsGone), ERASED_LINE).changes));
   if (readsGone.length > 0) addCount(removed, 'ai', num(db.prepare(AI_READS_DELETE_SQL).run(j(readsGone)).changes));
@@ -592,6 +610,7 @@ export function exportSubjects(db: DatabaseSync, transaction: <T>(fn: () => T) =
       workflow: { comments: 0 },
       pace: { rooms: 0 },
       snapshots: [],
+      games: [],
       truncated: [],
     };
     if (set.length === 0) return empty;
@@ -687,6 +706,14 @@ export function exportSubjects(db: DatabaseSync, transaction: <T>(fn: () => T) =
         const lines = parseJson<ReportExcerptLine[]>(r.excerpt_json, []);
         return { createdAt: num(r.created_at), lines: lines.filter((l) => l.p !== null && setSet.has(people[l.p] ?? '')).map((l) => ({ ts: l.ts, text: l.raw })) };
       }),
+      // The games the person sat in, newest first, one entry per seat: when it began and ended, the seat and how it ended. Never another player, a handle, the room or the game's id.
+      games: section('games', EXPORT_GAMES_SQL, (r) => {
+        const seats = parseJson<GameSeatRow[]>(r.seats_json, []);
+        const events = parseJson<StoredGameEvent[]>(r.events_json, []);
+        const startedAt = num(r.started_at);
+        const endedAt = r.ended_at === null ? null : num(r.ended_at);
+        return seats.filter((s) => s.subject !== null && setSet.has(s.subject)).map((s) => ({ startedAt, endedAt, seat: s.seatId, outcome: gameSeatOutcome({ seats, events }, s.seatId) }));
+      }).flat(),
       holds: { reports: holds },
       workflow: { comments: num(db.prepare(EXPORT_COMMENTS_SQL).get(setJ, setJ, setJ)?.n) },
       truncated,

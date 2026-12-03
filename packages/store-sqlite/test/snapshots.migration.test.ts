@@ -41,7 +41,7 @@ const snap = (id: string, over: Partial<EvidenceSnapshotRow> = {}): EvidenceSnap
 describe('migration 29: kit_evidence_snapshots', () => {
   it('is the release 0.3.0 migration, the only one after 28, and the versions run 1..N without a gap', () => {
     expect(M29).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 28).map((m) => m.version)).toEqual([29]);
+    expect(MIGRATIONS.filter((m) => m.version > 28 && m.version < 30).map((m) => m.version)).toEqual([29]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M29?.sql ?? '').toMatch(/-- Block 1 \(evidence snapshots\)/);
   });
@@ -75,7 +75,7 @@ describe('migration 29: kit_evidence_snapshots', () => {
     const tablesBefore = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => String(r.name));
     expect(tablesBefore).not.toContain('kit_evidence_snapshots');
     const store = openStore({ db });
-    expect(store.schemaVersion()).toBe(29);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_evidence_snapshots').get()).toEqual({ n: 0 });
     expect(store.insertEvidenceSnapshot?.(snap('s1'))).toBe(true);
     store.close();
@@ -89,7 +89,7 @@ describe('migration 29: kit_evidence_snapshots', () => {
     expect(() => openStore({ db, migrations: broken })).toThrow();
     expect(openStore({ db, migrations: UP_TO_28 }).schemaVersion()).toBe(28);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'kit_evidence_snapshots'").all()).toEqual([]);
-    expect(openStore({ db }).schemaVersion()).toBe(29);
+    expect(openStore({ db }).schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
   });
 });
 
@@ -143,11 +143,11 @@ const oldReport = (id: string, i: number): StoredReport => ({
 });
 
 describe('migration 29, Block 2 (reports after the game): kit_reports.filed_after', () => {
-  it('is a labelled block of the same entry as block 1 (one migration for the release, no version 30)', () => {
+  it('is a labelled block of the same entry as block 1 (one migration for the release; 30 is release 0.4.0)', () => {
     expect(M29?.sql ?? '').toMatch(/-- Block 1 \(evidence snapshots\)/);
     expect(M29?.sql ?? '').toMatch(/-- Block 2 \(reports after the game\)/);
     expect(M29?.sql ?? '').toContain('ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;');
-    expect(MIGRATIONS.find((m) => m.version === 30)).toBeUndefined();
+    expect(MIGRATIONS.find((m) => m.version === 31)).toBeUndefined();
   });
 
   it('a fresh database has a nullable INTEGER column with no default and no CHECK', () => {

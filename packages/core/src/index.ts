@@ -53,6 +53,13 @@ export type {
   ReasonRow,
   SignalRow,
   EvidenceSnapshotRow,
+  BotCause,
+  GameEventInput,
+  GameListQuery,
+  GameRow,
+  GameSeatRow,
+  SeatOutReason,
+  StoredGameEvent,
   SignalSourceRow,
   AppealRow,
   BlockedNameRow,
@@ -275,7 +282,19 @@ export type { ReportEvidence } from './staffReports.js';
 export { computeInsights, INSIGHTS_DAYS, INSIGHTS_MIN_DECIDED, INSIGHTS_MIN_URGENT, INSIGHTS_READ_DAYS, INSIGHTS_ROW_CAP } from './insights.js';
 export type { InsightsBacklog, InsightsDays, InsightsResult } from './insights.js';
 export { COMMENT_MAX, CommentService, hasWorkflowMethods } from './commentService.js';
-export { SNAPSHOT_STORE_METHODS, StoreCapabilityError, URGENT_STORE_METHODS, hasSnapshotMethods, hasUrgentMethods, missingSnapshotMethods, missingUrgentMethods } from './storeCapability.js';
+export {
+  GAME_STORE_METHODS,
+  SNAPSHOT_STORE_METHODS,
+  StoreCapabilityError,
+  URGENT_STORE_METHODS,
+  hasGameMethods,
+  hasSnapshotMethods,
+  hasUrgentMethods,
+  missingGameMethods,
+  missingSnapshotMethods,
+  missingUrgentMethods,
+} from './storeCapability.js';
+export { gameSeatOutcome } from './gameOutcome.js';
 export type { ClearEscalationResult, CommentRemoveResult, CommentResult, EscalateResult } from './commentService.js';
 export type { CaseMarkResult } from './caseWorkflow.js';
 export type { DoorKind, DoorRefusal, DoorServiceDeps } from './doors.js';

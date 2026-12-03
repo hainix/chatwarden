@@ -4,8 +4,8 @@ import { NO_PERSON_JSON_COLUMNS, NO_PERSON_TABLES, PRIVACY_CATEGORIES, PRIVACY_R
 // S3: the pacer's state is keyed by a person (`kit_pace.who`), so it is in the privacy registry: a category of its own, appended at the end of the list.
 
 describe('the registry names the pace table', () => {
-  it('pace is the last category, with kit_pace as its table, deleted by an erase in both modes, and no clock of its own', () => {
-    expect(PRIVACY_CATEGORIES.at(-1)).toBe('pace');
+  it('pace is the last category but the games one (0.4.0 appended game_records), with kit_pace as its table, deleted by an erase in both modes, and no clock of its own', () => {
+    expect(PRIVACY_CATEGORIES.at(-2)).toBe('pace');
     const rule = PRIVACY_REGISTRY.find((r) => r.category === 'pace');
     expect(rule?.tables).toEqual(['kit_pace']);
     expect(rule?.eraseSafety).toMatch(/Deleted/);

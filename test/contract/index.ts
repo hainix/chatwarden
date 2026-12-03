@@ -11,6 +11,7 @@ import { auditContract } from './audit.contract.js';
 import { deskContract } from './desk.contract.js';
 import { discordThreadsContract } from './discordThreads.contract.js';
 import { filtersContract } from './filters.contract.js';
+import { gamesContract } from './games.contract.js';
 import { idleContract } from './idle.contract.js';
 import { legalContract } from './legal.contract.js';
 import { linksContract } from './links.contract.js';
@@ -45,6 +46,7 @@ export {
   deskContract,
   discordThreadsContract,
   filtersContract,
+  gamesContract,
   idleContract,
   legalContract,
   linksContract,
@@ -105,6 +107,7 @@ export const CONTRACT_AREAS = [
   'pace',
   'identity age-out',
   'snapshots',
+  'games',
 ] as const;
 
 /**
@@ -144,4 +147,5 @@ export function storeContract(name: string, make: () => Store, dump?: (s: Store)
   paceContract(name, make);
   idleContract(name, make);
   snapshotsContract(name, make, dump);
+  gamesContract(name, make, dump);
 }

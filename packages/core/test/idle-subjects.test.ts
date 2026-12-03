@@ -155,6 +155,8 @@ describe('the privacy statement', () => {
         expect(c.retentionNote, c.category).toMatch(/last seen/);
       } else if (c.category === 'report_lines') {
         expect(c.retentionNote, c.category).toMatch(/retention\.snapshotsMs/);
+      } else if (c.category === 'game_records') {
+        expect(c.retentionNote, c.category).toMatch(/retention\.gamesMs/);
       } else {
         expect(c.retentionNote, c.category).toBeNull();
       }
