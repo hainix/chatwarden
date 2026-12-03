@@ -99,6 +99,54 @@ generic timeline per game, kept with retention, linked to reports, readable in t
    their place in the timeline with handle `[erased]` and no subject. Export: the games the person sat in (`startedAt`, `endedAt`,
    their seat, how it ended). Identity age-out keeps a person while a game record names them, like every registry table.
 
+6. **Activity, and checking "they went AFK" reports** (owner, 2026-12-03, from a moderator: "leaving the game/afk is a pain to
+   moderate ... there's never evidence that can prove it. and a lot of times feel like spite reporting"). People leave, idle and
+   drop in every game, so the kit witnesses activity and checks AFK reports against it.
+   - **Tracking is declared.** `start({ activity: true })` marks a record as tracking activity. Only a tracked record can show
+     that someone never kept the table waiting: without tracking, the absence of idle events proves nothing.
+   - **Two ways to feed it.**
+     - The server sees the game: `cw.games.waiting(roomId, seats: string[])` says whose input the game waits on now (empty
+       for nobody), and `cw.games.acted(roomId, seat)` marks a seat's action. Both are in memory and cheap (no store write per
+       call). When the table has waited on a seat longer than `games.idleMs` (default 60 s), the kit stores one `idle` event
+       for that stretch once it ends (the seat acts, the wait moves on, the seat goes out or is removed, the game ends, or a
+       report is filed and the open stretch is flushed).
+     - The game's engine runs elsewhere and the server only relays: `note(roomId, { kind: 'idle', seat, ms, connected? })`
+       with the stretch measured by the engine. The game vouches for it, as it does for every event.
+   - **`idle` event:** `{ seat, ms, connected }`, stamped at the stretch's start. `connected` comes from the kit's own
+     disconnect state when the game leaves it out. This tells "idle at the keyboard" from "dropped".
+   - **Activity summary per seat** (`StaffGameRecord.seats[].activity`, computed when read): tracked, idle stretches, longest
+     and total idle, disconnects past blips and total time away, blips, how the seat ended, and the time the seat played.
+   - **The activity check on a report.** A reason can ask for it: `reporting.reasons[].check: 'activity'`. The built-in `afk`
+     reason has it by default. A report under such a reason, filed live or with the game form of `submitAfter`, gets an
+     `activityCheck` computed at filing from the record (live: open stretches flushed first). The check is stored on the report
+     and never recomputed:
+     ```ts
+     interface ActivityCheck {
+       verdict: 'supports' | 'contradicts' | 'unclear';
+       why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+       idleStretches: number; longestIdleMs: number; awayMs: number; playedMs: number; window: { from: number; to: number };
+     }
+     ```
+     - **`supports`:** the target was idle at least `idleMs` while the table waited on them, was away (disconnected past blips)
+       at least `idleMs`, or went out by leaving, timing out or forfeiting.
+     - **`contradicts`:** the record tracked activity for at least `games.minCheckMs` (default 5 minutes) of the target's play,
+       and none of the above happened.
+     - **`unclear`:** no game, not tracked, or too short.
+     - The window is the target's time in the game up to the filing (`roomAt` for a report after the game).
+   - **Hub.** The case shows the check as a fact, in plain words:
+     - "Activity check: supports the report. The table waited on them 3 times for over a minute (longest 4m 10s); connected
+       the whole time."
+     - "Activity check: doesn't support the report. Over 22 minutes of play they never kept the table waiting a minute and
+       stayed connected."
+
+     Each check links to the game record. On the Simple card, a check that contradicts makes the suggestion a one-click
+     dismiss ("The game's activity record shows they were playing"). Dismissing counts toward the reporter's false-report
+     rate, the existing reporter accuracy that ranks habitual false reporters lower. A check that supports adds a line to the
+     suggestion, and the moderator still decides. Nothing acts automatically. The AI read gets the check in its case context.
+   - **Player side.** The report dialog's hint for a reason with `check: 'activity'` says the game's activity record will be
+     checked. That is honest, and it discourages a spite report before it is filed. The words are editable like the other
+     reason texts.
+
 ## Non-goals
 
 - No player-facing route or view: the record is staff-only (players have their own game logs).

@@ -61,22 +61,29 @@
 - [ ] Failing tests: live report in a room with a current game carries `gameId` and cites it (keepUntil 90 d); without a game, null; game form: reporter seated -> ok with `filedAfter` = roomAt rule; reporter not seated / unknown game / bot target / erased target -> `not_player` / `off` per the refusal order (unknown game = `off`, then reason, then `too_late` against roomAt, then people); old 0.3.0 form unchanged (regression tests); duplicate across live and after.
 - [ ] Implement; commit.
 
-### Task 4: staff HTTP routes
+### Task 4: activity tracking and the AFK report check (design section 6)
+
+**Files:** `packages/core/src/games.ts` (settings `idleMs` (10 000-600 000, default 60 000), `minCheckMs` (60 000-3 600 000, default 300 000)), `packages/core/src/gameService.ts` (`start({ activity })`, `waiting`, `acted`, `idle` event kind incl. the `note` form, open-stretch flush on out/removed/end/report, per-seat activity summary on `get`), `packages/core/src/activityCheck.ts` (pure: record + target seat + window -> `ActivityCheck`), `packages/core/src/reporting.ts` (`reasons[].check: 'activity'`, default on `afk`, validation, policy layer like other reason fields), `packages/core/src/reports.ts` (compute + store `activityCheck` at filing for live and game-form after reports; `caseOf` carries it; AI case context gets it), stores: `kit_reports.activity_check` JSON column (ADD to migration 30 block 2 — still unreleased), memory store field, tests (`packages/core/test/games-activity*.test.ts`, `activity-check.test.ts`, report tests, contract for the new column).
+
+- [ ] Failing tests: waiting/acted measurement (stretch below idleMs stores nothing; at idleMs stores one `idle`; acted ends it; wait moving on ends it; several seats waited on at once; flush on out/removed/end/report), connected from the kit's disconnect state, `note` idle form validation, untracked record never yields `contradicts`, every verdict/why branch with boundaries (idleMs exact, minCheckMs exact), window = target's time in game up to filing (roomAt for after reports), the check stored once and never recomputed, reasons without `check` get none, the `afk` default, AI context includes it, `waiting`/`acted` never write to the store per call and never throw.
+- [ ] Implement; commit.
+
+### Task 5: staff HTTP routes
 
 **Files:** `packages/http/src/admin/games.ts` (`GET /games`, `GET /games/:id~ref`, `GET /games/:id~ref/chat/:snap~ref`, `GET /people/:ref~ref/games`), `packages/http/src/permissions.ts` (`games.view`, moderator), `admin/index.ts`, `admin/reports.ts` (report detail carries `game`), `packages/hub-react/src/client.ts` methods + types, tests: `http/test/admin.games.test.ts`, `admin.every-route.test.ts`, `admin.scope-routes.test.ts`, `permissions*.test.ts`, `admin.me.test.ts`, `http/README.md` route + permission tables.
 
 - [ ] Failing tests: role boundaries (403 below moderator, 401 without authz), scope (404 outside, filtered lists), no-store header, audit `game.view`, `keysDeep` leak check (no subject ids except as person refs the hub already uses), chat route refuses a snapshot the game does not reference, query validation (bad dates, limit cap 100).
 - [ ] Implement; commit.
 
-### Task 5: hub screens
+### Task 6: hub screens
 
-**Files:** `packages/hub-react/src/router.ts`, `nav.ts`, `shell/SimpleNav.tsx` (`MORE`: Games), `shell/Rail.tsx`/`TABS`, `screens/index.tsx`, `screens/lazy.tsx`, `screens/Game.tsx`, `screens/Games.tsx`, `game/*` (SeatList with outcome chips, Timeline, VoteBlock, ChatCaptured expander reusing `Transcript`), `case/GameFact.tsx` (Detailed facts + Simple card quiet line), `person/RecentGames.tsx` (lazy in Person), `case/EvidenceRow.tsx` (label from `evidenceLabel`), `i18n.ts` + `locales/es.ts` + `locales/pt.ts`, tests (screen tests with the hub test harness, locales tests, size budgets).
+**Files:** `packages/hub-react/src/router.ts`, `nav.ts`, `shell/SimpleNav.tsx` (`MORE`: Games), `shell/Rail.tsx`/`TABS`, `screens/index.tsx`, `screens/lazy.tsx`, `screens/Game.tsx`, `screens/Games.tsx`, `game/*` (SeatList with outcome chips, Timeline, VoteBlock, ChatCaptured expander reusing `Transcript`), `case/GameFact.tsx` (Detailed facts + Simple card quiet line), `case/ActivityCheck.tsx`, `packages/player-react` ReportDialog reason hint, `person/RecentGames.tsx` (lazy in Person), `case/EvidenceRow.tsx` (label from `evidenceLabel`), `i18n.ts` + `locales/es.ts` + `locales/pt.ts`, tests (screen tests with the hub test harness, locales tests, size budgets).
 
-- [ ] Failing tests: outcome chip per seat for every ending (incl. bot cause words); vote block with ballots; blips folded to one line per seat; cut-short notice; erased seat text; lookup form builds the query and lists results; case fact links to the game screen; Person "Recent games" lazy and empty state; evidence label override.
+- [ ] Failing tests: outcome chip per seat for every ending (incl. bot cause words); vote block with ballots; blips folded to one line per seat; cut-short notice; erased seat text; lookup form builds the query and lists results; case fact links to the game screen; Person "Recent games" lazy and empty state; evidence label override; activity summary per seat on the Game record; the case's Activity check fact (supports / doesn't support / unclear, plain words, link to the game); Simple card suggestion becomes one-click dismiss ("The game's activity record shows they were playing") when the check contradicts and gains a line when it supports; erase preview label `hub.privacy.erase.cat.game_records`; player-react ReportDialog hint for a reason with `check: 'activity'` (en/es/pt, editable like other reason texts).
 - [ ] Implement in the hub's existing tokens and components (no new colours: red for removals, yellow for timed out/forfeit, quiet for left/conceded, blue for the selected item). Controller does a real-browser check (Playwright, desktop + 360 px, light + dark) and updates the hub preview artifact.
 - [ ] Commit.
 
-### Task 6: docs and release prep
+### Task 7: docs and release prep
 
 **Files:** `packages/core/README.md` (a "Game records (0.4.0)" section; signals section says the kit derives the removal kinds), `packages/store-memory/README.md`, `packages/store-sqlite/README.md`, `packages/http/README.md`, `docs/status.md`, `site/public/llms.txt`, `.changeset/game-records.md` (minor: API, settings, retention, privacy, upgrade notes: migration 30 one way, back up; optional Store methods), `scripts/changelog.test.ts` `PENDING_CHANGESETS`, `examples/` (one small example of a host kick + bot takeover if an example server exists).
 
