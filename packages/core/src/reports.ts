@@ -1,4 +1,4 @@
-import { analyseActivity, computeActivityCheck } from './activityCheck.js';
+import { analyseActivity, computeActivityCheck, publicActivityCheck } from './activityCheck.js';
 import { scopeOfTags } from './contexts.js';
 import { randomId } from './crypto.js';
 import type { EvidenceBuffer, RoomRoster } from './evidence.js';
@@ -375,6 +375,8 @@ const copyReport = (r: StoredReport): StoredReport => ({
   tags: { ...r.tags },
   excerpt: r.excerpt.map((l) => ({ ...l, audience: l.audience === null ? null : [...l.audience] })),
   people: [...r.people],
+  // The settle's own fields stay in storage.
+  ...(r.activityCheck === undefined || r.activityCheck === null ? {} : { activityCheck: publicActivityCheck(r.activityCheck) }),
 });
 
 /**
@@ -822,7 +824,8 @@ export class ReportService {
             if (seat.bot || seat.subject === null || canonical(seat.subject) !== person) continue;
             seats.push(seat.seatId);
             try {
-              if (this.flushActivity?.(r.roomId, seat.seatId, game.id) != null) stillOpen = true;
+              // Only the wait that was filed keeps the check open: a NEW wait on the seat (the room came back after a close or a restart) began after the filing and says nothing of it.
+              if (this.flushActivity?.(r.roomId, seat.seatId, game.id) === c.waitFrom && typeof c.waitFrom === 'number') stillOpen = true;
             } catch (err) {
               this.warn('reports.activity_failed', { error: errName(err) });
             }

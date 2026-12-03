@@ -186,6 +186,16 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
   return { start: stint.start, played, idle, awayMs, awayCount, openAway, out, botAway, removed };
 }
 
+/**
+ * The check as staff and hooks read it: a copy without the fields only the settle uses (`pendingFor`, `waitFrom`), which stay in storage. Everything else is as stored.
+ */
+export function publicActivityCheck(check: ActivityCheck): ActivityCheck {
+  const copy: ActivityCheck = { ...check, window: { ...check.window } };
+  delete copy.pendingFor;
+  delete copy.waitFrom;
+  return copy;
+}
+
 const ZERO = { idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0 };
 
 type Recorded = Pick<GameRow, 'startedAt' | 'endedAt' | 'seats' | 'events' | 'activity' | 'waited' | 'cut'>;

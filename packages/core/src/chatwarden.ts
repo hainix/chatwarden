@@ -1960,7 +1960,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   /** A report as staff read it, with a pending activity check settled when it is due (see `ReportService.settleActivity`): the read that finds it due writes it once. */
   const settledCheck = <T extends { id: string; roomId: string; targetSubject: SubjectId; gameId?: string | null; activityCheck?: ActivityCheck | null }>(r: T): T => {
     if (r.activityCheck?.verdict !== 'pending') return r;
-    const settled = reports.settleActivity(r);
+    // What staff are handed has no `pendingFor` or `waitFrom`: the settle reads the stored report.
+    const settled = reports.settleActivity(store.loadReport(r.id) ?? r);
     return settled === null ? r : { ...r, activityCheck: settled };
   };
   /** How a person is linked: counts only (see `people.links`). */
