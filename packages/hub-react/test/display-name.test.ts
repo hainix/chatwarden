@@ -191,6 +191,14 @@ const LINES: Record<string, Array<[string, string]>> = {
   'case/AppealCard.tsx': [['history.data?.handle ?? null', 'read once; it goes through groupName and NameValue']],
   'shell/CasePanel.tsx': [['group?.reporterHandles[ref]', 'feeds displayName on the next line']],
   'shell/CommandBar.tsx': [['keywords:', 'searched, never drawn: typing a name still finds the person']],
+  'game/model.ts': [
+    ['export function whoOfHolder(', 'the signature: builds a Who (data, with erased and flagged); game/names.tsx draws it through displayName or NameValue'],
+    ['h.handle === ERASED_HANDLE', 'decides erased: the text of an erased person is the word, never the handle'],
+    ['name: h.handle', 'a Who, drawn by whoText (displayName, masked while flagged) or NameValue'],
+    ['seat.handle === ERASED_HANDLE', 'decides erased, as above'],
+    ['name: seat.handle', 'a Who, drawn by whoText (displayName, masked while flagged) or NameValue'],
+  ],
+  'game/ChatCaptured.tsx': [['l.handle === ERASED_HANDLE ? erasedName', 'builds the line data: an erased writer is the word; the line component masks a flagged name (NameValue)']],
   'QueueRow.tsx': [
     ['group.handle === null', 'whether there is a name; the text is groupName'],
     ['group.handles.slice(1).map', 'each goes through displayName'],

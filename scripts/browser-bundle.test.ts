@@ -63,7 +63,10 @@ const CHAT_ENTRY = fileURLToPath(new URL('./browser-entry-chat.ts', import.meta.
 // Raised to 232 KB at 0.4.0 (game records): the 0.3.0 build measured 223.7 KB gzip, 0.3 KB under the old budget. The profile's `games` section (validation and the id grammars), the inert
 // `cw.games`, the game outcome words and the privacy registry's new category add about 2.5 KB gzip with the game service left out of the build (measured by bundling core and the in-memory
 // store from source, with and without them); the service itself would add about 5 KB more, which is why it is left out like the signal service. Still a guard against large accidental growth.
-const SIZE_BUDGET_GZIP = 232 * 1024;
+// Raised to 248 KB at the 0.4.0 final review (2026-12-03), by the owner's rule (2026-11-12: "size doesn't really matter. just up the limit generously"): measured 233.6 KB gzip from the built
+// packages (the hub's English catalog, with the game screens' words, is part of it: about 140 KB of source). The game service is still left out of the build (checked below: it is a dynamic import,
+// not an input); the growth is words, wire types and the activity check's small reads.
+const SIZE_BUDGET_GZIP = 248 * 1024;
 
 /**
  * The browser build without the server-only AI module, as a bundler that splits at `import()` gives a page that never passes an adapter:
