@@ -65,7 +65,7 @@ describe('GET /rules: reporting', () => {
     expect(cw.games.start('rep-room')).not.toBeNull();
     for (const x of reportingOf(await rules()).reasons) {
       const keys = ['asksNote', 'group', 'hint', 'id', 'label', 'showResources', 'thanks'];
-      expect(Object.keys(x).sort(), x.id).toEqual(x.id === 'afk' ? [...keys, 'check'].sort() : keys);
+      expect(Object.keys(x).sort(), String(x.id)).toEqual(x.id === 'afk' ? [...keys, 'check'].sort() : keys);
     }
     const afk = reportingOf(await rules()).reasons.find((x) => x.id === 'afk') as unknown as { check?: string };
     expect(afk.check).toBe('activity');
@@ -74,7 +74,7 @@ describe('GET /rules: reporting', () => {
   it('a host that has recorded no game tells its players nothing of a check: no reason carries one (the dialog shows no check hint)', async () => {
     const { rules } = await setup();
     const res = reportingOf(await rules());
-    for (const x of res.reasons) expect(Object.keys(x), x.id).not.toContain('check');
+    for (const x of res.reasons) expect(Object.keys(x), String(x.id)).not.toContain('check');
     expect(JSON.stringify(res)).not.toContain('activity');
     expect(res.reasons.find((x) => x.id === 'afk')).toBeDefined();
   });

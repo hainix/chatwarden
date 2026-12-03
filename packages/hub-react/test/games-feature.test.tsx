@@ -53,7 +53,7 @@ describe('the Detailed rail tab', () => {
     w.intercept.fn = async (req) => {
       if (req.method !== 'GET' || req.path !== '/me') return undefined;
       const real = await w.direct.me();
-      const { games: _g, ...features } = real.features as Record<string, unknown>;
+      const { games: _g, ...features } = real.features as unknown as Record<string, unknown>;
       void _g;
       return { status: 200, body: { ...real, features } };
     };

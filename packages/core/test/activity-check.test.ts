@@ -404,15 +404,15 @@ describe('seatActivity: the per-seat summary', () => {
   });
 
   // Final review minor 5: `tracked` is the check's own expression: kit mode needs a seen `waiting` call, and a record cut at the event cap proves nothing.
-  it.each([
-    ['kit mode, waiting seen', { activity: true as const, waited: true }, true],
-    ['kit mode, no waiting call ever seen', { activity: true as const, waited: false }, false],
-    ['kit mode, waited absent', { activity: true as const, waited: undefined }, false],
-    ['engine mode', { activity: 'engine' as const, waited: undefined }, true],
+  const TRACKED_CASES: Array<[string, Partial<GameRow>, boolean]> = [
+    ['kit mode, waiting seen', { activity: true, waited: true }, true],
+    ['kit mode, no waiting call ever seen (waited absent)', { activity: true, waited: undefined }, false],
+    ['engine mode', { activity: 'engine', waited: undefined }, true],
     ['untracked', { activity: undefined, waited: true }, false],
-    ['kit mode, waiting seen, cut', { activity: true as const, waited: true, cut: true }, false],
-    ['engine mode, cut', { activity: 'engine' as const, cut: true }, false],
-  ])('tracked is %s: %s', (_name, over, want) => {
+    ['kit mode, waiting seen, cut', { activity: true, waited: true, cut: true }, false],
+    ['engine mode, cut', { activity: 'engine', cut: true }, false],
+  ];
+  it.each(TRACKED_CASES)('tracked is %s: %s', (_name, over, want) => {
     const r = rec({ ...over });
     expect(seatActivity(r, 'p2', T0 + 10 * MIN, SETTINGS)?.tracked).toBe(want);
     // the same answer as the check: a tracked record that played long enough contradicts, an untracked one is not_tracked

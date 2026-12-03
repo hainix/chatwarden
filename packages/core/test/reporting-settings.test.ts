@@ -381,6 +381,7 @@ describe('playerReporting: what a player may read', () => {
       { id: 'other', label: 'Else', hint: 'h', group: '', rules: [], asksNote: true, enabled: true, urgent: false, thanks: null, showResources: false },
     ],
     evidenceUrl: null,
+    evidenceLabel: 'Match or replay',
     afterWindowMs: 7 * 86_400_000,
   };
 
