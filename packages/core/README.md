@@ -115,6 +115,7 @@ For the moderators' screens and the player's notices, mount the routes in
 | `cw.mutes` | A player mutes another player for themselves only. |
 | `cw.signals` | What your game records about a player, counted by distinct source: `record`, `counts`, `kinds`, `boosted`, `forRecord`. See "Signals". |
 | `cw.evidence` | `snapshot(roomId)` copies a room's chat as it is now and returns an id you can keep past the room (0.3.0). See "Reports after the game". |
+| `cw.games` | The record of one game in a room, written by your server: `start`, `note`, `end`, `current`, `waiting` and `acted` (your server), `get`, `list` and `chat` (staff). Reports carry the game and an AFK report is checked against its activity (0.4.0). See "Game records". |
 | `cw.reports` | `submit` and `addDetail` (players; see "Reporting settings"), `submitAfter` (your server, once the room is gone; see "Reports after the game"), `list`, `get` and `reporterRecord` (staff). `reporterRecord(person)` is how the reports a person filed stand: `{ reports, open, actioned, dismissed, badFaith, suspendedUntil, reasonMatched, reasonDecided, accuracy }`. `reporterAccuracy(people)` is how often each person's recent reports turned out to be unfounded (see "Reporter accuracy"). |
 | `cw.decide(input)` | A moderator closes a report and writes the sanctions and notices in one transaction. Safe to send twice. `reason` is required, except for a `no_action` with no actions (a one-click dismissal): leave it out and the standard reason `NO_ACTION_DEFAULT_REASON` (`No action needed`) is stored. |
 | `cw.sanctions` | `apply` and `revoke`, for a moderator who acts without a report. `forPerson(subject)` and `list({ cursor?, limit?, source? })` (staff) read sanctions as `SanctionGroupView`s: one per group, built from the person's own row, so no IP, hash or stored value is in them. |
@@ -266,6 +267,7 @@ is required: a profile that says nothing about reporting gets the defaults.
   griefing, CR 6), `afk` (Leaving or AFK, CR 6); then `other` (Something else, asks for a note).
 - **`thanks`**: what the reporter is told afterwards. Default "Thanks for the report. We'll look into it."
 - **`afterWindowMs`** (0.3.0): how long after the conduct a report may still be filed after the game with `cw.reports.submitAfter` (see "Reports after the game"). A whole number of milliseconds from 1 hour to 30 days; default 7 days. A player's report from a seat is not limited by it.
+- **`evidenceLabel`** (0.4.0): what staff call the evidence link (`evidenceUrl`), plain text of 1 to 40 characters; default "Match or replay". A reason's **`check`** (0.4.0) is `'activity'` or `null`: a report under it is checked against the game's activity record (the built-in `afk` has it). See "Game records".
 
 ```ts
 // One tap, no reason: accepted. (This is the default flow.)
@@ -348,6 +350,127 @@ const res = await cw.reports.submitAfter({
 - **Your store.** `insertEvidenceSnapshot`, `loadEvidenceSnapshot` and `purgeEvidenceSnapshots` are optional on `Store`, as the signal methods are; `hasSnapshotMethods(store)` says whether a store has them.
   Without them `snapshot` answers `null` and `submitAfter` uses the live buffer. Both bundled stores have them (SQLite migration 29, additive: `kit_evidence_snapshots` and `kit_reports.filed_after`;
   back up the database file before upgrading). A custom store's `insertReport` must keep `filedAfter` and its record reads must return it (`null` when none).
+
+## Game records (0.4.0)
+
+A moderator reading a report about a game with tables, hosts and bots keeps asking the same things. Did this person concede, walk away, drop, get kicked by the host or get voted out? Did a bot take their seat, and why? Who was still at the table? A game's own log is written for players, so a seat that left and was handed to a bot can read as "conceded" and then "AI". `cw.games` is the record of one game in one room, written by the game's server (the only party that knows what happened), kept with retention, linked to the reports about it and read in the hub.
+
+```ts
+import type { GameEventInput } from '@chatwarden/core';
+
+// The game starts: the kit takes every seat the roster holds for the room, plus the seats a bot plays from the start.
+const gameId = cw.games.start('table-42', { id: 'game-9001', activity: true, bots: [{ seatId: 'b1', handle: 'Table bot' }] });
+
+const note = (event: GameEventInput) => cw.games.note('table-42', event);
+// The host kicks a seat (the kit takes a snapshot of the chat at that moment), and a bot plays the chair.
+note({ kind: 'removed', seat: 'seat-3', how: 'host', by: 'seat-1', reason: 'host_choice' });
+note({ kind: 'bot_took_over', seat: 'seat-3', cause: 'host', by: 'seat-1' });
+// The server tells the kit whose input the table waits on, and when a seat acts.
+cw.games.waiting('table-42', ['seat-2']);
+cw.games.acted('table-42', 'seat-2');
+
+cw.games.end('table-42', { winners: ['seat-2'] });
+
+// Staff side (it names people: keep it on your server).
+const record = gameId === null ? null : cw.games.get(gameId);
+const recent = cw.games.list({ roomId: 'table-42', limit: 10 });
+```
+
+- **The calls.** `start(roomId, opts?)` returns the game id or `null`. `note(roomId, event, at?)` and `end(roomId, { winners?, at? }?)` return whether the record changed. `current(roomId)` is the room's open game in this process. `get(gameId)`, `list({ roomId?, subject?, from?, to?, limit? })` and `chat(gameId, snapshotId)` are staff reads. Nothing here throws on the game path: a store error logs one line by class and the call answers `false` or `null`. A store without the game methods (see "Your store") leaves `start` answering `null`, and a report carries no game.
+- **Start.** `id` is the game's own id, 1 to 128 of `A-Za-z0-9_.:-`, generated when you leave it out. `at` is epoch ms (default the kit clock, at most a minute ahead). `bots` are seats a bot plays from the start; a bot has no identity. The people come from the roster (`cw.rooms.seat`): their subject and handle at that moment. `games.minPeople` (default 2): a game with fewer people seated is not recorded and `start` answers `null`, because with one person and some bots there is nobody to wrong. A `start` in a room whose game has not ended ends that one first, with no winner. The room's open game lives in this process, like the roster, and `cw.rooms.close` drops it.
+- **A restart.** `start` with an id the store already has, not ended and of the same room, re-attaches it as the room's current game and changes nothing else. It does not end another open game of the same room: if a room had a game open under another id, that record stays unended until its retention ends it, so end it yourself (`end`) before you re-attach. An ended game's id, or another room's, is refused.
+- **Seats.** A seat is `{ seatId, handle, subject | null, bot }`. A `joined` event adds a person who took a seat mid-game. When a chair changes hands (a `joined` for a seat id the record has, with a different person) the row names the person in the chair now and the earlier one moves to the seat's `held` with the time they were replaced, so they are still found, exported and erased as a person of the game. `holderAt(seat, at)` (exported) says whose an event was. A seat a bot took over stays the person's seat (`botSince`).
+- **Events** (`GameEventInput`). Every seat field must be a seat id of the record, a reason a code of `^[a-z0-9_]{1,32}$`, a vote id 1 to 64 of `A-Za-z0-9_.:-`; an event that fails any check answers `false` and stores nothing.
+
+| `kind` | Fields | Says |
+| --- | --- | --- |
+| `joined` | `seat` | A person took a seat mid-game (their identity comes from the roster). |
+| `out` | `seat`, `reason`: `conceded`, `left`, `timed_out`, `forfeit` or `lost` | The seat's player is out by their own doing or the rules. |
+| `removed` | `seat`, `how`: `host`, `vote`, `staff` or `server`, `by?`, `reason?` | The seat's player was removed. |
+| `disconnected`, `reconnected` | `seat` | The connection dropped and came back. |
+| `bot_took_over` | `seat`, `cause`: `left`, `conceded`, `away`, `host` or `other`, `by?` | A bot plays the seat. It stays the person's. |
+| `seat_reclaimed` | `seat` | The person took the seat back from the bot. |
+| `vote_started`, `ballot`, `vote_ended` | `vote?`, `starter`, `target`, `reason?`, `voters` / `seat`, `allow` / `result`: `passed`, `failed`, `cancelled` or `void` | A vote. `vote` ties a ballot and the end to their start; without it they belong to the last open vote. |
+| `custom` | `id`, `seat?`, `by?` | A kind you declared in `games.kinds`. |
+| `idle` | `seat`, `ms`, `connected?` | The table waited on the seat that long (see "Activity" below). |
+
+  An undeclared custom id is refused. A state change must be real: a `disconnected` for a seat that is disconnected, a `reconnected` for one that is not, a ballot with no open vote and a second ending for a seat that already ended are all refused. At most 500 events per game: later ones are dropped (`note` answers `false`) and the record says it was cut short.
+- **What the kit adds to a stored event.** `at`; `connected` on `out` and `removed` (from the kit's own disconnect events); `standing` on `removed` and `vote_started` (the person seats not out, removed or played by a bot at that moment); and `snapshot` on `removed` and `vote_started`, a chat snapshot taken at that moment (`cw.evidence.snapshot`). The kit infers nothing from seating calls: the game says what happened.
+- **Blips.** A `reconnected` within `games.blipMs` (default 15 seconds) of its `disconnected` deletes that disconnect and counts one blip on the seat; a longer absence is stored with `awayMs`. The disconnect is stored at once, so a server that dies mid-absence still leaves it.
+- **Custom kinds and reason words.** `games.kinds: { [id]: { label } }` declares the kinds the game may note; the label is 1 to 80 characters of plain text, with `{seat}` and `{by}` replaced by handles ("{seat} was muted by the table"). `games.reasons: { [code]: 'Label' }` gives the hub words for your reason codes; a code with no entry shows as the code with spaces. Both are code only, like `contexts`.
+- **The removal signals.** With `games.signals` on (the default) and a store that keeps signals, the kit records the three removal signals from the events: `vote_removed` on a seat removed `how: 'vote'` (the source is the starter of the vote that targeted it, when known), `removal_vote_failed` on the starter of a vote that ended `failed`, and `host_removed` on `by` for `how: 'host'`. A game that records them itself with `cw.signals.record` should stop (see "Signals" and the upgrade notes), or turn `games.signals` off.
+
+### Activity, and checking "they went AFK" reports
+
+People leave, idle and drop in every game, and an AFK report is hard to judge after the fact. A game can tell the kit what it saw of each seat's activity, and the kit checks an AFK report against it. It never acts on the result: the moderator reads it and decides.
+
+- **Tracking is declared.** `start({ activity })`: `true` or `'kit'` (the server calls `waiting` and `acted` and the kit measures) or `'engine'` (the game's engine measures somewhere else and the server relays `idle` notes, possibly late; the engine vouches for them). An idle stretch notes the same seat and start as a stored one replaces it when it is longer, so an engine can send a provisional record at the threshold and the final one later. An untracked record cannot show that someone was playing: no idle events proves nothing when nobody was looking.
+- **`cw.games.waiting(roomId, seats)`** says whose input the game waits on now (an empty list for nobody) and **`cw.games.acted(roomId, seat)`** marks a seat's action. Both are in memory, cheap and never throw. **List only the seats whose input is still needed**: a seat that has answered must be dropped from the list or marked `acted`, because a seat left in the list keeps counting as waited on. When the table waited on a seat for `games.idleMs` (default 60 seconds) or more, the kit stores one `idle` event for that stretch once it ends (the seat acts, the wait moves on, the seat goes out or is removed, the game ends, or a report flushes it). A malformed list is ignored whole.
+- **`idle` event.** `{ seat, ms, connected }`, stamped at the start of the stretch. `connected` tells "idle at the keyboard" from "dropped"; the kit fills it from its own disconnect events when the game leaves it out.
+- **A seat's activity** (`StaffGameRecord.seats[].activity`, computed when read): whether it was tracked, the idle stretches, the longest and total idle time, disconnects past a blip and the time away, blips, and the time the seat was played (not out, not removed, not played by a bot).
+- **The check.** A reason can ask for it: `reporting.reasons[].check: 'activity'`. The built-in `afk` reason has it (`check: null` turns it off). A report under such a reason, filed live or with the game form of `submitAfter`, stores an `ActivityCheck` computed from the record:
+
+```ts
+interface ActivityCheck {
+  verdict: 'supports' | 'contradicts' | 'unclear' | 'pending';
+  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'removed' | 'checking' | 'not_tracked' | 'too_short' | 'no_game';
+  idleStretches: number; longestIdleMs: number; awayMs: number; playedMs: number;
+  idleMs?: number; // the threshold the check used, so staff can be told "a minute" in the number that was in force
+  window: { from: number; to: number };
+  settleAt?: number; // only while pending
+}
+```
+
+- **`supports`:** the target kept the table waiting at least `games.idleMs`; or was away (disconnected past blips) that long in total; or went out by leaving, timing out or forfeiting; or a bot took their seat because they left, conceded or were away. This needs no tracking, because the events are the game's word.
+- **`contradicts`** needs complete data. The record must be tracked, not cut short and (in kit mode) fed: the kit must have heard at least one `waiting` call for the game. The target must have been played for at least `games.minCheckMs` (default 5 minutes), and none of the above happened. A false "does not support" would clear an idle player and dismiss a valid report in one click, so anything less is `unclear`.
+- **`unclear`:** no game, a game with no seat of the target, not tracked, too short, or the target was removed in the window (the moderator reads the record).
+- **Checking, then settled.** A live check that cannot be sure yet is stored `pending` (`why: 'checking'`, with `settleAt`) when, at the filing, the target has an open wait or an open disconnect, or the record's mode is `'engine'`. A hub may therefore show "checking" for about `games.settleMs` (default `idleMs` + 30 seconds). It settles once, over the same window (idle stretches that began before the filing count, late ones included), when staff read it after `settleAt` or in the retention pass, and a settled check never changes. A report filed after the game settles at once. When a wait was lost (a restart, a room close) before it could settle, it settles `unclear`, never `contradicts`. A store without the settle methods never gets a pending check: it stores `unclear` instead.
+- **Staff and players.** The hub shows the check as a fact on the case, in plain words, linked to the game record. On the Simple card, a check that contradicts makes the suggestion a one-tap dismissal ("The game's activity record shows they were playing"); a check that supports adds a line. Dismissing counts toward the reporter's false-report rate as any dismissal does. The AI read, when it reads that report, gets the check in its case context. The report dialog tells the player that a checked reason (`check: 'activity'`, the only part of the check a player sees) will be checked against the game's activity record: honest, and it discourages a spite report. The words are editable like the other reason texts (`player.report.check.activity`).
+
+### Reports carry the game
+
+- **`submit`** takes the room's current game, when it has one: the report carries `gameId` and `StaffReport.game` is `{ id }` (`null` otherwise).
+- **`submitAfter`** has a game form: `{ gameId, reporter, targetSeat, reason?, note?, evidenceRef? }`. The kit vouches for both sides from the record. `reporter` is a `RawWho` or `{ subject }` and must resolve to a person who sat in the game, a past holder of a seat included (`not_player` otherwise). The target is the person who held `targetSeat` at the room time (`not_player` for a bot or an erased seat). The room and the room time come from the record: `roomAt` is the reporter's own removal or out time when there is one, else the game's last event. The excerpt is the game's snapshot nearest at or before `roomAt`. An unknown game is `off`. The 0.3.0 form (no `gameId`) works unchanged. Refusals run in the order of `submit`, with `too_late` after the reason checks.
+- **Retention.** A report that cites a game keeps the record `retention.citedGamesMs` (default 90 days) from the citation, the later of that and `gamesMs`.
+- **The evidence link.** `reporting.evidenceLabel` (plain text, 1 to 40 characters, default "Match or replay") names `reporting.evidenceUrl` in the hub, so a game can call its link what it is ("Player logs"). The case read's `evidence` is `{ ref, url, label }` when a URL is set.
+
+### Settings
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `games.minPeople` | 2 | 1 to 20. Fewer people seated at `start`: not recorded. |
+| `games.blipMs` | 15 000 | 0 to 120 000. A reconnect this soon is folded away. |
+| `games.idleMs` | 60 000 | 10 000 to 600 000. A wait, or time away, this long counts as idle. |
+| `games.minCheckMs` | 300 000 | 60 000 to 3 600 000. Play needed before a check may say `contradicts`. |
+| `games.settleMs` | `idleMs` + 30 000 | 10 000 to 900 000. How long a live check may stay pending. |
+| `games.kinds`, `games.reasons` | none | Code only. Custom event kinds and the words for reason codes. |
+| `games.signals` | `true` | The kit records the removal signals from the events. |
+| `retention.gamesMs` | 7 days | From the game's last event. 0 or more. |
+| `retention.citedGamesMs` | 90 days | From the citation by a report. 0 or more. |
+| `reporting.evidenceLabel` | "Match or replay" | What the evidence link is called. |
+| `reporting.reasons[].check` | `afk`: `'activity'` | `'activity'` or `null`. |
+
+The `games` section is part of the profile in code (`overrides: { games: { idleMs: 90_000 } }`), like `contexts`; the owner does not edit it in the hub, and a stored layer that touches it is refused. A bad value throws at creation with its path and never echoes the value. `reporting.evidenceLabel` and `reporting.reasons[].check` are ordinary reporting settings and can be edited in the hub with the rest.
+
+### Staff reads, and what is not shared
+
+- **Staff only.** `cw.games.get`, `list` and `chat` name people (`get` carries subject ids): they belong on your server and the staff routes, never on a player route. There is no player-facing view of a record: players have their own game logs. `@chatwarden/http` serves them as `GET /games`, `GET /games/:id`, `GET /games/:id/chat/:snapshot` and `GET /people/:ref/games`, with the permission `games.view` (a moderator's by default), scoped by the room's `scope` tag stamped at `start`. The hub shows the **Game record** screen, a **Games** lookup behind More, the case facts and "Recent games" on the Person page (see the `@chatwarden/hub-react` README).
+- **`cw.games.chat(gameId, snapshotId, scope?)`** reads a chat snapshot of the record, only when that id is on a `removed` or `vote_started` event of this game, the snapshot is of the game's own room and still stored (else `null`). Chat lines carry the speaker's seat id and the line's audience. A person erased since reads as `[erased]`.
+- **`cw.audit.gameRef(gameId)`** is the audit ref for a `game.view` row: the game id itself when it fits an audit ref (1 to 64 characters), else `h-` and 16 hex characters of a keyed hash. The key is the kit's own secret, so the same id gives the same ref across restarts, and a ref cannot be reversed to a game id (the id of a long game never reaches the trail).
+- **Odd ids.** A game id of `.` or `..` is valid in core (it fits the alphabet), but the staff routes never match an id made only of dots, so such a game cannot be opened in the hub. Give games an id with a letter or digit in it.
+- **A person's games.** `list({ subject })` reads the games of the person's whole alias set, with `roomId`, `from` and `to` applied before the limit when the store supports it (see "Your store").
+
+### Privacy
+
+A new registry category `game_records` (tables `kit_games` and `kit_game_seats`). **Erase:** the person's seats keep their place in the timeline with the handle `[erased]` and no subject (a past holder's entry too), and the lookup rows go. **Export:** the games the person sat in (`sections.games`: when it began and ended, their seat, how it ended for them), one entry for each seat they held. **Identity age-out** keeps a person while a game record names them, like every registry table. A record holds no chat text itself, only snapshot ids; a snapshot is chat and is erased and exported as in "Reports after the game". The runbook is [docs/privacy-requests.md](https://github.com/hainix/chatwarden/blob/main/docs/privacy-requests.md).
+
+### Your store
+
+- **Game methods.** `insertGame`, `loadGame`, `updateGame`, `listGames`, `listGamesBySubject`, `purgeGames` and `citeGame` are optional on `Store` (`hasGameMethods(store)`, `missingGameMethods(store)`, `GAME_STORE_METHODS`). Without any of them `cw.games.start` answers `null` (the kit says so once, `chatwarden.games_store_unsupported`), `note` and `end` answer `false`, and a report carries no game. Both bundled stores have them and pass a shared contract suite. `updateGame(id, fn)` is a read, change and write that the service wraps in `store.transaction`.
+- **`listGamesBySubject`'s fourth argument.** Newer than the rest: `filter` (`roomId`, `from`, `to`) is applied before the limit, so a person with many games still finds an old one. A third-party store that ignores it still answers correctly, because the core filters the rows again, but only within its newest 100 games of that person.
+- **Activity check methods.** `settleActivityCheck(reportId, check)` (replace a check only while it is still pending; answers whether it did) and `listPendingActivityChecks(since, now, limit)` are optional too. Without them a live check is never pending and a pending one reads `unclear`. A custom store's `insertReport` must keep `gameId` and `activityCheck`, and its report reads must return them.
+- **SQLite migration 30 is one-way.** Back up the database file first: a 0.3.x build refuses a database at version 30. It adds `kit_games`, `kit_game_seats`, `kit_reports.game_id` and `kit_reports.activity_check`; no existing row is touched.
+
 
 ## What 0.1.8 added
 
@@ -512,7 +635,7 @@ console.log(cw.signals.counts(cw.rooms.subjectAt('lobby-7', 'p1') ?? 's_unknown'
 
 ### Built-in kinds
 
-The kit declares four kinds itself (`BUILTIN_SIGNAL_KINDS`), all negative with weight 1. A game records the last three with `cw.signals.record` from its own events, with no declaration:
+The kit declares four kinds itself (`BUILTIN_SIGNAL_KINDS`), all negative with weight 1. Since 0.4.0 the kit records the last three itself from the events of a game record (`cw.games.note`, when `games.signals` is on, the default; see "Game records"), so a game that keeps game records should not record them too. A game without game records records them with `cw.signals.record` from its own events, with no declaration:
 
 | Kind | Label | Record it on |
 | --- | --- | --- |
@@ -1075,7 +1198,7 @@ in a browser.
 | `gate` | `(roomId, subject) => boolean`: who may chat. False refuses the line with `'gate'`. |
 | `onReport` | Told once for each stored report. It carries subject ids and the evidence: staff channels only. |
 | `onAutoRestrict` | Told when a blocked line earned an automatic timeout. The same moment is also the `auto.restricted` event. |
-| `retention` | How long rows are kept and how often the purge runs (every 6 hours by default), or `false` to run `purge()` yourself. Defaults: reports 90 days, strikes 30, notices 90, audit 365, signals 90 (`signalsMs`, never less than 14), appeal statements 90 (`appealStatementsMs`, may be 0), appeals 365 (`appealsMs`, never less than 90), kept blocked names 30 (`blockedNamesMs`, may be 0). Floors apply. |
+| `retention` | How long rows are kept and how often the purge runs (every 6 hours by default), or `false` to run `purge()` yourself. Defaults: reports 90 days, strikes 30, notices 90, audit 365, signals 90 (`signalsMs`, never less than 14), appeal statements 90 (`appealStatementsMs`, may be 0), appeals 365 (`appealsMs`, never less than 90), kept blocked names 30 (`blockedNamesMs`, may be 0), game records 7 days (`gamesMs`) and 90 days once a report cites one (`citedGamesMs`), both 0 or more. Floors apply. |
 | `profile` | `'relaxed'`, `'standard'` (default), `'strict'`, or your own profile from `defineProfile`. |
 | `overrides` | Changes to the profile, merged onto it (`{ profanity: { mode: 'allow' } }`). A list you give replaces the preset's list. |
 | `limits` | The numbers the kit enforces: line length and rate, strikes and timeouts, report limits. Each must be a whole number above 0. |

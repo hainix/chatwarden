@@ -117,6 +117,8 @@ A kit that declares signal kinds or feeds over a store without the methods is re
 nothing added. A game is kept in this process only, as a copy in and a copy out, and each write is undone with its transaction. The privacy export lists the games a person sat in and an erase blanks
 their seats (handle `[erased]`, no subject) and leaves the rest of the timeline.
 
+`MemoryStore` also has the two activity-check methods (`settleActivityCheck`, `listPendingActivityChecks`) and keeps `gameId` and `activityCheck` on a report, so an AFK report is checked and settled over `createMemoryStore()`. A game's signals (the kit derives `vote_removed`, `removal_vote_failed` and `host_removed` from game events) need a store with the signal methods: `withMemorySignals(store)`.
+
 ## The appeal and name methods (opt-in)
 
 Appeals need optional store methods (`insertAppeal`, `loadAppeal`, `listAppeals`, `decideAppeal`, the counts the weekly cap and the mistake rate read, the

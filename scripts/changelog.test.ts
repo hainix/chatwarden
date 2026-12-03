@@ -9,10 +9,10 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 /**
- * The changesets still waiting for a version run (the release in progress): not "consumed", so not left behind. 0.3.0 has two. `npm run version` consumes it, and the entry can go then (an entry for a file that is
+ * The changesets still waiting for a version run (the release in progress): not "consumed", so not left behind. 0.4.0 has one. `npm run version` consumes it, and the entry can go then (an entry for a file that is
  * not there is harmless).
  */
-const PENDING_CHANGESETS = ['reports-after-the-game.md', 'report-dialog-props.md'];
+const PENDING_CHANGESETS = ['game-records.md'];
 /** The files in `.changeset` that no version run has consumed yet and that are not waiting for the next one. */
 const leftBehind = (): string[] => readdirSync(join(root, '.changeset')).filter((f) => !PENDING_CHANGESETS.includes(f)).sort();
 const dirs = readdirSync(join(root, 'packages'), { withFileTypes: true })

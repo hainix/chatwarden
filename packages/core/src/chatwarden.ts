@@ -1004,7 +1004,7 @@ export interface Chatwarden {
     get(gameId: string, scope?: readonly string[] | null): StaffGameRecord | null;
     /**
      * Game summaries, newest first, by room, by person (their whole alias set) and by start time (`from` and `to` inclusive), at most `limit` (1 to 100, default 50). `scope` is a staff scope. A
-     * malformed query reads []. A person's games are read over the newest 100 of theirs, then filtered.
+     * malformed query reads []. A person's games are the newest `limit` that match the filters (a store written before the filter argument is read over its newest 100).
      */
     list(q?: GameListRequest): StaffGameSummary[];
     /**
