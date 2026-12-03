@@ -840,3 +840,83 @@ describe('the case read', () => {
     expect(w.cw.reports.get(id)).toMatchObject({ evidence: null, game: { id: g.id } });
   });
 });
+
+describe('a rematch in the same room: the report takes the game\'s own scope and chat', () => {
+  /** Game 1 in a room scoped to alice, chat in it, ended; then the room is closed and opened again under the same id, scoped to bob, and a second game starts with its own chat. */
+  async function rematch(snapshot: boolean) {
+    const w = await kit();
+    const g = w.game(3, { tags: { scope: 'creator:alice' } });
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo in game one');
+    w.clock.t += MIN;
+    if (snapshot) w.cw.games.note(g.room, { kind: 'removed', seat: 'p3', how: 'host' });
+    else w.cw.games.note(g.room, { kind: 'disconnected', seat: 'p3' });
+    w.cw.games.end(g.room);
+    // the room is closed and opened again under the same id, now scoped to bob (a scope cannot change while a room is open)
+    w.cw.rooms.close(g.room);
+    for (const i of [1, 2, 3]) w.cw.rooms.seat(g.room, `p${i}`, { clientKey: `k-${g.room}-${i}` }, ['Zorbak', 'Vlemmo', 'Quissel'][i - 1]!, i === 1 ? { scope: 'creator:bob' } : undefined);
+    const second = w.cw.games.start(g.room)!;
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo in game two');
+    return { w, g, second };
+  }
+
+  it('the roster really holds the new scope (the setup of these tests)', async () => {
+    const { w, g, second } = await rematch(false);
+    expect(second).not.toBe(g.id);
+    expect(w.row(second).scope).toBe('creator:bob');
+    expect(w.row(g.id).scope).toBe('creator:alice');
+  });
+
+  it('no snapshot: the report about the old game is scoped to the old game (the record\'s tags), not the room\'s now', async () => {
+    const { w, g } = await rematch(false);
+    const r = stored(w, idOf(await after(w, g)));
+    expect(r.tags).toEqual({ scope: 'creator:alice' });
+    expect(r.scope).toBe('creator:alice');
+    expect(w.cw.reports.get(r.id, { scope: ['creator:bob'] })).toBeNull();
+    expect(w.cw.reports.get(r.id, { scope: ['creator:alice'] })).not.toBeNull();
+  });
+
+  it('with a snapshot: the same scope', async () => {
+    const { w, g } = await rematch(true);
+    const r = stored(w, idOf(await after(w, g)));
+    expect(r.scope).toBe('creator:alice');
+    expect(r.excerpt.map((l) => l.raw)).toEqual(['vlemmo in game one']);
+  });
+
+  it('with a snapshot, the record\'s tags still win over the snapshot\'s (both branches agree)', async () => {
+    const { w, g } = await rematch(true);
+    edit(w, g.id, (row) => ({ ...row, tags: { scope: 'creator:carol' }, scope: 'creator:carol' }));
+    expect(stored(w, idOf(await after(w, g))).scope).toBe('creator:carol');
+  });
+
+  it('the old game\'s report does not take the new game\'s live chat: no excerpt', async () => {
+    const { w, g } = await rematch(false);
+    const r = stored(w, idOf(await after(w, g)));
+    expect(r.excerpt).toEqual([]);
+    expect(r.people).toEqual([]);
+  });
+
+  it('the report about the game running now still takes the live buffer, and its own scope', async () => {
+    const { w, second } = await rematch(false);
+    const subjects = { p1: w.cw.rooms.subjectAt(w.row(second).roomId, 'p1')! };
+    const r = stored(w, idOf(await w.cw.reports.submitAfter({ gameId: second, reporter: { subject: subjects.p1 }, targetSeat: 'p2' } as never)));
+    expect(r.excerpt.map((l) => l.raw)).toContain('vlemmo in game two');
+    expect(r.scope).toBe('creator:bob');
+  });
+
+  it('a game that has ended while its room stays open has no live chat to take either', async () => {
+    const w = await kit();
+    const g = w.game(2, { tags: { scope: 'creator:alice' } });
+    w.cw.chat.accept(g.room, 'p2', 'vlemmo after');
+    w.cw.games.end(g.room);
+    const r = stored(w, idOf(await after(w, g)));
+    expect(r.excerpt).toEqual([]);
+    expect(r.scope).toBe('creator:alice');
+  });
+
+  it('a record with no tags falls back to the room\'s', async () => {
+    const w = await kit();
+    const g = w.game(2, { tags: { scope: 'creator:alice' } });
+    edit(w, g.id, (row) => ({ ...row, tags: {}, scope: null }));
+    expect(stored(w, idOf(await after(w, g))).scope).toBe('creator:alice');
+  });
+});

@@ -866,7 +866,8 @@ export class ReportService {
 
   /**
    * What a report filed from a game record keeps of the room: the record's chat snapshot nearest at or before the room time (when it names a stored snapshot of this room), else what a 0.3.0 report after the game
-   * falls back to (the live buffer while the room has one). The tags are the snapshot's, else the room's, else the record's, so the report keeps the room's staff scope after the room is gone.
+   * falls back to, the live buffer, but only while the room is still recording THIS game (after a rematch, or once the game has ended, the buffer is not this game's chat: no excerpt). The tags are the record's (stamped
+   * when the game started, so its staff scope is the game's and not whatever the room holds now), else the snapshot's, else the room's.
    */
   private gameEvidence(game: GameRow, roomAt: number): { excerpt: ReportExcerptLine[]; people: SubjectId[]; tags: Record<string, string> } {
     const kept = (t: Record<string, string>): boolean => Object.keys(t).length > 0;
@@ -874,13 +875,23 @@ export class ReportService {
     if (id !== null && hasSnapshotMethods(this.store)) {
       try {
         const snap = this.store.loadEvidenceSnapshot?.(id) ?? null;
-        if (snap !== null && snap.roomId === game.roomId) return { excerpt: snap.excerpt, people: snap.people, tags: kept(snap.tags) ? snap.tags : kept(game.tags) ? game.tags : this.roster.tags(game.roomId) };
+        if (snap !== null && snap.roomId === game.roomId) return { excerpt: snap.excerpt, people: snap.people, tags: kept(game.tags) ? game.tags : kept(snap.tags) ? snap.tags : this.roster.tags(game.roomId) };
       } catch (err) {
         this.warn('reports.snapshot_load_failed', { error: errName(err) });
       }
     }
-    const live = this.roster.tags(game.roomId);
-    return { ...this.snapshotOf(game.roomId), tags: kept(live) ? live : game.tags };
+    const tags = kept(game.tags) ? game.tags : this.roster.tags(game.roomId);
+    return this.currentGameOf(game.roomId) === game.id ? { ...this.snapshotOf(game.roomId), tags } : { excerpt: [], people: [], tags };
+  }
+
+  /** The game the room is recording now, or null (also when the lookup fails or the service was given none). */
+  private currentGameOf(roomId: string): string | null {
+    try {
+      return this.currentGame?.(roomId) ?? null;
+    } catch (err) {
+      this.warn('reports.game_failed', { error: errName(err) });
+      return null;
+    }
   }
 
   /** The game a live report cites: the room's current game when the store still has its record (and can keep a citation), else null. Fenced: a failure is logged by class and the report simply carries no game. */
