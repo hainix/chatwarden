@@ -959,10 +959,16 @@ export interface GameRow {
   events: StoredGameEvent[];
   cut: boolean;
   /**
-   * True when the game said, at `start`, that it tracks activity (`GameStart.activity`): only such a record can show that someone never kept the table waiting, because without tracking the absence of
-   * `idle` events proves nothing. Set once at the start; absent reads as false.
+   * How the game said, at `start`, that it tracks activity (`GameStart.activity`): `true` when the kit measures (the server calls `waiting` and `acted`), `'engine'` when the game's engine measures and
+   * notes the `idle` stretches (possibly late). Only a tracked record can show that someone never kept the table waiting, because without tracking the absence of `idle` events proves nothing. Set once at
+   * the start; absent reads as not tracked.
    */
-  activity?: boolean;
+  activity?: true | 'engine';
+  /**
+   * True once the kit heard a well-formed `cw.games.waiting` call for this game (written once). A kit-measured record whose server never said whom it waits on has no idle events because nobody looked, so
+   * it can never clear anyone.
+   */
+  waited?: true;
 }
 
 /**
@@ -975,11 +981,11 @@ export interface GameStart {
   at?: number;
   bots?: Array<{ seatId: string; handle: string }>;
   /**
-   * True: this record tracks activity. The game then says whose input it waits on (`cw.games.waiting`) and when a seat acts (`cw.games.acted`), or notes the `idle` stretches its engine measured. Only a
-   * tracked record lets an activity check say that a report is not supported (no idle stretch is evidence only when the game was looking). Default false. Re-attaching a game that is already recorded
-   * keeps what it was started with.
+   * Whether, and who, measures activity. `true` (the same as `'kit'`): the game's server says whose input it waits on (`cw.games.waiting`) and when a seat acts (`cw.games.acted`) and the kit measures.
+   * `'engine'`: the game's engine measures elsewhere and the server notes each stretch (`note({ kind: 'idle' })`), possibly late. Only a tracked record lets an activity check say that a report is not
+   * supported (no idle stretch is evidence only when the game was looking). Default not tracked. Re-attaching a game that is already recorded keeps what it was started with.
    */
-  activity?: boolean;
+  activity?: boolean | 'kit' | 'engine';
 }
 
 /** What `cw.games.list` takes. All optional; `limit` is held to 1..100 (default 50). `scope` is a staff scope (as `GameListQuery.scope`). A malformed field reads `[]`. */
@@ -1030,21 +1036,28 @@ export interface SeatActivity {
 }
 
 /**
- * What an activity check found (`reporting.reasons[].check: 'activity'`), computed once when the report is filed from the game record and stored with it: it is never recomputed. See
- * `computeActivityCheck`. `verdict` is `supports` (the target kept the table waiting at least `games.idleMs`, was away that long, or went out by leaving, timing out or forfeiting), `contradicts` (the
- * record tracked activity for at least `games.minCheckMs` of their play and none of that happened) or `unclear`. `why` is the strongest reason: `left` (also a forfeit) and `timed_out` (out), then `idle`,
- * then `away`; `active` for `contradicts`; `not_tracked`, `too_short` and `no_game` for `unclear` (`no_game`: the report has no game, or the game has no seat of the target). The counts are the target's own,
+ * What an activity check found (`reporting.reasons[].check: 'activity'`), computed when the report is filed from the game record and stored with it. A check that could still change is first `pending` and
+ * is settled ONCE after `settleAt` (see `settleAt`); a settled check is never recomputed. See `computeActivityCheck`. `verdict` is `supports` (the target kept the table waiting at least `games.idleMs`, was away
+ * that long, went out by leaving, timing out or forfeiting, or a bot took the seat because they were gone), `contradicts` (the record is complete, tracked activity for at least `games.minCheckMs` of their play and
+ * none of that happened), `unclear` or `pending` (`why: 'checking'`). `why` is the strongest reason: `left` (also a forfeit) and `timed_out` (out), then `idle`, then `away`; `active` for `contradicts`;
+ * `removed` (they were removed inside the window: the moderator reads the record), `not_tracked` (not tracked, cut at the event cap, or a kit-measured game the server never called `waiting` for), `too_short` and
+ * `no_game` for `unclear` (`no_game`: the report has no game, or the game has no seat of the target). The counts are the target's own,
  * over the window: `idleStretches` and `longestIdleMs` of the stretches of at least `games.idleMs`, `awayMs` all the time they were disconnected past a blip, `playedMs` the time they played.
  */
 export interface ActivityCheck {
-  verdict: 'supports' | 'contradicts' | 'unclear';
-  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game';
+  verdict: 'supports' | 'contradicts' | 'unclear' | 'pending';
+  why: 'idle' | 'away' | 'left' | 'timed_out' | 'active' | 'not_tracked' | 'too_short' | 'no_game' | 'removed' | 'checking';
   idleStretches: number;
   longestIdleMs: number;
   awayMs: number;
   playedMs: number;
   /** The target's time in the game up to the filing (epoch ms): from their first stint's start to the filing time (live) or the room time (after the game). */
   window: { from: number; to: number };
+  /**
+   * Only on a `pending` check (`why: 'checking'`): the epoch ms after which a staff read settles it (the filing time plus `games.settleMs`). A check is pending when it could still change: the target has an open
+   * wait or an open disconnect at the filing, or the game's engine measures and may report late. Settling recomputes with the SAME window and counts what arrived since, once; a settled check has no `settleAt`.
+   */
+  settleAt?: number;
 }
 
 /** A game record as staff read it (`cw.games.get`): the seats with their people and how each ended, and the timeline, oldest first as it was noted. Staff only: it names people. */
@@ -2458,6 +2471,18 @@ export interface Store {
 
   /** Set an OPEN report's urgent flag. True when this call changed it; false (nothing changed) for an unknown or decided report or when it already had that value. */
   setReportUrgent?(id: string, on: boolean): boolean;
+
+  /**
+   * Settle a report's PENDING activity check (see `ActivityCheck`): replace it with `check` only while the stored one is pending, in one update. True when it did; false (nothing changed) for an unknown
+   * report, one with no check or one already settled. OPTIONAL: a store without it never gets a pending check. Both first-party stores implement it.
+   */
+  settleActivityCheck?(id: string, check: ActivityCheck): boolean;
+
+  /**
+   * The reports filed at or after `since` whose activity check is pending and due (`settleAt <= now`), oldest first, at most `limit` (the retention pass settles them). OPTIONAL like
+   * `settleActivityCheck`.
+   */
+  listPendingActivityChecks?(since: number, now: number, limit: number): ReportRecord[];
 
   /** Record the hand-off of a report (any status). The FIRST call wins: true when it recorded `by` and `at`, false (nothing changed) afterwards or for an unknown report. */
   setHandoff?(id: string, by: string, at: number): boolean;

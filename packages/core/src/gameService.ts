@@ -76,7 +76,7 @@ export interface GameRuntime {
   /** The seat acted: its wait, if any, is over. */
   acted(roomId: string, seat: string): void;
   /** Store the seat's open stretch so far (when it is long enough) and keep measuring from now: a report is being filed. */
-  flushActivity(roomId: string, seat: string): void;
+  flushActivity(roomId: string, seat: string, gameId?: string): boolean;
   /** The room is closed: forget its current game in this process (the record stays, not ended). */
   forgetRoom(roomId: string): void;
 }
@@ -301,14 +301,16 @@ export class GameService implements GameRuntime {
         if (f === null || !onlyKeys(f, ['id', 'at', 'bots', 'activity'])) return null;
         given = f;
       }
-      if (has(given, 'activity') && typeof given['activity'] !== 'boolean') return null;
+      // Who measures: true or 'kit' (the kit does, from waiting and acted), 'engine' (the game's engine does and notes the stretches), false or left out (nobody).
+      const asked = given['activity'];
+      if (has(given, 'activity') && typeof asked !== 'boolean' && asked !== 'kit' && asked !== 'engine') return null;
       if (has(given, 'id') && !isGameId(given['id'])) return null;
       const at = this.timeOf(given['at']);
       if (at === undefined) return null;
       const bots = this.botSeats(given['bots']);
       if (bots === null) return null;
       const wanted = has(given, 'id') ? (given['id'] as string) : undefined;
-      const activity = given['activity'] === true;
+      const activity: true | 'engine' | undefined = asked === 'engine' ? 'engine' : asked === true || asked === 'kit' ? true : undefined;
       return this.fenced<string | null>('start', null, () => this.startGame(roomId, wanted, at, bots, activity));
     } catch {
       return null;
@@ -332,7 +334,7 @@ export class GameService implements GameRuntime {
     return out;
   }
 
-  private startGame(roomId: string, wanted: string | undefined, at: number, bots: GameSeatRow[], activity: boolean): string | null {
+  private startGame(roomId: string, wanted: string | undefined, at: number, bots: GameSeatRow[], activity: true | 'engine' | undefined): string | null {
     const { store, roster } = this.deps;
     if (wanted !== undefined) {
       const existing = store.loadGame?.(wanted) ?? null;
@@ -341,7 +343,7 @@ export class GameService implements GameRuntime {
         if (existing.roomId !== roomId || existing.endedAt !== null) return null;
         this.currentOf.set(roomId, wanted);
         // The same game again keeps its open waits; a game the process has not seen (a restart) starts with none, tracking what its record says.
-        if (this.stretches.get(roomId)?.gameId !== wanted) this.stretches.set(roomId, { gameId: wanted, tracked: existing.activity === true, since: new Map() });
+        if (this.stretches.get(roomId)?.gameId !== wanted) this.stretches.set(roomId, { gameId: wanted, tracked: existing.activity === true, seen: existing.waited === true, since: new Map() });
         return wanted;
       }
     }
@@ -378,7 +380,7 @@ export class GameService implements GameRuntime {
       seats: [...seats, ...bots],
       events: [],
       cut: false,
-      ...(activity ? { activity: true } : {}),
+      ...(activity === undefined ? {} : { activity }),
     };
     this.tx(() => {
       if (previous !== undefined) this.finish(previous, at, []);
@@ -386,7 +388,7 @@ export class GameService implements GameRuntime {
       if (store.insertGame?.(row) !== true) throw new Refused();
     });
     this.currentOf.set(roomId, id);
-    this.stretches.set(roomId, { gameId: id, tracked: activity, since: new Map() });
+    this.stretches.set(roomId, { gameId: id, tracked: activity === true, seen: false, since: new Map() });
     // The old game's open waits go into the old record (it is over), never into the new one.
     this.flushAll(roomId, waits, at);
     return id;
@@ -479,6 +481,7 @@ export class GameService implements GameRuntime {
       if (st === undefined || !st.tracked || !this.currentOf.has(roomId)) return;
       const want = seatList(seats);
       if (want === null) return;
+      this.markWaited(st);
       const now = this.deps.clock.now();
       for (const seat of [...st.since.keys()]) if (!want.has(seat)) this.endStretch(roomId, st, seat, now);
       for (const seat of want) if (!st.since.has(seat)) st.since.set(seat, now);
@@ -498,19 +501,37 @@ export class GameService implements GameRuntime {
     }
   }
 
-  flushActivity(roomId: string, seat: string): void {
+  flushActivity(roomId: string, seat: string, gameId?: string): boolean {
     try {
-      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return;
+      if (!this.on || typeof roomId !== 'string' || typeof seat !== 'string') return false;
       const st = this.stretches.get(roomId);
-      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || !st.since.has(seat)) return;
+      if (st === undefined || !st.tracked || !this.currentOf.has(roomId) || (gameId !== undefined && st.gameId !== gameId)) return false;
+      const since = st.since.get(seat);
+      if (since === undefined) return false;
       const now = this.deps.clock.now();
       // A stretch that has not reached idleMs yet is left running whole (it may still be one); a long one is stored and what remains is measured from now.
-      if (!(now - st.since.get(seat)! >= this.deps.settings().idleMs)) return;
-      this.endStretch(roomId, st, seat, now);
-      st.since.set(seat, now);
+      // Flushing can therefore split one long wait into two stored events: that only changes how many stretches a display counts, never whether the seat kept the table waiting.
+      if (now - since >= this.deps.settings().idleMs) {
+        this.endStretch(roomId, st, seat, now);
+        st.since.set(seat, now);
+      }
+      // True while the table is still waiting on the seat: what a report filed now cannot know yet.
+      return st.since.has(seat);
     } catch {
-      // The game path never throws.
+      return false;
     }
+  }
+
+  /** The first well-formed `waiting` call of a game marks its record (one write for the game): a kit-measured record nobody ever said whom it waited on cannot clear a player. A failed write is tried again by the next call. */
+  private markWaited(st: Stretches): void {
+    if (st.seen) return;
+    const ok = this.fenced('waited', false, () => {
+      this.tx(() => {
+        this.deps.store.updateGame?.(st.gameId, (row) => (row.waited === true ? null : { ...row, waited: true }));
+      });
+      return true;
+    });
+    if (ok) st.seen = true;
   }
 
   /** The table is done waiting on this seat at `at`: store the stretch when it lasted `games.idleMs` or more. A store failure is logged by class and the stretch is lost. */
@@ -775,6 +796,14 @@ export class GameService implements GameRuntime {
         if (connected !== undefined && connected !== null && typeof connected !== 'boolean') return null;
         // A stretch cannot begin before the game did.
         if (at < row.startedAt) return null;
+        // The same stretch (seat and start) again: a provisional record, then the final. The longer one stands; a shorter or equal one is ignored (a game sends the final late, or twice).
+        const same = row.events.find((e) => e.kind === 'idle' && e.seat === seat && e.at === at);
+        if (same !== undefined && same.kind === 'idle') {
+          if (ms <= same.ms) return null;
+          same.ms = ms;
+          same.connected = typeof connected === 'boolean' ? connected : connectedThrough(row.events, seat, at, at + ms);
+          return { row: this.touched(row, Math.max(at, Math.min(at + ms, this.deps.clock.now()))), stored: true, signals };
+        }
         ev = { kind: 'idle', seat, ms, connected: typeof connected === 'boolean' ? connected : connectedThrough(row.events, seat, at, at + ms), at };
         break;
       }
@@ -961,10 +990,11 @@ export class GameService implements GameRuntime {
   }
 }
 
-/** The room's open waits: the game they belong to, whether it tracks activity, and when the table started waiting on each seat (epoch ms). */
+/** The room's open waits: the game they belong to, whether the kit measures its activity, whether the record already says the server called `waiting`, and when the table started waiting on each seat (epoch ms). */
 interface Stretches {
   gameId: string;
   tracked: boolean;
+  seen: boolean;
   since: Map<string, number>;
 }
 

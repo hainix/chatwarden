@@ -22,9 +22,11 @@ async function kit(over: Record<string, unknown> = {}): Promise<GamesWorld & See
 type K = GamesWorld & Seen;
 
 /** A table with a TRACKED game; p1 reports p2. */
-function tracked(w: K, n = 3, activity = true) {
+function tracked(w: K, n = 3, activity: boolean | 'engine' = true) {
   const t = w.table(n);
   const id = w.cw.games.start(t.room, { activity })!;
+  // The server of a kit-measured game says whom it waits on from the start: an empty list is still a call.
+  if (activity === true) w.cw.games.waiting(t.room, []);
   return { ...t, id };
 }
 type T = ReturnType<typeof tracked>;
@@ -104,11 +106,10 @@ describe('a live report under afk', () => {
       expect(checkOf(w, idOf(await live(w, g.room)))).toMatchObject({ verdict: 'supports', why, playedMs: 2 * MIN });
     });
 
-    it('conceded, lost and a removal do not support it', async () => {
+    it('conceded and lost do not support it', async () => {
       for (const e of [
         { kind: 'out', seat: 'p2', reason: 'conceded' },
         { kind: 'out', seat: 'p2', reason: 'lost' },
-        { kind: 'removed', seat: 'p2', how: 'host', by: 'p1' },
       ]) {
         const w = await kit();
         const g = tracked(w);
@@ -321,7 +322,7 @@ describe('a live report under afk', () => {
       const w = await kit();
       const g = tracked(w);
       w.clock.t += 2 * MIN;
-      note(w, g, { kind: 'bot_took_over', seat: 'p2', cause: 'away' });
+      note(w, g, { kind: 'bot_took_over', seat: 'p2', cause: 'other' });
       w.clock.t += 20 * MIN;
       expect(checkOf(w, idOf(await live(w, g.room)))).toMatchObject({ verdict: 'unclear', why: 'too_short', playedMs: 2 * MIN });
     });
@@ -345,6 +346,7 @@ describe('a live report under afk', () => {
       for (const reason of ['harassment', 'cheating', 'other']) {
         const t = w.table(2);
         w.cw.games.start(t.room, { activity: true });
+        w.cw.games.waiting(t.room, []);
         const id = idOf(await live(w, t.room, { reason }));
         expect(checkOf(w, id), reason).toBeUndefined();
         expect('activityCheck' in stored(w, id) && stored(w, id).activityCheck !== null, reason).toBe(false);
@@ -455,6 +457,7 @@ describe('a live report under afk', () => {
       const w = await kit();
       const t = w.table(3, { tags: { scope: 'creator:alice' } });
       w.cw.games.start(t.room, { activity: true });
+      w.cw.games.waiting(t.room, []);
       w.clock.t += 10 * MIN;
       const id = idOf(await live(w, t.room));
       expect((w.cw.reports.get(id, { scope: ['creator:alice'] }) as { activityCheck?: unknown } | null)?.activityCheck).toMatchObject({ verdict: 'contradicts' });

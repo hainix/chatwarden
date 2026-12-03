@@ -66,3 +66,25 @@ describe('through the profile', () => {
     expect(Object.isFrozen(g)).toBe(true);
   });
 });
+
+describe('settleMs (fix round 1)', () => {
+  it('defaults to idleMs plus 30 s, so a custom idleMs moves it', () => {
+    expect(resolveGames(undefined).settleMs).toBe(90_000);
+    expect(resolveGames({ idleMs: 20_000 }).settleMs).toBe(50_000);
+    expect(resolveGames({ idleMs: 600_000 }).settleMs).toBe(630_000);
+  });
+
+  it.each([10_000, 10_001, 90_000, 900_000])('accepts %i', (n) => expect(resolveGames({ settleMs: n }).settleMs).toBe(n));
+  it.each([9_999, 900_001, 0, -1, 1.5, Number.NaN, Infinity, '90000', null, true])('refuses %j', (v) => throwsAt(() => resolveGames({ settleMs: v as never }), 'games.settleMs'));
+
+  it('an explicit value is kept whatever idleMs is, and resolving again gives the same', () => {
+    const once = resolveGames({ idleMs: 30_000, settleMs: 15_000 });
+    expect(once.settleMs).toBe(15_000);
+    expect(resolveGames(once as never)).toEqual(once);
+    expect(resolveGames(resolveGames({ idleMs: 20_000 }) as never).settleMs).toBe(50_000);
+  });
+
+  it('is named with the profile path', () => {
+    throwsAt(() => resolveProfile('standard', { games: { settleMs: 5 } }), 'profile.games.settleMs');
+  });
+});

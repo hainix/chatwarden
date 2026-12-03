@@ -312,7 +312,7 @@ export {
   missingUrgentMethods,
 } from './storeCapability.js';
 export { gameSeatOutcome, holderAt } from './gameOutcome.js';
-export { computeActivityCheck, connectedThrough, seatActivity } from './activityCheck.js';
+export { analyseActivity, computeActivityCheck, connectedThrough, seatActivity } from './activityCheck.js';
 export type { ActivitySettings } from './activityCheck.js';
 // Game records (0.4.0): the profile's `games` section (code only) and the id grammars `cw.games` checks. The service itself is loaded on demand (./gameService.js) and is not exported.
 export {

@@ -90,11 +90,11 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(s.loadGame('g1')).toEqual(row);
       });
 
-      it('activity (the record tracks activity) round-trips; a record without it reads as one that does not', () => {
+      it('activity (the record tracks activity) round-trips; a record without it reads as one that does not track', () => {
         const s = games(make());
         expect(s.insertGame(game('g1', { activity: true }))).toBe(true);
         expect(s.insertGame(game('g2'))).toBe(true);
-        expect(s.insertGame(game('g3', { activity: false }))).toBe(true);
+        expect(s.insertGame(game('g3', { activity: undefined }))).toBe(true);
         expect(s.loadGame('g1')?.activity).toBe(true);
         expect(s.loadGame('g2')?.activity ?? false).toBe(false);
         expect(s.loadGame('g3')?.activity ?? false).toBe(false);
@@ -103,6 +103,29 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(listed.get('g1')).toBe(true);
         expect(listed.get('g2')).toBe(false);
         expect(s.listGamesBySubject('s_game_a').find((r) => r.id === 'g1')?.activity).toBe(true);
+      });
+
+      it('the activity mode (the kit measures, or the game\'s engine does) and the waited mark round-trip', () => {
+        const s = games(make());
+        s.insertGame(game('g1', { activity: 'engine' }));
+        s.insertGame(game('g2', { activity: true, waited: true }));
+        s.insertGame(game('g3'));
+        expect(s.loadGame('g1')?.activity).toBe('engine');
+        expect(s.loadGame('g1')?.waited).toBeUndefined();
+        expect(s.loadGame('g2')).toMatchObject({ activity: true, waited: true });
+        expect(s.loadGame('g3')?.activity).toBeUndefined();
+        expect(s.loadGame('g3')?.waited).toBeUndefined();
+        expect(s.loadGame('g2')).toEqual(game('g2', { activity: true, waited: true }));
+      });
+
+      it('an update can mark the game waited, once, and the mode stays', () => {
+        const s = games(make());
+        s.insertGame(game('g1', { activity: true }));
+        const after = s.updateGame('g1', (row) => ({ ...row, waited: true }));
+        expect(after).toMatchObject({ activity: true, waited: true });
+        s.updateGame('g1', (row) => ({ ...row, events: [...row.events, { kind: 'idle', seat: 'p1', ms: 70_000, connected: true, at: NOW + 1 }] }));
+        expect(s.loadGame('g1')).toMatchObject({ activity: true, waited: true });
+        expect(s.listGames({ limit: 5 }).find((g) => g.id === 'g1')?.waited).toBe(true);
       });
 
       it('an update of the events keeps the activity flag, and an idle event round-trips', () => {

@@ -431,6 +431,8 @@ describe('what is tracked', () => {
 describe('waiting and acted never throw and never write per call', () => {
   it('a thousand calls under idleMs write nothing to the store', async () => {
     const t = await tracked();
+    // The first call of a game is the one write: it marks the record as having been waited on (see "what a kit-measured record needs" below).
+    t.w.cw.games.waiting(t.room, []);
     const n = writesDuring(t.w, () => {
       for (let i = 0; i < 1000; i += 1) {
         t.w.cw.games.waiting(t.room, i % 2 === 0 ? ['p1', 'p2'] : ['p2', 'p3']);
@@ -707,8 +709,8 @@ describe('note({ kind: "idle" }): the engine\'s own measure', () => {
 
   it('counts toward the cap of 500 events like any other', async () => {
     const t = await tracked();
-    for (let i = 0; i < 500; i += 1) expect(note(t, { seat: 'p1', ms: 70_000 }, NOW)).toBe(true);
-    expect(note(t, { seat: 'p1', ms: 70_000 }, NOW)).toBe(false);
+    for (let i = 0; i < 500; i += 1) expect(note(t, { seat: 'p1', ms: 70_000 }, NOW + i)).toBe(true);
+    expect(note(t, { seat: 'p1', ms: 70_000 }, NOW + 500)).toBe(false);
     expect(t.w.row(t.id).cut).toBe(true);
   });
 
@@ -778,5 +780,227 @@ describe('the per-seat activity summary on get', () => {
   it('is computed when read: the store keeps no summary', async () => {
     const t = await tracked(2);
     expect(JSON.stringify(t.w.row(t.id))).not.toContain('totalIdleMs');
+  });
+});
+
+describe('who measures: the activity mode (fix round 1)', () => {
+  it.each([
+    [true, true],
+    ['kit', true],
+    ['engine', 'engine'],
+  ] as const)('start({ activity: %j }) stores the mode %j', async (given, mode) => {
+    const w = await gworld();
+    const t = w.table(2);
+    const id = w.cw.games.start(t.room, { activity: given })!;
+    expect(w.row(id).activity).toBe(mode);
+  });
+
+  it.each(['Kit', 'ENGINE', 'server', '', 1, {}, []])('refuses the mode %j', async (given) => {
+    const w = await gworld();
+    const t = w.table(2);
+    expect(w.cw.games.start(t.room, { activity: given as never })).toBeNull();
+  });
+
+  it('re-attaching a game keeps its mode, whatever the second start asks for', async () => {
+    const w = await gworld();
+    const t = w.table(2);
+    const id = w.cw.games.start(t.room, { id: 'game-e', activity: 'engine' })!;
+    expect(w.cw.games.start(t.room, { id: 'game-e', activity: true })).toBe(id);
+    expect(w.row(id).activity).toBe('engine');
+  });
+
+  it('an engine-measured game ignores waiting and acted: the engine sends the stretches', async () => {
+    const w = await gworld();
+    const t = w.table(3);
+    const id = w.cw.games.start(t.room, { activity: 'engine' })!;
+    w.cw.games.waiting(t.room, ['p1']);
+    w.clock.t += 5 * MIN;
+    w.cw.games.acted(t.room, 'p1');
+    expect(w.row(id).events).toEqual([]);
+    expect(w.row(id).waited).toBeUndefined();
+    expect(w.cw.games.note(t.room, { kind: 'idle', seat: 'p1', ms: 90_000 }, NOW)).toBe(true);
+  });
+
+  it('the seat summary says the record tracks activity in either mode', async () => {
+    const w = await gworld();
+    const t = w.table(2);
+    const id = w.cw.games.start(t.room, { activity: 'engine' })!;
+    expect(w.cw.games.get(id)!.seats[0]!.activity?.tracked).toBe(true);
+  });
+});
+
+describe('what a kit-measured record needs: the kit heard a waiting call', () => {
+  it('the first well-formed waiting call marks the record, once: one write for the game', async () => {
+    const t = await tracked();
+    expect(t.w.row(t.id).waited).toBeUndefined();
+    const n = writesDuring(t.w, () => {
+      t.w.cw.games.waiting(t.room, ['p1']);
+      t.w.cw.games.waiting(t.room, []);
+      t.w.cw.games.waiting(t.room, ['p2']);
+      t.w.cw.games.acted(t.room, 'p2');
+    });
+    expect(n).toBe(1);
+    expect(t.w.row(t.id).waited).toBe(true);
+  });
+
+  it('an empty list is a call', async () => {
+    const t = await tracked();
+    t.w.cw.games.waiting(t.room, []);
+    expect(t.w.row(t.id).waited).toBe(true);
+  });
+
+  it.each([undefined, null, 'p1', ['has space'], [null], Array.from({ length: 200 }, (_, i) => `s${i}`)])('a malformed list (%j) is not a call', async (seats) => {
+    const t = await tracked();
+    t.w.cw.games.waiting(t.room, seats as never);
+    expect(t.w.row(t.id).waited).toBeUndefined();
+  });
+
+  it('acted alone does not mark it, and neither does an untracked game or an engine-measured one', async () => {
+    const t = await tracked();
+    t.w.cw.games.acted(t.room, 'p1');
+    expect(t.w.row(t.id).waited).toBeUndefined();
+    const w = await gworld();
+    const g = w.game(2);
+    w.cw.games.waiting(g.room, []);
+    expect(w.row(g.id).waited).toBeUndefined();
+  });
+
+  it('survives a restart: the game re-attached is already marked, and is not written again', async () => {
+    const t = await tracked();
+    t.w.cw.games.waiting(t.room, []);
+    t.w.cw.rooms.close(t.room);
+    t.w.cw.rooms.seat(t.room, 'p1', { clientKey: 'k-r1' }, 'Zorbak');
+    t.w.cw.rooms.seat(t.room, 'p2', { clientKey: 'k-r2' }, 'Vlemmo');
+    t.w.cw.games.start(t.room, { id: t.id, activity: true });
+    const n = writesDuring(t.w, () => t.w.cw.games.waiting(t.room, ['p1']));
+    expect(n).toBe(0);
+    expect(t.w.row(t.id).waited).toBe(true);
+  });
+
+  it('a store failure on the flag write does not throw, and the next call tries again', async () => {
+    const t = await tracked();
+    const store = t.w.store as unknown as { updateGame: (...a: unknown[]) => unknown };
+    const orig = store.updateGame.bind(store);
+    store.updateGame = () => {
+      throw new Error('disk full');
+    };
+    expect(() => t.w.cw.games.waiting(t.room, [])).not.toThrow();
+    store.updateGame = orig;
+    expect(t.w.row(t.id).waited).toBeUndefined();
+    t.w.cw.games.waiting(t.room, []);
+    expect(t.w.row(t.id).waited).toBe(true);
+  });
+});
+
+describe('the same stretch twice: a provisional record, then the final', () => {
+  const note = (t: Tracked, ms: number, at = NOW, extra: Record<string, unknown> = {}): boolean => t.w.cw.games.note(t.room, { kind: 'idle', seat: 'p1', ms, ...extra } as never, at);
+
+  it('a larger ms for the same seat and start replaces the event; there is still one', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    expect(note(t, 60_000)).toBe(true);
+    expect(note(t, 150_000)).toBe(true);
+    expect(idles(t)).toEqual([{ kind: 'idle', seat: 'p1', ms: 150_000, connected: true, at: NOW }]);
+  });
+
+  it('the final first and the provisional after: the provisional is ignored (false), the final stays', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    expect(note(t, 150_000)).toBe(true);
+    expect(note(t, 60_000)).toBe(false);
+    expect(idles(t).map((e) => e.ms)).toEqual([150_000]);
+  });
+
+  it('the same ms again is ignored, and the record is not touched', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    note(t, 90_000);
+    const before = JSON.stringify(t.w.row(t.id));
+    expect(note(t, 90_000)).toBe(false);
+    expect(JSON.stringify(t.w.row(t.id))).toBe(before);
+  });
+
+  it('a different seat or a different start is another stretch', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    note(t, 90_000);
+    note(t, 90_000, NOW + 1);
+    t.w.cw.games.note(t.room, { kind: 'idle', seat: 'p2', ms: 90_000 }, NOW);
+    expect(idles(t)).toHaveLength(3);
+  });
+
+  it('the replacement keeps its place and the record\'s last time follows the longer stretch', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    note(t, 60_000);
+    t.w.cw.games.note(t.room, { kind: 'disconnected', seat: 'p2' });
+    note(t, 180_000);
+    expect(t.w.row(t.id).events.map((e) => e.kind)).toEqual(['idle', 'disconnected']);
+    expect(t.w.row(t.id).lastAt).toBe(NOW + 10 * MIN);
+  });
+
+  it('connected is read again for the longer stretch (derived), or taken from the game', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    note(t, 60_000);
+    t.w.cw.games.note(t.room, { kind: 'disconnected', seat: 'p1' }, NOW + 90_000);
+    note(t, 150_000);
+    expect(idles(t)[0]).toMatchObject({ ms: 150_000, connected: false });
+    note(t, 200_000, NOW, { connected: true });
+    expect(idles(t)[0]).toMatchObject({ ms: 200_000, connected: true });
+  });
+
+  it('a replacement is allowed at the cap (it adds nothing), an invalid one never replaces', async () => {
+    const t = await tracked();
+    t.w.clock.t += 10 * MIN;
+    note(t, 60_000);
+    for (let i = 1; i < 500; i += 1) t.w.cw.games.note(t.room, { kind: 'idle', seat: 'p2', ms: 70_000 }, NOW + i);
+    expect(t.w.row(t.id).events).toHaveLength(500);
+    expect(note(t, 120_000)).toBe(true);
+    expect(idles(t)[0]!.ms).toBe(120_000);
+    expect(note(t, 99_999_999_999)).toBe(false);
+    expect(idles(t)[0]!.ms).toBe(120_000);
+  });
+
+  it('the kit\'s own measure of the same stretch is merged the same way', async () => {
+    const t = await tracked();
+    t.w.cw.games.waiting(t.room, ['p1']);
+    t.w.clock.t += 2 * MIN;
+    t.w.cw.games.acted(t.room, 'p1');
+    expect(note(t, 3 * MIN)).toBe(true);
+    expect(idles(t).map((e) => e.ms)).toEqual([3 * MIN]);
+  });
+});
+
+describe('waiting is a set of seats whose input is still needed (documented behaviour)', () => {
+  it('a seat that has answered but stays in the list keeps counting as waited on, until the list drops it or acted is called', async () => {
+    const t = await tracked(3);
+    t.w.cw.games.waiting(t.room, ['p1', 'p2']);
+    t.w.clock.t += 30 * SEC;
+    // p1 answered, but the server calls waiting again with both: p1 is still "waited on" and its stretch is not restarted.
+    t.w.cw.games.waiting(t.room, ['p1', 'p2']);
+    t.w.clock.t += 90 * SEC;
+    t.w.cw.games.waiting(t.room, ['p2']);
+    expect(idles(t).map((e) => [e.seat, e.ms])).toEqual([['p1', 120 * SEC]]);
+  });
+
+  it('dropping the seat from the list as soon as it answered ends its stretch there', async () => {
+    const t = await tracked(3);
+    t.w.cw.games.waiting(t.room, ['p1', 'p2']);
+    t.w.clock.t += 90 * SEC;
+    t.w.cw.games.waiting(t.room, ['p2']);
+    t.w.clock.t += 90 * SEC;
+    t.w.cw.games.waiting(t.room, []);
+    expect(idles(t).map((e) => [e.seat, e.ms])).toEqual([
+      ['p1', 90 * SEC],
+      ['p2', 180 * SEC],
+    ]);
+  });
+});
+
+describe('flushActivity (what a report calls)', () => {
+  it('is not public: the facade has no such call', async () => {
+    const t = await tracked();
+    expect('flushActivity' in t.w.cw.games).toBe(false);
   });
 });

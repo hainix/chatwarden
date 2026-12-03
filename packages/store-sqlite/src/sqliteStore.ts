@@ -185,6 +185,11 @@ export const reportInsertArgs = (r: StoredReport): Array<string | number | null>
   r.urgent === true ? 1 : 0, r.evidenceRef ?? null, r.scope ?? null, r.entity === undefined || r.entity === null ? null : JSON.stringify(r.entity),
   r.filedAfter ?? null, r.gameId ?? null, r.activityCheck === undefined || r.activityCheck === null ? null : JSON.stringify(r.activityCheck),
 ];
+/** Replace a report's activity check while the stored one is pending. Binds: the settled check (JSON), the id. */
+export const REPORT_ACTIVITY_SETTLE_SQL = "UPDATE kit_reports SET activity_check = ? WHERE id = ? AND json_extract(activity_check, '$.verdict') = 'pending'";
+/** The reports filed since a time whose activity check is pending and due, oldest first (served by `kit_reports_by_created`). Binds: since, now, a limit. */
+export const REPORT_ACTIVITY_PENDING_SQL =
+  "SELECT * FROM kit_reports WHERE created_at >= ? AND activity_check IS NOT NULL AND json_extract(activity_check, '$.verdict') = 'pending' AND json_extract(activity_check, '$.settleAt') <= ? ORDER BY created_at, id LIMIT ?";
 /** Set an open report's urgent flag when it differs. Binds: the new value, the id, the new value. */
 export const REPORT_URGENT_SET_SQL = "UPDATE kit_reports SET urgent = ? WHERE id = ? AND status = 'open' AND urgent <> ?";
 /** Record the hand-off of a report that has none. Binds: the time, who, the id. */
@@ -3055,6 +3060,15 @@ export class SqliteStore implements Store, TermStore {
   }
 
   // The urgent lane, the staff workflow and Insights (synchronous, see the Store interface).
+
+  settleActivityCheck(id: string, check: ActivityCheck): boolean {
+    return this.transaction(() => Number(this.db.prepare(REPORT_ACTIVITY_SETTLE_SQL).run(JSON.stringify(check), id).changes) > 0);
+  }
+
+  listPendingActivityChecks(since: number, now: number, limit: number): ReportRecord[] {
+    const n = Math.min(200, Math.max(1, Math.floor(limit)));
+    return this.transaction(() => this.db.prepare(REPORT_ACTIVITY_PENDING_SQL).all(since, now, n).map(reportFromRow));
+  }
 
   setReportUrgent(id: string, on: boolean): boolean {
     return this.transaction(() => {

@@ -75,14 +75,24 @@ interface Measure {
   idle: number[];
   awayMs: number;
   awayCount: number;
-  /** The first time the holder went out by leaving, timing out or forfeiting, with the check's word for it. */
+  /** A disconnect is still open at the filing (`to`), of any length. */
+  openAway: boolean;
+  /** The first time the holder went out by leaving, timing out or forfeiting, or a bot took the seat because they left or conceded, with the check's word for it. */
   out: { at: number; why: 'left' | 'timed_out' } | null;
+  /** A bot took the seat over because they were away or the host did it: they were gone. */
+  botAway: boolean;
+  /** The holder was removed (a vote, the host, staff or the server) inside the window. */
+  removed: boolean;
 }
 
-/** Measure one stint up to `to`. Events after `to` and the events of the other holders of the seat are not read. */
-function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: number, idleMs: number): Measure {
+/**
+ * Measure one stint up to `to`. Events after `to` and the events of the other holders of the seat are not read, with one exception: a disconnect that began by `to` is followed up to `awayUntil` (never
+ * before `to`), so a settled check sees how long it really lasted.
+ */
+function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: number, idleMs: number, awayUntil: number): Measure {
   const { seat } = stint;
-  const events = eventsOfSeat(game, seat.seatId).filter((e) => holderIndex(seat, e.at) === stint.holder && e.at <= to && e.at >= stint.start);
+  const mine = eventsOfSeat(game, seat.seatId).filter((e) => holderIndex(seat, e.at) === stint.holder && e.at >= stint.start);
+  const events = mine.filter((e) => e.at <= to);
   // The last moment the stint can have played: the filing time, the swap and the end of the game.
   const limit = Math.min(to, stint.until, game.endedAt ?? Number.POSITIVE_INFINITY);
 
@@ -97,21 +107,13 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
     if (playing && !bot) played += t - cursor;
     cursor = t;
   };
-  let awayOpen: number | null = null;
-  let awayMs = 0;
-  let awayCount = 0;
-  const closeAway = (at: number): void => {
-    if (awayOpen === null) return;
-    const from = Math.max(awayOpen, stint.start);
-    const till = Math.min(at, limit);
-    if (till > from) {
-      awayMs += till - from;
-      awayCount += 1;
-    }
-    awayOpen = null;
-  };
   const idle: number[] = [];
   let out: Measure['out'] = null;
+  let botAway = false;
+  let removed = false;
+  const gone = (at: number, why: 'left' | 'timed_out'): void => {
+    if (out === null || at < out.at) out = { at, why };
+  };
 
   for (const e of events) {
     tick(e.at);
@@ -119,28 +121,22 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
       case 'joined':
         playing = true;
         bot = false;
-        closeAway(e.at);
         break;
       case 'out':
         playing = false;
-        closeAway(e.at);
-        if (out === null && (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit')) out = { at: e.at, why: e.reason === 'timed_out' ? 'timed_out' : 'left' };
+        if (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit') gone(e.at, e.reason === 'timed_out' ? 'timed_out' : 'left');
         break;
       case 'removed':
         playing = false;
-        closeAway(e.at);
+        removed = true;
         break;
       case 'bot_took_over':
         bot = true;
+        if (e.cause === 'left' || e.cause === 'conceded') gone(e.at, 'left');
+        else if (e.cause === 'away' || e.cause === 'host') botAway = true;
         break;
       case 'seat_reclaimed':
         bot = false;
-        break;
-      case 'disconnected':
-        awayOpen ??= e.at;
-        break;
-      case 'reconnected':
-        closeAway(e.at);
         break;
       case 'idle':
         if (e.ms >= idleMs) idle.push(e.ms);
@@ -150,36 +146,67 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
     }
   }
   tick(limit);
-  closeAway(limit);
-  return { start: stint.start, played, idle, awayMs, awayCount, out };
+
+  // Time away: the disconnects of the stint, a still-open one running to the end of what is read (`awayUntil`, the swap or the end of the game, and the seat going out ends it).
+  const awayLimit = Math.min(awayUntil, stint.until, game.endedAt ?? Number.POSITIVE_INFINITY);
+  let awayOpen: number | null = null;
+  let awayMs = 0;
+  let awayCount = 0;
+  let openAway: boolean | null = null;
+  const closeAway = (at: number): void => {
+    if (awayOpen === null) return;
+    const from = Math.max(awayOpen, stint.start);
+    const till = Math.min(at, awayLimit);
+    if (till > from) {
+      awayMs += till - from;
+      awayCount += 1;
+    }
+    awayOpen = null;
+  };
+  for (const e of mine) {
+    if (e.at > awayUntil) break;
+    if (e.at > to && openAway === null) openAway = awayOpen !== null;
+    switch (e.kind) {
+      case 'disconnected':
+        // A disconnect that began after the filing is not part of what the report was about.
+        if (e.at <= to) awayOpen ??= e.at;
+        break;
+      case 'reconnected':
+      case 'joined':
+      case 'out':
+      case 'removed':
+        closeAway(e.at);
+        break;
+      default:
+        break;
+    }
+  }
+  openAway ??= awayOpen !== null;
+  closeAway(awayLimit);
+  return { start: stint.start, played, idle, awayMs, awayCount, openAway, out, botAway, removed };
 }
 
 const ZERO = { idleStretches: 0, longestIdleMs: 0, awayMs: 0, playedMs: 0 };
 
+type Recorded = Pick<GameRow, 'startedAt' | 'endedAt' | 'seats' | 'events' | 'activity' | 'waited' | 'cut'>;
+
 /**
- * The activity check of a report, from the record the report cites. `game` is null when the report has none; `person` is the canonical subject of the reported person (null when it is not a person);
- * `to` is the filing time (a live report) or the room time of a report filed after the game; `canonical` maps a seat's stored subject to the person it is now. Never throws for a malformed record the
- * stores could hold: what it cannot read is not counted.
- *
- * - `supports`: the target went out by leaving, timing out or forfeiting (`why` `left` for a forfeit too, `timed_out`), else kept the table waiting at least `idleMs` (`idle`), else was away (disconnected
- *   past a blip) for `idleMs` in all (`away`). Whether the record tracks activity does not matter: these are events the game noted.
- * - `contradicts` (`active`): the record tracks activity, the target played at least `minCheckMs`, and none of the above happened.
- * - `unclear`: `no_game` (no record, or the target has no seat in it before the filing time), `not_tracked`, or `too_short` (tracked, but less than `minCheckMs` of play).
- *
- * The counts are the target's own over their stints up to `to`. `idleStretches` and `longestIdleMs` count only stretches of at least `idleMs`. The window starts at their first stint.
+ * The activity check of a report and what is still open at the filing. `awayUntil` (default `to`) is how far a disconnect that began by `to` is followed: a settled check passes the time it settles at. The
+ * check is never `pending`: whether it should wait is the caller's call (see `openAway` and the game's mode). See {@link computeActivityCheck} for the rules.
  */
-export function computeActivityCheck(
-  game: Pick<GameRow, 'startedAt' | 'endedAt' | 'seats' | 'events' | 'activity'> | null,
+export function analyseActivity(
+  game: Recorded | null,
   person: SubjectId | null,
   to: number,
   settings: ActivitySettings,
   canonical: (subject: SubjectId) => SubjectId,
-): ActivityCheck {
+  awayUntil: number = to,
+): { check: ActivityCheck; openAway: boolean } {
   const none: ActivityCheck = { verdict: 'unclear', why: 'no_game', ...ZERO, window: { from: to, to } };
-  if (game === null || person === null) return none;
+  if (game === null || person === null) return { check: none, openAway: false };
   const stints = stintsOf(game, (s) => canonical(s) === person).filter((s) => s.start <= to);
-  if (stints.length === 0) return none;
-  const measures = stints.map((s) => measure(game, s, to, settings.idleMs));
+  if (stints.length === 0) return { check: none, openAway: false };
+  const measures = stints.map((s) => measure(game, s, to, settings.idleMs, Math.max(awayUntil, to)));
   const idle = measures.flatMap((m) => m.idle);
   const result = {
     idleStretches: idle.length,
@@ -188,28 +215,59 @@ export function computeActivityCheck(
     playedMs: measures.reduce((a, m) => a + m.played, 0),
     window: { from: Math.min(...measures.map((m) => m.start)), to },
   };
+  const openAway = measures.some((m) => m.openAway);
   const outs = measures.flatMap((m) => (m.out === null ? [] : [m.out])).sort((a, b) => a.at - b.at);
-  if (outs.length > 0) return { verdict: 'supports', why: outs[0]!.why, ...result };
-  if (result.idleStretches > 0) return { verdict: 'supports', why: 'idle', ...result };
-  if (result.awayMs >= settings.idleMs) return { verdict: 'supports', why: 'away', ...result };
-  if (game.activity !== true) return { verdict: 'unclear', why: 'not_tracked', ...result };
-  if (result.playedMs < settings.minCheckMs) return { verdict: 'unclear', why: 'too_short', ...result };
-  return { verdict: 'contradicts', why: 'active', ...result };
+  // What is tracked: the kit measured and the server said whom it waited on at least once, or the engine vouches for what it sent; a record cut at the event cap lost events and proves nothing.
+  const tracked = game.cut !== true && (game.activity === 'engine' || (game.activity === true && game.waited === true));
+  let check: ActivityCheck;
+  if (outs.length > 0) check = { verdict: 'supports', why: outs[0]!.why, ...result };
+  else if (result.idleStretches > 0) check = { verdict: 'supports', why: 'idle', ...result };
+  else if (result.awayMs >= settings.idleMs || measures.some((m) => m.botAway)) check = { verdict: 'supports', why: 'away', ...result };
+  else if (measures.some((m) => m.removed)) check = { verdict: 'unclear', why: 'removed', ...result };
+  else if (!tracked) check = { verdict: 'unclear', why: 'not_tracked', ...result };
+  else if (result.playedMs < settings.minCheckMs) check = { verdict: 'unclear', why: 'too_short', ...result };
+  else check = { verdict: 'contradicts', why: 'active', ...result };
+  return { check, openAway };
+}
+
+/**
+ * The activity check of a report, from the record the report cites. `game` is null when the report has none; `person` is the canonical subject of the reported person (null when it is not a person);
+ * `to` is the filing time (a live report) or the room time of a report filed after the game; `canonical` maps a seat's stored subject to the person it is now. Never throws for a malformed record the
+ * stores could hold: what it cannot read is not counted.
+ *
+ * - `supports`: the target went out by leaving, timing out or forfeiting, or a bot took the seat because they left or conceded (`why` `left`, a forfeit too, or `timed_out`), else kept the table waiting at
+ *   least `idleMs` (`idle`), else was away (disconnected past a blip) for `idleMs` in all, or a bot took the seat because they were away or the host did (`away`). Whether the record tracks activity
+ *   does not matter: these are events the game noted.
+ * - `unclear` / `removed`: they were removed (a vote, the host, staff or the server) inside the window and nothing above supports the report; the moderator reads the record.
+ * - `unclear` / `not_tracked`: the record was not tracked, or it was cut at the event cap, or it is kit-measured and the kit never heard a `waiting` call (the game was not looking, or lost events).
+ * - `contradicts` (`active`): tracked, the target played at least `minCheckMs`, and none of the above.
+ * - `unclear`: `no_game` (no record, or the target has no seat in it before the filing time), or `too_short` (tracked, but less than `minCheckMs` of play).
+ *
+ * The counts are the target's own over their stints up to `to`. `idleStretches` and `longestIdleMs` count only stretches of at least `idleMs`. The window starts at their first stint.
+ */
+export function computeActivityCheck(
+  game: Recorded | null,
+  person: SubjectId | null,
+  to: number,
+  settings: ActivitySettings,
+  canonical: (subject: SubjectId) => SubjectId,
+): ActivityCheck {
+  return analyseActivity(game, person, to, settings, canonical).check;
 }
 
 /**
  * What a record witnessed of the holder now of a seat, up to `to` (the end of the game, or now while it runs): see {@link SeatActivity}. Null for a seat the record does not have and for a bot's seat.
  * An earlier holder's stretches are not counted (their `held` entry has their own).
  */
-export function seatActivity(game: Pick<GameRow, 'startedAt' | 'endedAt' | 'seats' | 'events' | 'activity'>, seatId: string, to: number, settings: ActivitySettings): SeatActivity | null {
+export function seatActivity(game: Recorded, seatId: string, to: number, settings: ActivitySettings): SeatActivity | null {
   const seat = game.seats.find((s) => s.seatId === seatId);
   if (seat === undefined || seat.bot) return null;
   const own = eventsOfSeat(game, seatId);
   const held = seat.held ?? [];
   const start = held.length > 0 ? held[held.length - 1]!.until : firstStart(game, seat, own);
-  const m = measure(game, { seat, holder: held.length, start: Math.max(game.startedAt, start), until: Number.POSITIVE_INFINITY }, to, settings.idleMs);
+  const m = measure(game, { seat, holder: held.length, start: Math.max(game.startedAt, start), until: Number.POSITIVE_INFINITY }, to, settings.idleMs, to);
   return {
-    tracked: game.activity === true,
+    tracked: game.activity === true || game.activity === 'engine',
     idleStretches: m.idle.length,
     longestIdleMs: m.idle.reduce((a, b) => Math.max(a, b), 0),
     totalIdleMs: m.idle.reduce((a, b) => a + b, 0),

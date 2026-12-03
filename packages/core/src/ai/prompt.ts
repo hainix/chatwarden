@@ -111,6 +111,7 @@ const ACTIVITY_WHY: Readonly<Record<string, string>> = {
   not_tracked: 'not tracked',
   too_short: 'too short',
   no_game: 'no game',
+  removed: 'removed from the game',
 };
 
 /** The activity facts an AI read may carry: known words and whole numbers, copied one by one. Null when anything is not that, so nothing else a caller passes can reach the prompt. */

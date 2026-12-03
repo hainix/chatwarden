@@ -986,7 +986,7 @@ ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;
     // Block 1 (game records): `kit_games` is the record of one game (`cw.games`): what its server witnessed, kept for moderators. The row holds the room, the room's staff `scope` tag and
     //   tags when it started, the times (`started_at`, `ended_at` while NULL the game runs, `last_at`, and `keep_until`, the deadline the retention pass deletes by; it only ever moves later),
     //   the seats (`seats_json`: seat id, handle, subject, bot) and the events (`events_json`: kinds, seat ids, reason codes, times) as JSON, and `cut` (1 when later events were dropped at the
-    //   cap), and `activity` (1 when the game said at `start` that it tracks activity, which is what lets an activity check say a report is not supported). `kit_game_seats` has one row for each person who ever held a seat (the person in it now and each one in the seat's `held`; a bot and an erased person have none): it is how a person's games are found, and what an erase and the identity age-out
+    //   cap), `activity` (0 when the game does not track activity, 1 when the kit measures it from `waiting` and `acted`, 2 when the game's engine measures it and notes the stretches: what lets an activity check say a report is not supported) and `waited` (1 once the kit heard a `waiting` call for the game). `kit_game_seats` has one row for each person who ever held a seat (the person in it now and each one in the seat's `held`; a bot and an erased person have none): it is how a person's games are found, and what an erase and the identity age-out
     //   read. It is kept in step with `seats_json` by the store and deleted with its game. The privacy registry claims both tables in the `game_records` category: an erase blanks the person's seats
     //   (handle `[erased]`, no subject), an export lists their games, and the identity age-out keeps a person while a seat names them. `kit_games_by_room` serves the list by room, `kit_games_by_started`
     //   the list by time, `kit_games_by_keep` the retention delete (`retention.gamesMs`, 7 days after the last event; `retention.citedGamesMs`, 90 days after a report cites it).
@@ -1010,7 +1010,8 @@ CREATE TABLE kit_games (
   seats_json  TEXT    NOT NULL,
   events_json TEXT    NOT NULL,
   cut         INTEGER NOT NULL DEFAULT 0,
-  activity    INTEGER NOT NULL DEFAULT 0
+  activity    INTEGER NOT NULL DEFAULT 0,
+  waited      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX kit_games_by_room ON kit_games (room_id, started_at);
 CREATE INDEX kit_games_by_started ON kit_games (started_at);

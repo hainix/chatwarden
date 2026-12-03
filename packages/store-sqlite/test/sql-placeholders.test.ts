@@ -44,6 +44,8 @@ import {
   REPORT_ESCALATION_SET_SQL,
   REPORT_HANDOFF_SET_SQL,
   REPORT_INSERT_SQL,
+  REPORT_ACTIVITY_PENDING_SQL,
+  REPORT_ACTIVITY_SETTLE_SQL,
   REPORT_URGENT_SET_SQL,
   URGENT_COUNT_SQL,
   filterHitArgs,
@@ -221,6 +223,8 @@ describe('the desk statements (migration 26, the urgent-lane block) bind exactly
   it('each statement has the number of plain ? placeholders its method binds', () => {
     const counts: Array<[string, string, number]> = [
       ['REPORT_URGENT_SET_SQL', REPORT_URGENT_SET_SQL, 3],
+      ['REPORT_ACTIVITY_SETTLE_SQL', REPORT_ACTIVITY_SETTLE_SQL, 2],
+      ['REPORT_ACTIVITY_PENDING_SQL', REPORT_ACTIVITY_PENDING_SQL, 3],
       ['REPORT_HANDOFF_SET_SQL', REPORT_HANDOFF_SET_SQL, 3],
       ['REPORT_ESCALATION_SET_SQL', REPORT_ESCALATION_SET_SQL, 7],
       ['URGENT_COUNT_SQL', URGENT_COUNT_SQL, 0],

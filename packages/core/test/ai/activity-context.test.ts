@@ -89,6 +89,7 @@ describe('with a check', () => {
       [{ verdict: 'unclear', why: 'not_tracked' }, /unclear.*not tracked/s],
       [{ verdict: 'unclear', why: 'too_short' }, /unclear.*too short/s],
       [{ verdict: 'unclear', why: 'no_game' }, /unclear.*no game/s],
+      [{ verdict: 'unclear', why: 'removed' }, /unclear.*removed/s],
     ];
     for (const [over, re] of cases) expect(rowOf(build(check(over))), JSON.stringify(over)).toMatch(re);
   });
@@ -124,6 +125,13 @@ describe('with a check', () => {
     expect(rowOf(input)).toBeUndefined();
     expect(input.prompt.variable).not.toContain('Ignore the rules');
     expect(input.prompt.variable.split('\n').filter((r) => r === '</data>')).toHaveLength(1);
+  });
+
+  it('a pending check is not shown: it is not settled, and the read made after it settles is a new one', () => {
+    const pending: ActivityCheck = { ...check({ verdict: 'pending', why: 'checking' }), settleAt: T + 90_000 };
+    expect(rowOf(build(pending))).toBeUndefined();
+    expect('activity' in build(pending)).toBe(false);
+    expect(build(pending).prompt.variable).toBe(build().prompt.variable);
   });
 
   it.each([-1, Number.POSITIVE_INFINITY, 1e300, '5' as unknown as number])('a count of %j is not shown', (n) => {

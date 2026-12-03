@@ -75,6 +75,7 @@ describe('migration 30: kit_games and kit_game_seats', () => {
       { name: 'events_json', type: 'TEXT', notnull: 1, pk: 0 },
       { name: 'cut', type: 'INTEGER', notnull: 1, pk: 0 },
       { name: 'activity', type: 'INTEGER', notnull: 1, pk: 0 },
+      { name: 'waited', type: 'INTEGER', notnull: 1, pk: 0 },
     ]);
   });
 
@@ -192,6 +193,24 @@ describe('migration 30: activity tracking (task 4)', () => {
     const store = openStore({ db });
     expect(db.prepare('SELECT activity_check FROM kit_reports').all().map((r) => r.activity_check)).toEqual([null]);
     expect(store.loadReport('r1')?.activityCheck).toBeUndefined();
+    store.close();
+  });
+
+  it('the activity mode is 0, 1 or 2, and waited is 0 or 1, both read back as the mode and the mark', () => {
+    const db = memDb();
+    const store = openStore({ db });
+    store.insertGame?.(game('g1', { activity: 'engine' }));
+    store.insertGame?.(game('g2', { activity: true, waited: true }));
+    store.insertGame?.(game('g3'));
+    expect(db.prepare('SELECT id, activity, waited FROM kit_games ORDER BY id').all()).toEqual([
+      { id: 'g1', activity: 2, waited: 0 },
+      { id: 'g2', activity: 1, waited: 1 },
+      { id: 'g3', activity: 0, waited: 0 },
+    ]);
+    expect(store.loadGame?.('g1')?.activity).toBe('engine');
+    // an update writes the mark but never the mode
+    store.updateGame?.('g1', (row) => ({ ...row, activity: true, waited: true }));
+    expect(db.prepare('SELECT activity, waited FROM kit_games WHERE id = ?').get('g1')).toEqual({ activity: 2, waited: 1 });
     store.close();
   });
 
@@ -333,10 +352,10 @@ describe('the store keeps games in the tables', () => {
 describe('the game statements use plain ? placeholders, as many as they bind', () => {
   const placeholders = (sql: string): number => (sql.replace(/'[^']*'/g, '').match(/\?/g) ?? []).length;
   const EXPECTED: Record<string, number> = {
-    GAME_INSERT_SQL: 12,
+    GAME_INSERT_SQL: 13,
     GAME_SEAT_INSERT_SQL: 3,
     GAME_LOAD_SQL: 1,
-    GAME_UPDATE_SQL: 11,
+    GAME_UPDATE_SQL: 12,
     GAME_SEATS_DELETE_SQL: 1,
     GAMES_PURGE_SEATS_SQL: 1,
     GAMES_PURGE_SQL: 1,

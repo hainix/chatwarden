@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeActivityCheck, connectedThrough, seatActivity } from '../src/activityCheck.js';
+import { analyseActivity, computeActivityCheck, connectedThrough, seatActivity } from '../src/activityCheck.js';
 import type { GameRow, GameSeatRow, StoredGameEvent } from '../src/types.js';
 
 // The activity check, pure (0.4.0 task 4, design section 6): a game record, the target person and the time of the filing in; an `ActivityCheck` out. Every verdict and every `why`, with the
@@ -25,6 +25,7 @@ const rec = (o: Partial<GameRow> = {}): GameRow => ({
   events: [],
   cut: false,
   activity: true,
+  waited: true,
   ...o,
 });
 const idle = (s: string, at: number, ms: number, connected = true): StoredGameEvent => ({ kind: 'idle', seat: s, ms, connected, at });
@@ -62,7 +63,7 @@ describe('no game', () => {
 
 describe('unclear: not tracked and too short', () => {
   it('an untracked record with nothing against the target is not_tracked, however long they played', () => {
-    const r = check(rec({ activity: false }), T0 + 60 * MIN);
+    const r = check(rec({ activity: undefined }), T0 + 60 * MIN);
     expect(r).toMatchObject({ verdict: 'unclear', why: 'not_tracked', idleStretches: 0, playedMs: 60 * MIN });
   });
 
@@ -73,7 +74,7 @@ describe('unclear: not tracked and too short', () => {
   });
 
   it('never yields contradicts for an untracked record', () => {
-    for (const mins of [5, 6, 30, 600]) expect(check(rec({ activity: false }), T0 + mins * MIN).verdict).not.toBe('contradicts');
+    for (const mins of [5, 6, 30, 600]) expect(check(rec({ activity: undefined }), T0 + mins * MIN).verdict).not.toBe('contradicts');
   });
 
   it('a tracked record with one millisecond less than minCheckMs of play is too_short', () => {
@@ -91,7 +92,7 @@ describe('unclear: not tracked and too short', () => {
   });
 
   it('not_tracked wins over too_short', () => {
-    expect(check(rec({ activity: false }), T0 + MIN)).toMatchObject({ why: 'not_tracked' });
+    expect(check(rec({ activity: undefined }), T0 + MIN)).toMatchObject({ why: 'not_tracked' });
   });
 });
 
@@ -108,7 +109,7 @@ describe('supports: idle', () => {
   });
 
   it('supports even when the record is not tracked: the engine noted a stretch', () => {
-    expect(check(rec({ activity: false, events: [idle('p1', T0 + MIN, 120_000)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'idle' });
+    expect(check(rec({ activity: undefined, events: [idle('p1', T0 + MIN, 120_000)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'idle' });
   });
 
   it('supports even when the play is too short', () => {
@@ -155,7 +156,7 @@ describe('supports: away (disconnected past a blip)', () => {
   });
 
   it('away is supported by the record whether or not it tracks activity', () => {
-    expect(check(rec({ activity: false, events: [down('p1', T0 + MIN), up('p1', T0 + 3 * MIN, 2 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'away' });
+    expect(check(rec({ activity: undefined, events: [down('p1', T0 + MIN), up('p1', T0 + 3 * MIN, 2 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'away' });
   });
 
   it('the target\'s own away only', () => {
@@ -183,13 +184,13 @@ describe('supports: went out', () => {
     expect(check(rec({ events: [out('p1', T0 + 6 * MIN, reason)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
   });
 
-  it.each(['host', 'vote', 'staff', 'server'] as const)('removed by %s does not support', (how) => {
+  it.each(['host', 'vote', 'staff', 'server'] as const)('removed by %s does not support, and does not clear them either: unclear, removed', (how) => {
     const g = rec({ events: [{ kind: 'removed', seat: 'p1', how, at: T0 + 6 * MIN }] });
-    expect(check(g, T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
+    expect(check(g, T0 + 10 * MIN)).toMatchObject({ verdict: 'unclear', why: 'removed', playedMs: 6 * MIN });
   });
 
   it('leaving supports even in an untracked record and before minCheckMs of play', () => {
-    expect(check(rec({ activity: false, events: [out('p1', T0 + 10 * SEC, 'left')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left', playedMs: 10 * SEC });
+    expect(check(rec({ activity: undefined, events: [out('p1', T0 + 10 * SEC, 'left')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left', playedMs: 10 * SEC });
   });
 
   it('an out after the filing time is not in the window', () => {
@@ -267,19 +268,19 @@ describe('the window and what was played', () => {
   });
 
   it('time as a bot played the seat is not played time', () => {
-    const g = rec({ events: [{ kind: 'bot_took_over', seat: 'p1', cause: 'away', at: T0 + 2 * MIN }, { kind: 'seat_reclaimed', seat: 'p1', at: T0 + 5 * MIN }] });
+    const g = rec({ events: [{ kind: 'bot_took_over', seat: 'p1', cause: 'other', at: T0 + 2 * MIN }, { kind: 'seat_reclaimed', seat: 'p1', at: T0 + 5 * MIN }] });
     expect(check(g, T0 + 10 * MIN)).toMatchObject({ playedMs: 7 * MIN, verdict: 'contradicts' });
   });
 
   it('a bot that still plays the seat at the filing time takes the rest of the window', () => {
-    const g = rec({ events: [{ kind: 'bot_took_over', seat: 'p1', cause: 'host', at: T0 + 2 * MIN }] });
+    const g = rec({ events: [{ kind: 'bot_took_over', seat: 'p1', cause: 'other', at: T0 + 2 * MIN }] });
     expect(check(g, T0 + 10 * MIN)).toMatchObject({ playedMs: 2 * MIN, verdict: 'unclear', why: 'too_short' });
   });
 
   it('time after going out is not played time, and a rejoin starts it again', () => {
     const g = rec({ events: [out('p1', T0 + 2 * MIN, 'conceded'), { kind: 'joined', seat: 'p1', at: T0 + 6 * MIN }] });
     expect(check(g, T0 + 10 * MIN)).toMatchObject({ playedMs: 6 * MIN });
-    expect(check(rec({ events: [{ kind: 'removed', seat: 'p1', how: 'host', at: T0 + 2 * MIN }] }), T0 + 10 * MIN)).toMatchObject({ playedMs: 2 * MIN, verdict: 'unclear', why: 'too_short' });
+    expect(check(rec({ events: [{ kind: 'removed', seat: 'p1', how: 'host', at: T0 + 2 * MIN }] }), T0 + 10 * MIN)).toMatchObject({ playedMs: 2 * MIN, verdict: 'unclear', why: 'removed' });
   });
 
   it('the game ending before the filing time ends the play', () => {
@@ -379,7 +380,7 @@ describe('seatActivity: the per-seat summary', () => {
   });
 
   it('says whether the record tracks activity', () => {
-    expect(seatActivity({ ...g, activity: false }, 'p2', T0 + MIN, SETTINGS)?.tracked).toBe(false);
+    expect(seatActivity({ ...g, activity: undefined }, 'p2', T0 + MIN, SETTINGS)?.tracked).toBe(false);
   });
 
   it('a bot\'s seat and a seat the record does not have have none', () => {
@@ -393,5 +394,159 @@ describe('seatActivity: the per-seat summary', () => {
       events: [idle('p1', T0 + MIN, 120_000), { kind: 'joined', seat: 'p1', at: T0 + 5 * MIN }],
     });
     expect(seatActivity(swapped, 'p1', T0 + 10 * MIN, SETTINGS)).toMatchObject({ idleStretches: 0, playedMs: 5 * MIN });
+  });
+});
+
+describe('a bot that took the seat over (fix round 1: an end state guards contradicts)', () => {
+  const bot = (cause: 'left' | 'conceded' | 'away' | 'host' | 'other', at: number): StoredGameEvent => ({ kind: 'bot_took_over', seat: 'p1', cause, at });
+
+  it.each([
+    ['left', 'left'],
+    ['conceded', 'left'],
+    ['away', 'away'],
+    ['host', 'away'],
+  ] as const)('a bot there because of %s supports, why %s', (cause, why) => {
+    expect(check(rec({ events: [bot(cause, T0 + 7 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why });
+  });
+
+  it('a bot there for another reason supports nothing: the play before it still counts', () => {
+    expect(check(rec({ events: [bot('other', T0 + 7 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 7 * MIN });
+  });
+
+  it('supports whether the record tracks activity or not, and even when the person took the seat back', () => {
+    const events: StoredGameEvent[] = [bot('away', T0 + MIN), { kind: 'seat_reclaimed', seat: 'p1', at: T0 + 3 * MIN }];
+    expect(check(rec({ activity: undefined, events }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'away' });
+    expect(check(rec({ events }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'away' });
+  });
+
+  it('a takeover after the filing time is not in the window, and another seat\'s is not the target\'s', () => {
+    expect(check(rec({ events: [bot('left', T0 + 11 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts' });
+    expect(check(rec({ events: [{ kind: 'bot_took_over', seat: 'p2', cause: 'left', at: T0 + MIN }] }), T0 + 10 * MIN, 'sub-a')).toMatchObject({ verdict: 'contradicts' });
+  });
+
+  it('the strongest reason wins: out, then idle, then the bot that came because they were gone', () => {
+    expect(check(rec({ events: [bot('away', T0 + MIN), idle('p1', T0 + 2 * MIN, 90_000)] }), T0 + 10 * MIN)).toMatchObject({ why: 'idle' });
+    expect(check(rec({ events: [bot('left', T0 + MIN), idle('p1', T0 + 2 * MIN, 90_000)] }), T0 + 10 * MIN)).toMatchObject({ why: 'left' });
+    expect(check(rec({ events: [bot('away', T0 + MIN), out('p1', T0 + 2 * MIN, 'timed_out')] }), T0 + 10 * MIN)).toMatchObject({ why: 'timed_out' });
+  });
+
+  it('a bot of the earlier holder of the chair is not the newcomer\'s', () => {
+    const g = rec({
+      seats: [seat('p1', 'sub-n', { held: [{ subject: 'sub-a', handle: 'A', until: T0 + 6 * MIN }] }), seat('p2', 'sub-b')],
+      events: [bot('left', T0 + 2 * MIN), { kind: 'joined', seat: 'p1', at: T0 + 6 * MIN }],
+    });
+    expect(check(g, T0 + 20 * MIN, 'sub-a')).toMatchObject({ verdict: 'supports', why: 'left' });
+    expect(check(g, T0 + 20 * MIN, 'sub-n')).toMatchObject({ verdict: 'contradicts' });
+  });
+});
+
+describe('removed inside the window: the moderator reads the record', () => {
+  const removed = (how: 'host' | 'vote' | 'staff' | 'server', at: number): StoredGameEvent => ({ kind: 'removed', seat: 'p1', how, at });
+
+  it('is unclear, removed, however long they played and whatever the tracking', () => {
+    for (const how of ['host', 'vote', 'staff', 'server'] as const) {
+      expect(check(rec({ events: [removed(how, T0 + 30 * MIN)] }), T0 + 40 * MIN), how).toMatchObject({ verdict: 'unclear', why: 'removed', playedMs: 30 * MIN });
+    }
+    expect(check(rec({ activity: undefined, events: [removed('vote', T0 + 30 * MIN)] }), T0 + 40 * MIN)).toMatchObject({ verdict: 'unclear', why: 'removed' });
+  });
+
+  it('what supports the report still wins over it', () => {
+    expect(check(rec({ events: [idle('p1', T0 + MIN, 90_000), removed('host', T0 + 6 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'idle' });
+    expect(check(rec({ events: [removed('host', T0 + 6 * MIN), out('p1', T0 + 7 * MIN, 'left')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left' });
+  });
+
+  it('a removal after the filing time, or of another seat, is not in the window', () => {
+    expect(check(rec({ events: [removed('vote', T0 + 11 * MIN)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts' });
+    expect(check(rec({ events: [{ kind: 'removed', seat: 'p2', how: 'vote', at: T0 + MIN }] }), T0 + 10 * MIN, 'sub-a')).toMatchObject({ verdict: 'contradicts' });
+  });
+
+  it('a removal that was undone by a rejoin still stands: they were removed inside the window', () => {
+    expect(check(rec({ events: [removed('host', T0 + 2 * MIN), { kind: 'joined', seat: 'p1', at: T0 + 3 * MIN }] }), T0 + 20 * MIN)).toMatchObject({ verdict: 'unclear', why: 'removed' });
+  });
+});
+
+describe('the data must be complete before anything clears a player', () => {
+  it('a record that was cut at the event cap never says contradicts: unclear, not_tracked', () => {
+    expect(check(rec({ cut: true }), T0 + 30 * MIN)).toMatchObject({ verdict: 'unclear', why: 'not_tracked', playedMs: 30 * MIN });
+    expect(check(rec({ cut: false }), T0 + 30 * MIN)).toMatchObject({ verdict: 'contradicts' });
+  });
+
+  it('a cut record still supports from what it did keep', () => {
+    expect(check(rec({ cut: true, events: [idle('p1', T0 + MIN, 90_000)] }), T0 + 30 * MIN)).toMatchObject({ verdict: 'supports', why: 'idle' });
+  });
+
+  it('a kit-measured record the kit never heard a waiting call for is not_tracked', () => {
+    expect(check(rec({ waited: undefined }), T0 + 30 * MIN)).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+    expect(check(rec(), T0 + 30 * MIN)).toMatchObject({ verdict: 'contradicts' });
+  });
+
+  it('an engine-measured record needs no waiting calls: the engine vouches', () => {
+    expect(check(rec({ activity: 'engine', waited: undefined }), T0 + 30 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('an engine-measured record that was cut is not_tracked too', () => {
+    expect(check(rec({ activity: 'engine', waited: undefined, cut: true }), T0 + 30 * MIN)).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
+  });
+
+  it('the order is: supports, removed, not tracked, too short, contradicts', () => {
+    const removed: StoredGameEvent = { kind: 'removed', seat: 'p1', how: 'vote', at: T0 + MIN };
+    expect(check(rec({ cut: true, events: [removed] }), T0 + 30 * MIN)).toMatchObject({ why: 'removed' });
+    expect(check(rec({ cut: true }), T0 + MIN)).toMatchObject({ why: 'not_tracked' });
+    expect(check(rec(), T0 + MIN)).toMatchObject({ why: 'too_short' });
+  });
+});
+
+describe('analyseActivity: what is still open at the filing, and the settle window', () => {
+  const a = (g: GameRow, to: number, awayUntil?: number, who = 'sub-a') => analyseActivity(g, who, to, SETTINGS, canon, awayUntil);
+
+  it('computeActivityCheck is its check, and never pending', () => {
+    const g = rec({ events: [down('p1', T0 + 9 * MIN)] });
+    expect(a(g, T0 + 10 * MIN).check).toEqual(check(g, T0 + 10 * MIN));
+    expect(check(g, T0 + 10 * MIN).verdict).not.toBe('pending');
+  });
+
+  it('says a disconnect is open at the filing, of any length, and a closed one is not', () => {
+    expect(a(rec({ events: [down('p1', T0 + 10 * MIN - 10 * SEC)] }), T0 + 10 * MIN).openAway).toBe(true);
+    expect(a(rec({ events: [down('p1', T0 + MIN), up('p1', T0 + 2 * MIN, MIN)] }), T0 + 10 * MIN).openAway).toBe(false);
+    expect(a(rec(), T0 + 10 * MIN).openAway).toBe(false);
+  });
+
+  it('a disconnect of another seat or of the earlier holder is not the target\'s', () => {
+    expect(a(rec({ events: [down('p2', T0 + MIN)] }), T0 + 10 * MIN).openAway).toBe(false);
+  });
+
+  it('a disconnect open at the filing is measured up to awayUntil when it is given: 10 s then, 100 s once settled', () => {
+    const g = rec({ events: [down('p1', T0 + 10 * MIN - 10 * SEC)] });
+    expect(a(g, T0 + 10 * MIN).check).toMatchObject({ verdict: 'contradicts', awayMs: 10 * SEC });
+    expect(a(g, T0 + 10 * MIN, T0 + 10 * MIN + 90 * SEC).check).toMatchObject({ verdict: 'supports', why: 'away', awayMs: 100 * SEC });
+  });
+
+  it('a reconnect that came after the filing closes it where it happened', () => {
+    const g = rec({ events: [down('p1', T0 + 10 * MIN - 10 * SEC), up('p1', T0 + 10 * MIN + 20 * SEC, 30 * SEC)] });
+    expect(a(g, T0 + 10 * MIN, T0 + 10 * MIN + 90 * SEC).check).toMatchObject({ verdict: 'contradicts', awayMs: 30 * SEC });
+    // seen at the filing it was still open and 10 s old
+    expect(a(g, T0 + 10 * MIN).check).toMatchObject({ awayMs: 10 * SEC });
+  });
+
+  it('a disconnect that began after the filing time is never counted, whatever awayUntil says', () => {
+    const g = rec({ events: [down('p1', T0 + 10 * MIN + SEC)] });
+    expect(a(g, T0 + 10 * MIN, T0 + 20 * MIN).check).toMatchObject({ awayMs: 0, verdict: 'contradicts' });
+  });
+
+  it('what the person did after the filing (going out, idle from later) is not read: only awayUntil reaches past it', () => {
+    const g = rec({ events: [out('p1', T0 + 10 * MIN + SEC, 'left'), idle('p1', T0 + 10 * MIN + SEC, 120_000)] });
+    expect(a(g, T0 + 10 * MIN, T0 + 20 * MIN).check).toMatchObject({ verdict: 'contradicts' });
+  });
+
+  it('an idle stretch that began before the filing counts when it was recorded after it', () => {
+    const g = rec({ events: [idle('p1', T0 + 10 * MIN - 30 * SEC, 70_000)] });
+    expect(a(g, T0 + 10 * MIN).check).toMatchObject({ verdict: 'supports', why: 'idle', idleStretches: 1 });
+  });
+
+  it('awayUntil is cut by the end of the game and by the seat going out', () => {
+    const ended = rec({ endedAt: T0 + 10 * MIN + 20 * SEC, events: [down('p1', T0 + 10 * MIN - 10 * SEC)] });
+    expect(a(ended, T0 + 10 * MIN, T0 + 20 * MIN).check).toMatchObject({ awayMs: 30 * SEC });
+    const gone = rec({ events: [down('p1', T0 + 10 * MIN - 10 * SEC), out('p1', T0 + 10 * MIN + 40 * SEC, 'lost')] });
+    expect(a(gone, T0 + 10 * MIN, T0 + 20 * MIN).check).toMatchObject({ awayMs: 50 * SEC });
   });
 });

@@ -1,4 +1,5 @@
 import type {
+  ActivityCheck,
   AiOutcomeRow,
   AiReadRow,
   AuditListQuery,
@@ -1083,6 +1084,26 @@ export class MemoryStore implements Store {
   }
 
   // The urgent lane, the staff workflow and Insights (synchronous, see the Store interface).
+
+  settleActivityCheck(id: string, check: ActivityCheck): boolean {
+    const r = this.reports.find((x) => x.id === id);
+    if (r === undefined || r.activityCheck?.verdict !== 'pending') return false;
+    const before = r.activityCheck;
+    r.activityCheck = structuredClone(check);
+    this.undoWith(() => {
+      r.activityCheck = before;
+    });
+    return true;
+  }
+
+  listPendingActivityChecks(since: number, now: number, limit: number): ReportRecord[] {
+    const n = Math.min(200, Math.max(1, Math.floor(limit)));
+    return this.reports
+      .filter((r) => r.createdAt >= since && r.activityCheck?.verdict === 'pending' && typeof r.activityCheck.settleAt === 'number' && r.activityCheck.settleAt <= now)
+      .sort((a, b) => a.createdAt - b.createdAt || compare(a.id, b.id))
+      .slice(0, n)
+      .map((r) => structuredClone(r));
+  }
 
   setReportUrgent(id: string, on: boolean): boolean {
     const r = this.reports.find((x) => x.id === id);

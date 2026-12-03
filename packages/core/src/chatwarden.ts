@@ -133,6 +133,7 @@ import type {
   GameEventInput,
   GameListRequest,
   GameStart,
+  ActivityCheck,
   Logger,
   Matcher,
   Platform,
@@ -972,8 +973,9 @@ export interface Chatwarden {
      */
     start(roomId: string, opts?: GameStart): string | null;
     /**
-     * Activity tracking (a game started with `activity: true`; anything else ignores these two calls): say whose input the game waits on now, by seat id (an empty list for nobody). In memory and cheap: no
-     * store write per call, and neither call throws. The kit measures how long the table waits on each seat; when a wait on a seat ends (the seat acts, the wait moves on, the seat goes out, is removed or
+     * Activity tracking (a game started with `activity: true` or `'kit'`; anything else, an engine-measured game included, ignores these two calls): say whose input the game waits on now, by seat id (an empty
+     * list for nobody). List only the seats whose input is still needed: call `acted` or drop a seat from the list as soon as it has answered, because a seat that stays in the list keeps counting as waited on.
+     * In memory and cheap: no store write per call (the first well-formed call of a game marks its record once: a kit-measured record the server never called `waiting` for can never clear a player), and neither call throws. The kit measures how long the table waits on each seat; when a wait on a seat ends (the seat acts, the wait moves on, the seat goes out, is removed or
      * is taken over by a bot, the game ends, or a report under an activity check flushes it) and it lasted at least `games.idleMs` (60 s by default), it stores ONE `idle` event for it, stamped at the start of
      * the stretch. A malformed list (not an array, over 100 entries, anything that is not a seat id) is ignored whole. The open waits are dropped by `rooms.close`.
      */
@@ -1680,7 +1682,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     currentGame: (roomId) => games.current(roomId),
     citedGamesMs: () => retentionPolicy.citedGamesMs ?? RETENTION_DEFAULTS.citedGamesMs,
     // The activity check of a live report stores the target's open idle stretch first (the facade's `games` is built later, and only asked when a report is filed).
-    flushActivity: (roomId, seat) => games.flushActivity(roomId, seat),
+    flushActivity: (roomId, seat, gameId) => games.flushActivity(roomId, seat, gameId),
     activitySettings: () => policy.profileNow().games,
     // A report a filter filed is announced like any other: `report.created` with its origin.
     onSystemReport: (reportId) => announceReport(reportId),
@@ -1854,6 +1856,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     // still unsaved leave the sweep for the next pass rather than delete the rows of a person who is playing right now.
     await subjects.flush();
     const result = await purge(store, clock.now(), policyNow, { sweepStrays: !subjects.hasUnsaved() });
+    // The activity checks that came due are settled with the pass (a staff read settles one at once; this is for the ones nobody has read).
+    reports.settleDue();
     // The sweep is visible: a count and nothing else (no id, no line), so an integration that writes rows for people it never saved shows up in the log.
     if (result.strayRows > 0) safeWarn(logger, 'chatwarden.stray_rows_swept', { count: result.strayRows });
     // The identity age-out took people out of the store: the index forgets them now (and the other processes on the epoch), as for a finished erase.
@@ -1951,6 +1955,12 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
       safeWarn(logger, 'chatwarden.surge_failed', { error: err instanceof Error ? err.name : typeof err });
     }
     return { ...report, evidence, game, ...(surge === null ? {} : { surge }) };
+  };
+  /** A report as staff read it, with a pending activity check settled when it is due (see `ReportService.settleActivity`): the read that finds it due writes it once. */
+  const settledCheck = <T extends { id: string; roomId: string; targetSubject: SubjectId; gameId?: string | null; activityCheck?: ActivityCheck | null }>(r: T): T => {
+    if (r.activityCheck?.verdict !== 'pending') return r;
+    const settled = reports.settleActivity(r);
+    return settled === null ? r : { ...r, activityCheck: settled };
   };
   /** How a person is linked: counts only (see `people.links`). */
   const personLinks = (subject: SubjectId): PersonLinks => {
@@ -2330,11 +2340,15 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
         if (res.ok) aiService?.caseChanged(reportId);
         return res;
       },
-      list: (q) => listStaffReports(store, subjects, q, policy.profileNow().reporting.reasons),
+      list: (q) => {
+        const page = listStaffReports(store, subjects, q, policy.profileNow().reporting.reasons);
+        return { ...page, items: page.items.map(settledCheck) };
+      },
       get: (id, o) => {
         const scope = o?.scope === undefined ? undefined : checkScope(o.scope, 'reports.get: scope');
-        const record = typeof id !== 'string' ? null : scope === undefined ? store.loadReport(id) : store.loadReportInScope(id, scope);
-        if (record === null) return null;
+        const found = typeof id !== 'string' ? null : scope === undefined ? store.loadReport(id) : store.loadReportInScope(id, scope);
+        if (found === null) return null;
+        const record = settledCheck(found);
         // A scoped read leaves the surge hint out: it counts the reports filed against the person in every scope.
         return scope === undefined ? caseOf(staffReport(record, subjects)) : caseOf(staffReport(record, subjects), false);
       },

@@ -1,4 +1,4 @@
-import { computeActivityCheck } from './activityCheck.js';
+import { analyseActivity, computeActivityCheck } from './activityCheck.js';
 import { scopeOfTags } from './contexts.js';
 import { randomId } from './crypto.js';
 import type { EvidenceBuffer, RoomRoster } from './evidence.js';
@@ -337,9 +337,9 @@ export interface ReportServiceDeps {
    * Store the seat's open idle stretch so far before a live report's activity check reads the record (`cw.games`'s open waits are in memory). Fenced: a failure is logged and the check goes on without it.
    * Without it a live check reads only what is stored.
    */
-  flushActivity?: (roomId: string, seat: string) => void;
-  /** The `games.idleMs` and `games.minCheckMs` in force, read per call (the activity check). Defaults to the built-in 60 s and 5 minutes. */
-  activitySettings?: () => { idleMs: number; minCheckMs: number };
+  flushActivity?: (roomId: string, seat: string, gameId?: string) => boolean;
+  /** The `games.idleMs`, `games.minCheckMs` and `games.settleMs` in force, read per call (the activity check). Defaults to the built-in 60 s, 5 minutes and 90 s. */
+  activitySettings?: () => { idleMs: number; minCheckMs: number; settleMs: number };
 }
 
 const newId = (): string => randomId(16);
@@ -414,7 +414,7 @@ export class ReportService {
 
   constructor(deps: ReportServiceDeps) {
     this.flushActivity = deps.flushActivity;
-    this.activitySettings = deps.activitySettings ?? ((): { idleMs: number; minCheckMs: number } => ({ idleMs: GAME_IDLE_MS_DEFAULT, minCheckMs: GAME_MIN_CHECK_MS_DEFAULT }));
+    this.activitySettings = deps.activitySettings ?? ((): { idleMs: number; minCheckMs: number; settleMs: number } => ({ idleMs: GAME_IDLE_MS_DEFAULT, minCheckMs: GAME_MIN_CHECK_MS_DEFAULT, settleMs: GAME_IDLE_MS_DEFAULT + 30_000 }));
     this.flagCap = deps.flagCap ?? (() => FILTER_LIMITS.flagCapDefault);
     this.onSystemReport = deps.onSystemReport;
     this.resolveWho = deps.resolveWho;
@@ -757,21 +757,94 @@ export class ReportService {
   /**
    * The activity check of a live report, made when it is filed: the target's open idle stretch is stored first (so "idle right now for 3 minutes" counts), then the record the report cites is read and
    * the check computed up to now. A report with no game is `unclear` / `no_game`. Null (no check is stored) when the record cannot be read: a store failure never refuses a report.
+   *
+   * A check that could still change is not made final: when the target has an open wait the kit is measuring (of any length) or an open disconnect at the filing, or the record's activity is measured
+   * by the game's engine (which may report a stretch late), and the check does not support the report already, it is stored `pending` with `settleAt` (see {@link ReportService.settleActivity}). A check that
+   * supports can only keep supporting, so it is final at once. A store that cannot settle never gets a pending check.
    */
   private liveActivity(roomId: string, seat: string, target: SubjectId, gameId: string | null): ActivityCheck | null {
     const now = this.clock.now();
-    if (gameId === null) return computeActivityCheck(null, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+    const settings = this.activitySettings();
+    const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+    if (gameId === null) return computeActivityCheck(null, target, now, settings, canonical);
     try {
+      let open = false;
       try {
-        this.flushActivity?.(roomId, seat);
+        open = this.flushActivity?.(roomId, seat, gameId) === true;
       } catch (err) {
         this.warn('reports.activity_failed', { error: errName(err) });
       }
       const game = this.store.loadGame?.(gameId) ?? null;
-      return computeActivityCheck(game, target, now, this.activitySettings(), (s) => this.subjects.canonical(s));
+      const { check, openAway } = analyseActivity(game, target, now, settings, canonical);
+      if (game === null || check.verdict === 'supports' || check.why === 'no_game' || typeof this.store.settleActivityCheck !== 'function') return check;
+      if (!(open || openAway || game.activity === 'engine')) return check;
+      return { ...check, verdict: 'pending', why: 'checking', settleAt: now + settings.settleMs };
     } catch (err) {
       this.warn('reports.activity_failed', { error: errName(err) });
       return null;
+    }
+  }
+
+  /**
+   * Settle a report's pending activity check once it is due (`settleAt` has passed): the check is made again with the SAME window (up to the filing) from the record as it is now, so what the game's engine
+   * reported since counts, the target's open wait the kit is measuring is stored first (only when it reached `games.idleMs`) and a disconnect that began by the filing is followed up to `settleAt`. The result
+   * is final, written once (a store that has the method refuses to overwrite a settled check) and returned; null when the check is not pending, not due yet, or the settle failed (it stays pending and is
+   * tried on the next read). A record that is gone, or a store without `settleActivityCheck`, settles to `unclear` / `no_game`. Never throws.
+   */
+  settleActivity(r: { id: string; roomId: string; targetSubject: SubjectId; gameId?: string | null; activityCheck?: ActivityCheck | null }): ActivityCheck | null {
+    try {
+      const c = r.activityCheck;
+      if (c === undefined || c === null || c.verdict !== 'pending') return null;
+      const to = c.window.to;
+      const settleAt = typeof c.settleAt === 'number' ? c.settleAt : to;
+      if (this.clock.now() < settleAt) return null;
+      const store = this.store;
+      const settings = this.activitySettings();
+      const canonical = (s: SubjectId): SubjectId => this.subjects.canonical(s);
+      if (typeof store.settleActivityCheck !== 'function') return computeActivityCheck(null, null, to, settings, canonical);
+      let result: ActivityCheck;
+      try {
+        let game = r.gameId === undefined || r.gameId === null ? null : (store.loadGame?.(r.gameId) ?? null);
+        if (game === null) result = computeActivityCheck(null, null, to, settings, canonical);
+        else {
+          const person = canonical(r.targetSubject);
+          for (const seat of game.seats) {
+            if (seat.bot || seat.subject === null || canonical(seat.subject) !== person) continue;
+            try {
+              this.flushActivity?.(r.roomId, seat.seatId, game.id);
+            } catch (err) {
+              this.warn('reports.activity_failed', { error: errName(err) });
+            }
+          }
+          game = store.loadGame?.(game.id) ?? game;
+          result = analyseActivity(game, person, to, settings, canonical, settleAt).check;
+        }
+        if (store.settleActivityCheck(r.id, result)) return result;
+      } catch (err) {
+        this.warn('reports.activity_failed', { error: errName(err) });
+        return null;
+      }
+      // Somebody settled it first: theirs stands.
+      const now = store.loadReport(r.id)?.activityCheck;
+      return now !== undefined && now !== null && now.verdict !== 'pending' ? now : null;
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return null;
+    }
+  }
+
+  /** Settle the reports whose pending check came due (the retention pass): the ones filed in the last 7 days, at most `limit`. A check older than that is still settled by the read that finds it. Returns how many. */
+  settleDue(limit = 50): number {
+    try {
+      const store = this.store;
+      if (typeof store.listPendingActivityChecks !== 'function' || typeof store.settleActivityCheck !== 'function') return 0;
+      const now = this.clock.now();
+      let n = 0;
+      for (const r of store.listPendingActivityChecks(now - WEEK_MS, now, limit)) if (this.settleActivity(r) !== null) n += 1;
+      return n;
+    } catch (err) {
+      this.warn('reports.activity_failed', { error: errName(err) });
+      return 0;
     }
   }
 
