@@ -360,8 +360,6 @@ describe('the game statements use plain ? placeholders, as many as they bind', (
     GAMES_PURGE_SEATS_SQL: 1,
     GAMES_PURGE_SQL: 1,
     GAME_CITE_SQL: 2,
-    GAMES_BY_SUBJECT_SQL: 2,
-    GAMES_BY_SUBJECT_SCOPED_SQL: 3,
   };
 
   it('every constant is pinned, with no numbered or named placeholder', () => {
@@ -380,6 +378,17 @@ describe('the game statements use plain ? placeholders, as many as they bind', (
     store.insertGame?.(game('g1'));
     for (const q of [{}, { roomId: 'room-1' }, { from: 0 }, { to: NOW * 2 }, { scope: ['creator:alice'] }, { roomId: 'room-1', from: 0, to: NOW * 2, scope: ['creator:alice'], limit: 7 }]) {
       expect(store.listGames?.(q).map((g) => g.id), JSON.stringify(q)).toEqual(['g1']);
+    }
+    // the person list builds its statement from fixed fragments: every combination binds exactly its placeholders
+    for (const [scope, filter] of [
+      [undefined, undefined],
+      [null, {}],
+      [['creator:alice'], undefined],
+      [undefined, { roomId: 'room-1' }],
+      [undefined, { from: 0, to: NOW * 2 }],
+      [['creator:alice'], { roomId: 'room-1', from: 0, to: NOW * 2 }],
+    ] as const) {
+      expect(store.listGamesBySubject?.('s_a', scope as never, 7, filter as never).map((g) => g.id), JSON.stringify([scope, filter])).toEqual(['g1']);
     }
     expect(G.gameLimit(undefined)).toBe(50);
     expect(G.gameLimit(0)).toBe(1);

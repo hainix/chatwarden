@@ -2,6 +2,7 @@ import { APPEAL_OUTCOMES, AUTOMATION_CODES, CONDUCT_LEVELS, MAX_SANCTION_DURATIO
 import type { AppealDecision, AppealOutcome, AutomationCode, ConductLevel, DecisionAction, RuleRef, SanctionKind } from '@chatwarden/core';
 import { parseJson } from '../body.js';
 import { HttpError, ValidationError } from '../errors.js';
+import { REF_PARAM_RE } from '../router.js';
 import type { KitRequest } from '../types.js';
 
 // Shared by the staff routes. Every refusal is a fixed-message HttpError: nothing the client sent is echoed.
@@ -421,7 +422,7 @@ function queryGameLimit(raw: string | undefined): number {
 }
 
 /**
- * The query of the game lookups: `room` (a room id, 1 to 128 characters and no control character), `person` (a staff ref: 1 to 64 of `A-Z a-z 0-9 _ . : -`, never only dots), `from` and `to` (epoch ms,
+ * The query of the game lookups: `room` (a room id, 1 to 128 characters and no control character), `person` (a staff ref, the router's `REF_PARAM_RE`: 1 to 64 of `A-Z a-z 0-9 _ . : -`, never only dots), `from` and `to` (epoch ms,
  * inclusive bounds on the start time, `from` not after `to`) and `limit` (1 to 100, default 50). Anything else is 400 `invalid_query`; a key that is not one of these is ignored. `withRoomAndPerson: false` is for the
  * route that already has its person in the path: `room` and `person` are then not read.
  */
@@ -433,7 +434,7 @@ export function queryGames(query: Record<string, string | undefined>, withRoomAn
     if (room !== undefined && (typeof room !== 'string' || room.length < 1 || room.length > ROOM_ID_MAX || /[\u0000-\u001f\u007f]/.test(room))) throw new HttpError('invalid_query');
     if (room !== undefined) out.room = room;
     const person = query.person;
-    if (person !== undefined && (typeof person !== 'string' || !/^(?!\.+$)[A-Za-z0-9_.:-]{1,64}$/.test(person))) throw new HttpError('invalid_query');
+    if (person !== undefined && (typeof person !== 'string' || !REF_PARAM_RE.test(person))) throw new HttpError('invalid_query');
     if (person !== undefined) out.person = person;
   }
   const from = queryTime(query.from);

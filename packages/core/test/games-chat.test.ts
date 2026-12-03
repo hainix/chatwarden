@@ -93,4 +93,18 @@ describe('cw.games.chat', () => {
     };
     expect(w.cw.games.chat(g.id, voteSnap)).toBeNull();
   });
+
+  it('after an erase the erased person reads [erased] in the chat: not in people, no writer index, no handle or text', async () => {
+    const { w, g, voteSnap, removedSnap } = await started();
+    await w.cw.privacy.erase(g.subjects.p2!, { keep: 'none', actor: 'owner_ann' });
+    for (const snap of [voteSnap, removedSnap]) {
+      const chat = w.cw.games.chat(g.id, snap)!;
+      expect(chat.people, snap).not.toContain(g.subjects.p2);
+      const text = JSON.stringify(chat);
+      for (const needle of [g.subjects.p2!, 'Vlemmo', 'vlemmo second']) expect(text, `${snap} ${needle}`).not.toContain(needle);
+      expect(chat.lines.filter((l) => l.raw === '[erased]')).toHaveLength(1);
+      expect(chat.lines.find((l) => l.raw === '[erased]')).toMatchObject({ seatId: '', handle: '', p: null });
+      for (const l of chat.lines.filter((x) => x.raw !== '[erased]')) expect(chat.people[l.p!]).toBe(g.subjects[l.seatId]);
+    }
+  });
 });

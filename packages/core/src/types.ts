@@ -2085,8 +2085,10 @@ export interface Store {
   /**
    * OPTIONAL. The games a person sat in, newest first by `startedAt` (same order and limit as `listGames`, `limit` is the third argument), each once however many seats the person held. `subject` is
    * one subject or a whole alias set. Found through the seats that hold a subject: a bot, and a person who was erased, are nobody. `scope` as in {@link GameListQuery.scope}. Copies.
+   * `filter` (0.4.0, optional) holds the same `roomId`, `from` and `to` as {@link GameListQuery} and is applied BEFORE the limit, so the newest `limit` of the games that match come back, however many newer
+   * games the person has. A store written before it ignores the argument; the core filters the rows again, so an older store still answers correctly within its own newest 100.
    */
-  listGamesBySubject?(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[];
+  listGamesBySubject?(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number, filter?: Pick<GameListQuery, 'roomId' | 'from' | 'to'>): GameRow[];
 
   /** OPTIONAL. Delete the games with `keepUntil < now` (a game exactly on the line is kept) and their seat lookup; returns how many games. */
   purgeGames?(now: number): number;

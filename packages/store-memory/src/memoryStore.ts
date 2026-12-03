@@ -1304,11 +1304,17 @@ export class MemoryStore implements Store {
     return this.newestGames(rows, q.limit);
   }
 
-  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[] {
+  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number, filter?: Pick<GameListQuery, 'roomId' | 'from' | 'to'>): GameRow[] {
     const wanted = new Set(typeof subject === 'string' ? [subject] : subject);
     const allowed = scope === undefined || scope === null ? null : new Set(scope);
+    // The room and time filters come before the limit (`newestGames`), so the newest games that match are the ones returned.
     const rows = [...this.games.values()].filter(
-      (r) => r.seats.some((s) => seatPeople(s).some((p) => wanted.has(p))) && (allowed === null || (r.scope !== null && allowed.has(r.scope))),
+      (r) =>
+        r.seats.some((s) => seatPeople(s).some((p) => wanted.has(p))) &&
+        (allowed === null || (r.scope !== null && allowed.has(r.scope))) &&
+        (filter?.roomId === undefined || r.roomId === filter.roomId) &&
+        (filter?.from === undefined || r.startedAt >= filter.from) &&
+        (filter?.to === undefined || r.startedAt <= filter.to),
     );
     return this.newestGames(rows, limit);
   }

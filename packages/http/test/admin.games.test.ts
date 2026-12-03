@@ -396,6 +396,36 @@ describe('GET /games/:id/chat/:snap', () => {
     expect(w.routeAudit().filter((r) => r.action === 'game.view')).toEqual([]);
   });
 
+  it('after an erase the erased person is [erased] in the chat: no subject in people, no p index to them, no handle, no line text', async () => {
+    const w = await world();
+    const g = startGame(w);
+    const { vote, removed } = withChat(w, g);
+    const before = body(await w.call('GET', `/games/${g.id}/chat/${removed}`)).chat;
+    expect(before.people).toEqual([g.subjects.p1, g.subjects.p2, g.subjects.p3]);
+    const erased = await w.call('POST', `/people/${g.subjects.p2}/privacy/erase`, { role: 'owner', body: { keep: 'none', confirm: g.subjects.p2 } });
+    expect(erased.status).toBe(200);
+    for (const snap of [vote, removed]) {
+      const res = await w.call('GET', `/games/${g.id}/chat/${snap}`);
+      expect(res.status, snap).toBe(200);
+      const chat = body(res).chat;
+      const text = JSON.stringify(res.body);
+      expect(chat.people, snap).not.toContain(g.subjects.p2);
+      expect(text, snap).not.toContain(g.subjects.p2);
+      expect(text, snap).not.toContain('Vlemmo');
+      expect(text, snap).not.toContain('vlemmo second line');
+      // the kit's marker: the text is [erased], and the seat, handle and writer index are gone
+      const theirs = chat.lines.filter((l: { raw: string }) => l.raw === '[erased]');
+      expect(theirs.length, snap).toBe(1);
+      expect(theirs[0]).toMatchObject({ raw: '[erased]', delivered: '[erased]', seatId: '', handle: '', p: null });
+      // the others are untouched and their p still indexes their own ref
+      const others = chat.lines.filter((l: { raw: string }) => l.raw !== '[erased]');
+      expect(others.length, snap).toBe(chat.lines.length - 1);
+      for (const l of others) expect(chat.people[l.p], `${snap} ${l.seatId}`).toBe(g.subjects[l.seatId]);
+      for (const l of chat.lines) expect(l.p === null || (Number.isInteger(l.p) && l.p < chat.people.length)).toBe(true);
+    }
+    expect(body(await w.call('GET', `/games/${g.id}`)).game.seats.find((s: { seatId: string }) => s.seatId === 'p2')).toMatchObject({ handle: '[erased]', person: null });
+  });
+
   it('a purged snapshot is 404', async () => {
     const w = await world();
     const g = startGame(w);
@@ -465,6 +495,42 @@ describe('GET /people/:ref/games', () => {
     }
     expect((await w.call('GET', `/people/${g.subjects.p1}/games`, { query: { limit: '500' } })).status).toBe(200);
     expect(w.routeAudit().filter((r) => r.action === 'game.view')).toEqual([]);
+  });
+});
+
+describe('a person with more than 100 games: the filters apply before the limit', () => {
+  /** 120 games of one person, one a minute, g000 the oldest; returns their ref and the ids oldest first. */
+  async function regular(): Promise<{ w: W; me: string; ids: string[]; first: number }> {
+    const w = await world();
+    const ids: string[] = [];
+    let me = '';
+    const first = w.clock.t;
+    for (let i = 0; i < 120; i += 1) {
+      const g = startGame(w, { seats: 2, p1Key: 'games-regular-120-key-aaaaaaaa', id: `reg-${String(i).padStart(3, '0')}` });
+      me = g.subjects.p1!;
+      ids.push(g.id);
+      w.clock.t += MIN;
+    }
+    return { w, me, ids, first };
+  }
+
+  it('GET /people/:ref/games and GET /games?person= find a window that only matches the oldest games', async () => {
+    const { w, me, ids, first } = await regular();
+    const query = { from: String(first), to: String(first + 9 * MIN), limit: '100' };
+    const want = ids.slice(0, 10).reverse();
+    expect(body(await w.call('GET', `/people/${me}/games`, { query })).games.map((x: { id: string }) => x.id)).toEqual(want);
+    expect(body(await w.call('GET', '/games', { query: { ...query, person: me } })).games.map((x: { id: string }) => x.id)).toEqual(want);
+    expect(body(await w.call('GET', `/people/${me}/games`, { query: { ...query, limit: '3' } })).games.map((x: { id: string }) => x.id)).toEqual(want.slice(0, 3));
+    // a room only an old game had, with the person
+    const oldRoom = w.cw.games.get(ids[0]!)!.roomId;
+    expect(body(await w.call('GET', '/games', { query: { person: me, room: oldRoom } })).games.map((x: { id: string }) => x.id)).toEqual([ids[0]]);
+  });
+
+  it('with no filter the newest come first, 50 by default and 100 at most', async () => {
+    const { w, me, ids } = await regular();
+    const newest = [...ids].reverse();
+    expect(body(await w.call('GET', `/people/${me}/games`)).games.map((x: { id: string }) => x.id)).toEqual(newest.slice(0, 50));
+    expect(body(await w.call('GET', `/people/${me}/games`, { query: { limit: '500' } })).games.map((x: { id: string }) => x.id)).toEqual(newest.slice(0, 100));
   });
 });
 

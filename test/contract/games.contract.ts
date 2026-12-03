@@ -10,7 +10,7 @@ interface WithGames {
   loadGame(id: string): GameRow | null;
   updateGame(id: string, fn: (row: GameRow) => GameRow | null): GameRow | null;
   listGames(q: { roomId?: string; from?: number; to?: number; limit?: number; scope?: readonly string[] | null }): GameRow[];
-  listGamesBySubject(subject: string | readonly string[], scope?: readonly string[] | null, limit?: number): GameRow[];
+  listGamesBySubject(subject: string | readonly string[], scope?: readonly string[] | null, limit?: number, filter?: { roomId?: string; from?: number; to?: number }): GameRow[];
   purgeGames(now: number): number;
   citeGame(id: string, until: number): boolean;
 }
@@ -492,6 +492,49 @@ export function gamesContract(name: string, make: () => Store, dump?: (s: Store)
         expect(s.listGamesBySubject('s_game_a', null, 500)).toHaveLength(100);
         expect(s.listGamesBySubject('s_game_a', null, 0)).toHaveLength(1);
         expect(ids(s.listGamesBySubject('s_game_a', null, 2))).toEqual(['g119', 'g118']);
+      });
+
+      describe('the room and time filters apply before the limit (the 4th argument)', () => {
+        /** 120 games of the person, g000 oldest (started NOW + i minutes); even ones in room R-even, odd in R-odd. */
+        const many = (s: Store & WithGames): void => {
+          for (let i = 0; i < 120; i++) s.insertGame(game(`g${String(i).padStart(3, '0')}`, { roomId: i % 2 === 0 ? 'R-even' : 'R-odd', startedAt: NOW + i * MIN, seats: [person('p1', 'Fenrisk', 's_game_a')] }));
+        };
+
+        it('a window that only matches the oldest games finds them past the newest 100', () => {
+          const s = games(make());
+          many(s);
+          const window = { from: NOW, to: NOW + 9 * MIN };
+          expect(ids(s.listGamesBySubject('s_game_a', null, 50, window))).toEqual(['g009', 'g008', 'g007', 'g006', 'g005', 'g004', 'g003', 'g002', 'g001', 'g000']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 3, window))).toEqual(['g009', 'g008', 'g007']);
+        });
+
+        it('from and to are inclusive on the start, each alone works, and a window with nothing is empty', () => {
+          const s = games(make());
+          many(s);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 100, { from: NOW + 5 * MIN, to: NOW + 5 * MIN }))).toEqual(['g005']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 100, { to: NOW + 1 * MIN }))).toEqual(['g001', 'g000']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 100, { from: NOW + 118 * MIN }))).toEqual(['g119', 'g118']);
+          expect(s.listGamesBySubject('s_game_a', null, 100, { from: NOW + 500 * MIN })).toEqual([]);
+          expect(s.listGamesBySubject('s_game_a', null, 100, { from: NOW + 10 * MIN, to: NOW + 5 * MIN })).toEqual([]);
+        });
+
+        it('a room that only matches old games finds them past the newest 100, and room and window combine', () => {
+          const s = games(make());
+          many(s);
+          s.insertGame(game('old-room', { roomId: 'R-only-old', startedAt: NOW - DAY, seats: [person('p1', 'Fenrisk', 's_game_a')] }));
+          expect(ids(s.listGamesBySubject('s_game_a', null, 100, { roomId: 'R-only-old' }))).toEqual(['old-room']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 4, { roomId: 'R-odd', from: NOW, to: NOW + 9 * MIN }))).toEqual(['g009', 'g007', 'g005', 'g003']);
+          expect(s.listGamesBySubject('s_game_a', null, 100, { roomId: 'R-nowhere' })).toEqual([]);
+        });
+
+        it('scope, the alias set and the filter all combine; an empty filter changes nothing', () => {
+          const s = games(make());
+          seed(s);
+          expect(ids(s.listGamesBySubject('s_game_a', ['creator:alice', 'creator:bob'], 50, { from: NOW + 2 * MIN }))).toEqual(['x2']);
+          expect(ids(s.listGamesBySubject(['s_game_a', 's_game_b'], null, 50, { to: NOW + 3 * MIN }))).toEqual(['x2', 'x1']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 50, {}))).toEqual(['x2', 'x1']);
+          expect(ids(s.listGamesBySubject('s_game_a', null, 50, undefined))).toEqual(['x2', 'x1']);
+        });
       });
 
       it('returns whole rows as copies', () => {

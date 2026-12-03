@@ -1847,8 +1847,8 @@ export class SqliteStore implements Store, TermStore {
     return games.listGames(this.db, q);
   }
 
-  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[] {
-    return games.listGamesBySubject(this.db, subject, scope, limit);
+  listGamesBySubject(subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number, filter?: Pick<GameListQuery, 'roomId' | 'from' | 'to'>): GameRow[] {
+    return games.listGamesBySubject(this.db, subject, scope, limit, filter);
   }
 
   purgeGames(now: number): number {

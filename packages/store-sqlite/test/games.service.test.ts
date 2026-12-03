@@ -34,3 +34,28 @@ it('a game is recorded, ended and read back through SqliteStore', async () => {
   expect(cw.games.list({ scope: ['creator:bob'] })).toEqual([]);
   expect(JSON.stringify(db.prepare('SELECT events_json FROM kit_games').all())).not.toMatch(/Zorbak|Vlemmo|Quissel/);
 });
+
+it('the chat of a game over SqliteStore reads [erased] for an erased person: no subject in people, no handle, no text', async () => {
+  const db = new DatabaseSync(':memory:');
+  const store = openStore({ db });
+  const clock = { t: 1_800_000_000_000, now() { return this.t; } };
+  const cw = await createChatwarden({ store, secret: 'sqlite-games-chat', platform: { identify: (c) => c as never }, clock, retention: false });
+  cw.rooms.seat('r', 'p1', { clientKey: 'k1' }, 'Zorbak');
+  cw.rooms.seat('r', 'p2', { clientKey: 'k2' }, 'Vlemmo');
+  cw.rooms.seat('r', 'p3', { clientKey: 'k3' }, 'Quissel');
+  const [s1, s2] = [cw.rooms.subjectAt('r', 'p1')!, cw.rooms.subjectAt('r', 'p2')!];
+  const id = cw.games.start('r')!;
+  cw.chat.accept('r', 'p1', 'zorbak first');
+  clock.t += 6000;
+  cw.chat.accept('r', 'p2', 'vlemmo second');
+  expect(cw.games.note('r', { kind: 'removed', seat: 'p3', how: 'host' })).toBe(true);
+  const snap = (cw.games.get(id)!.events[0] as { snapshot: string }).snapshot;
+  expect(cw.games.chat(id, snap)!.people).toEqual([s1, s2]);
+  await cw.privacy.erase(s2, { keep: 'none', actor: 'owner_ann' });
+  const chat = cw.games.chat(id, snap)!;
+  expect(chat.people).toEqual([s1]);
+  expect(JSON.stringify(chat)).not.toMatch(new RegExp(`${s2}|Vlemmo|vlemmo second`));
+  expect(chat.lines.map((l) => [l.raw, l.p])).toEqual([['zorbak first', 0], ['[erased]', null]]);
+  expect(chat.lines[1]).toMatchObject({ seatId: '', handle: '' });
+  expect(JSON.stringify(db.prepare('SELECT excerpt_json, people_json FROM kit_evidence_snapshots').all())).not.toMatch(new RegExp(`${s2}|Vlemmo|vlemmo second`));
+});

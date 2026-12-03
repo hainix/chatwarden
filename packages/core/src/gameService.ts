@@ -989,8 +989,9 @@ export class GameService implements GameRuntime {
         const { store } = this.deps;
         let rows: GameRow[];
         if (has(f, 'subject')) {
-          // The store reads by person; the room and time filters are applied here, over the most the store gives (100, newest first).
-          const mine = store.listGamesBySubject?.(this.deps.aliasesOf(subject as string), scope, LIST_MAX) ?? [];
+          // The store reads by person with the room and time filters, so the limit applies to the games that match (the newest 100 of the person's games are not cut first). A store written before the filter
+          // argument ignores it; the rows are filtered here again, so such a store still answers right within its own newest 100.
+          const mine = store.listGamesBySubject?.(this.deps.aliasesOf(subject as string), scope, LIST_MAX, query) ?? [];
           rows = mine.filter(
             (r) => (query.roomId === undefined || r.roomId === query.roomId) && (query.from === undefined || r.startedAt >= query.from) && (query.to === undefined || r.startedAt <= query.to),
           );

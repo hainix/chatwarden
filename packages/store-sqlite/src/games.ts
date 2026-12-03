@@ -24,10 +24,6 @@ export const GAMES_PURGE_SEATS_SQL = 'DELETE FROM kit_game_seats WHERE game_id I
 export const GAMES_PURGE_SQL = 'DELETE FROM kit_games WHERE keep_until < ?';
 /** Keep one game longer; never shorter. Binds: the time, the id. */
 export const GAME_CITE_SQL = 'UPDATE kit_games SET keep_until = MAX(keep_until, ?) WHERE id = ?';
-/** The games a set of people sat in, newest first. Binds: the set, a limit. */
-export const GAMES_BY_SUBJECT_SQL = `SELECT ${COLUMNS} FROM kit_games WHERE id IN (SELECT game_id FROM kit_game_seats WHERE subject IN ${IN_ARG}) ORDER BY started_at DESC, id DESC LIMIT ?`;
-/** The same, only games whose scope is one of a list. Binds: the set, the scopes, a limit. */
-export const GAMES_BY_SUBJECT_SCOPED_SQL = `SELECT ${COLUMNS} FROM kit_games WHERE id IN (SELECT game_id FROM kit_game_seats WHERE subject IN ${IN_ARG}) AND scope IN ${IN_ARG} ORDER BY started_at DESC, id DESC LIMIT ?`;
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -142,13 +138,30 @@ export function listGames(db: DatabaseSync, q: GameListQuery): GameRow[] {
   return db.prepare(sql).all(...args).map(toGame);
 }
 
-export function listGamesBySubject(db: DatabaseSync, subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number): GameRow[] {
+export function listGamesBySubject(db: DatabaseSync, subject: SubjectId | readonly SubjectId[], scope?: readonly string[] | null, limit?: number, filter?: Pick<GameListQuery, 'roomId' | 'from' | 'to'>): GameRow[] {
   const who = JSON.stringify(typeof subject === 'string' ? [subject] : [...subject]);
-  const rows =
-    scope === undefined || scope === null
-      ? db.prepare(GAMES_BY_SUBJECT_SQL).all(who, gameLimit(limit))
-      : db.prepare(GAMES_BY_SUBJECT_SCOPED_SQL).all(who, JSON.stringify([...scope]), gameLimit(limit));
-  return rows.map(toGame);
+  // Fixed fragments, every value bound: the room and time filters are part of the query, so the limit applies to the games that match.
+  const where: string[] = [`id IN (SELECT game_id FROM kit_game_seats WHERE subject IN ${IN_ARG})`];
+  const args: SQLInputValue[] = [who];
+  if (scope !== undefined && scope !== null) {
+    where.push(`scope IN ${IN_ARG}`);
+    args.push(JSON.stringify([...scope]));
+  }
+  if (filter?.roomId !== undefined) {
+    where.push('room_id = ?');
+    args.push(filter.roomId);
+  }
+  if (filter?.from !== undefined) {
+    where.push('started_at >= ?');
+    args.push(filter.from);
+  }
+  if (filter?.to !== undefined) {
+    where.push('started_at <= ?');
+    args.push(filter.to);
+  }
+  args.push(gameLimit(limit));
+  const sql = `SELECT ${COLUMNS} FROM kit_games WHERE ${where.join(' AND ')} ORDER BY started_at DESC, id DESC LIMIT ?`;
+  return db.prepare(sql).all(...args).map(toGame);
 }
 
 export function purgeGames(db: DatabaseSync, now: number): number {
