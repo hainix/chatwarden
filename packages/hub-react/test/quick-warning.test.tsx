@@ -99,7 +99,7 @@ describe('what a click sends', () => {
     expect(decides(w)[0]?.body).toEqual({
       verdict: 'upheld',
       reason: w.cw.rules.get(RULE)?.title,
-      actions: [{ subject: f.person, kind: 'warning', durationMs: null, rule: RULE, lineIds: expect.any(Array) }],
+      actions: [{ subject: f.person, kind: 'warning', durationMs: null, explain: 'harassment', rule: RULE, lineIds: expect.any(Array) }],
     });
     const lines = ((decides(w)[0]?.body as { actions: Array<{ lineIds: string[] }> }).actions[0] as { lineIds: string[] }).lineIds;
     expect(lines).toHaveLength(2);

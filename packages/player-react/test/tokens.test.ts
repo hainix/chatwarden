@@ -182,8 +182,8 @@ describe('with nothing overridden, every token resolves to what it did before, l
 
   it('covers every colour and every other token', () => {
     expect(colours.length).toBe(13);
-    expect(Object.keys(TOKENS_BEFORE).length).toBe(28);
-    expect(after.size).toBe(28);
+    expect(Object.keys(TOKENS_BEFORE).length).toBe(29); // 28, plus --cw-inset-top (0.4.0)
+    expect(after.size).toBe(29);
   });
 
   it.each(['light', 'dark'] as const)('the %s value of every token is unchanged', (scheme) => {

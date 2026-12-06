@@ -10,8 +10,9 @@ const css = readFileSync(fileURLToPath(new URL('../src/styles.css', import.meta.
 const scrim = /\.cw-player \.cw-scrim \{([^}]*)\}/.exec(css)?.[1] ?? '';
 
 describe('the scrim', () => {
-  it('pads its top by --cw-inset-top, 0 when unset, plus the usual gap', () => {
-    expect(scrim).toMatch(/padding-top:\s*calc\(var\(--cw-inset-top,\s*0px\)\s*\+\s*var\(--cw-space-3/);
+  it('pads its top by --cw-inset-top (its private default is 0px), plus the usual gap', () => {
+    expect(scrim).toMatch(/padding-top:\s*calc\(var\(--cw-inset-top,\s*var\(--cwd-inset-top\)\)\s*\+\s*var\(--cw-space-3/);
+    expect(css).toMatch(/--cwd-inset-top:\s*0px;/);
   });
 
   it('keeps the usual gap on the other three sides', () => {

@@ -77,8 +77,8 @@ describe('migration 26, the term-mode block', () => {
     expect(sql).toContain('match_mode');
     expect(() => db.exec(sql)).toThrow();
     expect(() => openStore({ db })).not.toThrow();
-    // (28 is the one 0.2.2 migration: kit_notices.evidence; 29 is the one 0.3.0 migration; 30 is the one 0.4.0 migration)
-    expect(MIGRATIONS.filter((m) => m.version > 25).map((m) => m.version)).toEqual([26, 27, 28, 29, 30]);
+    // (28 is the one 0.2.2 migration: kit_notices.evidence; 29 is the one 0.3.0 migration; 30 and 31 are the 0.4.0 migrations)
+    expect(MIGRATIONS.filter((m) => m.version > 25).map((m) => m.version)).toEqual([26, 27, 28, 29, 30, 31]);
   });
 });
 

@@ -72,6 +72,7 @@
   /* A dialog is at most this wide (and never wider than the screen), and sits above the game */
   --cwd-dialog-width: 30rem;
   --cwd-layer: 1000;
+  --cwd-inset-top: 0px;
 }
 
 /* The theme prop, or the same attribute on any ancestor, picks one scheme. Without either, the player's setting decides. */
@@ -386,7 +387,7 @@
   place-items: center;
   padding: var(--cw-space-3, var(--cwd-space-3));
   /* A page that keeps a fixed bar above its dialogs (a site header) sets --cw-inset-top to its height, so the top of a tall dialog is never under it. */
-  padding-top: calc(var(--cw-inset-top, 0px) + var(--cw-space-3, var(--cwd-space-3)));
+  padding-top: calc(var(--cw-inset-top, var(--cwd-inset-top)) + var(--cw-space-3, var(--cwd-space-3)));
   background: color-mix(in srgb, var(--cw-shadow-ink, var(--cwd-shadow-ink)) 55%, transparent);
 }
 .cw-player .cw-dialog {

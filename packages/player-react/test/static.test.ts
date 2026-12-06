@@ -201,7 +201,7 @@ describe('the stylesheet is a complete token contract', () => {
   });
 
   // Tokens a rule reads with a fallback and the stylesheet leaves undefined on purpose: the game sets them if it wants.
-  const OPTIONAL = ['--cw-font', '--cw-inset-top'];
+  const OPTIONAL = ['--cw-font'];
 
   it('every var(--cw-*) a rule uses is defined (or is a documented optional one with a fallback)', () => {
     expect(used.filter((u) => !defined.includes(u) && !OPTIONAL.includes(u))).toEqual([]);
@@ -479,7 +479,7 @@ describe('the README documents the token contract', () => {
   it('lists every token under Theming, and no token the stylesheet lacks', () => {
     expect(theming.length).toBeGreaterThan(500);
     const documented = [...theming.matchAll(/^\| `(--cw-[a-z0-9-]+)` \|/gm)].map((m) => m[1] as string);
-    expect(documented.sort()).toEqual([...defined, '--cw-font', '--cw-inset-top'].sort());
+    expect(documented.sort()).toEqual([...defined, '--cw-font'].sort());
   });
 
   it('states each colour token default as written in the stylesheet', () => {
