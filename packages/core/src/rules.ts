@@ -154,8 +154,8 @@ const STANDARD_RULES: readonly CommunityRule[] = [
   },
   {
     number: 6,
-    title: 'No throwing, stalling or ruining games on purpose',
-    text: 'Do not lose on purpose, stall the game or leave a game running just to spoil it for others. Play to finish, or concede.',
+    title: 'No stalling, throwing or abandoning games',
+    text: 'Do not stall, lose on purpose, or leave or stop playing a game while others are still in it. Play to finish, or concede if you need to go.',
   },
   {
     number: 7,
@@ -171,7 +171,7 @@ const STANDARD_RULES: readonly CommunityRule[] = [
 
 /** CR 2 where trash talk is part of the game: the moderator's wording. */
 const RELAXED_CR2: Pick<CommunityRule, 'title' | 'text'> = {
-  title: 'No harassment or threats',
+  title: 'No harassing or threatening other players',
   text: "Trash talk about the game and each other's play is fine. Harassing, threatening or personally attacking someone, again and again, is not.",
 };
 
@@ -183,7 +183,7 @@ const STRICT_CR2_TEXT =
  * The starter Community Rules for a profile flavour: a fresh copy each call, so editing one list changes no other.
  * The numbers and titles are the same in every flavour, so a rule number means the same thing under any profile;
  * only the wording a profile needs differs:
- * - `relaxed`: CR 2 is "No harassment or threats", with trash talk about the game explicitly fine.
+ * - `relaxed`: CR 2 is "No harassing or threatening other players", with trash talk about the game explicitly fine.
  * - `standard`: the original starter set (what {@link STARTER_RULES} holds).
  * - `strict`: CR 2 also covers swearing aimed at a player (CR 3 stays the standard text).
  *

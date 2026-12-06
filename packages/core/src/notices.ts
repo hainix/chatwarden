@@ -2,6 +2,8 @@ import { randomId } from './crypto.js';
 import { safeWarn } from './log.js';
 import { maskSpans } from './mask.js';
 import { isEvidenceKind } from './evidenceKind.js';
+import { isExplanationId } from './explanations.js';
+import type { ExplanationId } from './explanations.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import { parseRuleRef } from './rules.js';
 import type { CommunityRules, RuleRef } from './rules.js';
@@ -85,6 +87,12 @@ export interface PlayerNotice {
    * report outcome and a message. {@link noticeView} reads it; an adopter rendering a notice itself can branch on it.
    */
   evidence?: EvidenceKind;
+  /**
+   * What the player is told happened and what to do next time (0.4.0): an explanation id ({@link NOTICE_EXPLANATIONS}); {@link noticeView} turns it into the
+   * "What happened" and "Next time" lines. Absent on a notice made before 0.4.0, on a message and a report outcome, and when the decision chose none. A stored id
+   * this version does not know is passed on as it is; the view shows nothing for it.
+   */
+  explain?: string;
   /**
    * A signed link to the appeal page for this sanction, when one can be made (appeals on, `appeals.landingUrl` set, the notice a sanction that can still be appealed). Set by
    * `cw.notices.pending` and `cw.notices.record`; absent otherwise. The link is a capability for this one sanction, not a login: do not log it or put it in a shared place.
@@ -199,6 +207,8 @@ export interface SanctionNoticeInput {
   subject: SubjectId;
   /** What the sanction was about (0.2.2); stored with the notice so every surface words it the same. Absent: neutral. */
   evidence?: EvidenceKind;
+  /** The explanation the player reads (0.4.0): an id of {@link NOTICE_EXPLANATIONS}. Absent: none. Any other value is refused. */
+  explain?: ExplanationId;
 }
 
 export interface NoticeServiceDeps {
@@ -284,6 +294,7 @@ export class NoticeService {
     if (!nonEmpty(group.subject)) throw new Error('createForSanction: invalid subject');
     if (group.until !== null && !Number.isFinite(group.until)) throw new Error('createForSanction: invalid end');
     if (group.rule !== null) parseRuleRef(String(group.rule)); // refuses a value the store could not read back
+    if (group.explain !== undefined && !isExplanationId(group.explain)) throw new Error('createForSanction: invalid explanation');
     const excerpt = this.excerptOf(excerptLines);
     const subject = this.subjects.canonical(group.subject);
     return this.insert(
@@ -296,6 +307,7 @@ export class NoticeService {
         refCode: group.refCode,
         excerpt,
         ...(isEvidenceKind(group.evidence) ? { evidence: group.evidence } : {}),
+        ...(group.explain === undefined ? {} : { explain: group.explain }),
       },
       subject,
       opts.notify !== false,
@@ -541,6 +553,7 @@ export class NoticeService {
       createdAt: r.createdAt,
       mustAcknowledge: r.kind === 'warning',
       ...(!message && isEvidenceKind(r.evidence) ? { evidence: r.evidence } : {}),
+      ...(!message && typeof r.explain === 'string' && r.explain !== '' ? { explain: r.explain } : {}),
     };
   }
 

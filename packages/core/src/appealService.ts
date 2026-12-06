@@ -1,3 +1,4 @@
+import { isExplanationId } from './explanations.js';
 import {
   APPEAL_OUTCOMES,
   APPEAL_RATE_ELEVATED,
@@ -549,8 +550,10 @@ export class AppealService {
             now,
             pending,
           );
-          // The replacement is about the same thing as the sanction it lightens: it keeps the original notice's evidence kind.
-          const evidence = store.loadNotice?.(appeal.noticeId)?.evidence;
+          // The replacement is about the same thing as the sanction it lightens: it keeps the original notice's evidence kind and explanation.
+          const original = store.loadNotice?.(appeal.noticeId);
+          const evidence = original?.evidence;
+          const explain = isExplanationId(original?.explain) ? original.explain : undefined;
           notices.createForSanction(
             {
               groupId: written.groupId,
@@ -560,6 +563,7 @@ export class AppealService {
               rule: ruleRefOf(appeal.rule),
               subject: person,
               ...(evidence === undefined ? {} : { evidence }),
+              ...(explain === undefined ? {} : { explain }),
             },
             [],
             { notify: false },

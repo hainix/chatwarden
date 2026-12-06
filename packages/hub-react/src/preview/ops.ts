@@ -1,7 +1,7 @@
 import type { NoticeOp, PlanAction, PlanLine } from '@chatwarden/core/notice-copy';
 import { evidenceOfRule } from '@chatwarden/core';
 import type { EvidenceKind } from '@chatwarden/core';
-import { hasLength, resolveDraft, serverVerdict } from '../decision.js';
+import { explainOf, hasLength, resolveDraft, serverVerdict } from '../decision.js';
 import type { DecisionForm } from '../decision.js';
 import type { SanctionGroupView, SanctionKind } from '../types.js';
 
@@ -35,7 +35,10 @@ function linesInOrder(lineIds: readonly string[], o: { lineOf: (lineId: string) 
  * chosen, a rule cited), the lines the player is shown (`lineOf` answers the server's masked text for a line, or null: a line with no masked text is never shown), and the
  * rename when its rule is chosen. A problem elsewhere in the form never blanks it: it is what the valid part would send. Null while nothing is chosen.
  */
-export function decideOp(form: DecisionForm, o: { target: string; reporter: string; lineOf: (lineId: string) => PlanLine | null; order: readonly string[]; evidence?: EvidenceKind | undefined }): NoticeOp | null {
+export function decideOp(
+  form: DecisionForm,
+  o: { target: string; reporter: string; lineOf: (lineId: string) => PlanLine | null; order: readonly string[]; evidence?: EvidenceKind | undefined; reasonId?: string | null | undefined },
+): NoticeOp | null {
   const dismissal = form.verdict === 'not_a_problem' || form.verdict === 'bad_faith';
   if (form.verdict === null && form.actions.length === 0 && form.rename === null) return null;
   const actions: PlanAction[] = [];
@@ -44,7 +47,9 @@ export function decideOp(form: DecisionForm, o: { target: string; reporter: stri
     const rule = d.rule === 'uncovered' ? 'uncovered' : /^[1-9]\d*$/.test(d.rule) ? Number(d.rule) : null;
     if (choice === null || rule === null) continue;
     const lines = choice.kind === 'note' ? [] : linesInOrder(d.lineIds, o);
-    actions.push({ person: d.person, kind: choice.kind, durationMs: hasLength(choice.kind) ? choice.durationMs : null, rule, lines });
+    // What the player is told happened (0.4.0): the same `explainOf` the request uses, so the panel shows exactly what is sent.
+    const explain = choice.kind === 'note' ? null : explainOf(d, { reasonId: o.reasonId ?? null, target: o.target });
+    actions.push({ person: d.person, kind: choice.kind, durationMs: hasLength(choice.kind) ? choice.durationMs : null, rule, lines, ...(explain === null ? {} : { explain }) });
   }
   const rename = !dismissal && form.rename !== null && /^[1-9]\d*$/.test(form.rename.rule) ? { rule: Number(form.rename.rule) } : null;
   // What the notice is about, as the server will word it: the moderator's own word, else the report's, else the rule's (CR 5 and 6 play, CR 7 name).

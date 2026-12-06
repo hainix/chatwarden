@@ -1,4 +1,4 @@
-import { APPEAL_OUTCOMES, AUTOMATION_CODES, CONDUCT_LEVELS, MAX_SANCTION_DURATION_MS, SANCTION_KIND_ORDER, SANCTION_KINDS } from '@chatwarden/core';
+import { APPEAL_OUTCOMES, AUTOMATION_CODES, CONDUCT_LEVELS, isExplanationId, MAX_SANCTION_DURATION_MS, SANCTION_KIND_ORDER, SANCTION_KINDS } from '@chatwarden/core';
 import type { AppealDecision, AppealOutcome, AutomationCode, ConductLevel, DecisionAction, RuleRef, SanctionKind } from '@chatwarden/core';
 import { parseJson } from '../body.js';
 import { HttpError, ValidationError } from '../errors.js';
@@ -181,6 +181,11 @@ export function parseAction(raw: unknown): DecisionAction {
     const ids = a.lineIds;
     if (!Array.isArray(ids) || ids.length > MAX_LINE_IDS) throw new ValidationError();
     action.lineIds = ids.map((id) => bodyText(id, 64));
+  }
+  // What the player is told happened (0.4.0): an id of NOTICE_EXPLANATIONS, or null for none. A direct sanction sends no notice, so the facade ignores it there.
+  if (has(a, 'explain')) {
+    if (a.explain !== null && !isExplanationId(a.explain)) throw new ValidationError();
+    action.explain = a.explain;
   }
   return action;
 }

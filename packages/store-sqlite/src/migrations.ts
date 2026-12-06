@@ -1029,4 +1029,18 @@ ALTER TABLE kit_reports ADD COLUMN game_id TEXT;
 ALTER TABLE kit_reports ADD COLUMN activity_check TEXT;
 `,
   },
+  {
+    // Release 0.4.0, second migration: 30 already reached an adopter's production database in a pre-release (0.4.0-pre.0), so the notice explanation gets a version
+    // of its own instead of a block in 30. Additive: no row is touched and no table is rebuilt.
+    //
+    // Block 1 (notice explanation): `kit_notices.explain` is the id of what the player is told happened and what to do next time ('afk', 'harassment', ...; the
+    //   closed list is core's NOTICE_EXPLANATIONS, so a later id needs no migration and there is no CHECK). NULL on every existing notice, on a report outcome and
+    //   a message, and when the decision chose none. It holds no text and no identifier of its own; the table is still claimed by the notices category of the
+    //   privacy registry.
+    version: 31,
+    sql: `
+-- Block 1 (notice explanation)
+ALTER TABLE kit_notices ADD COLUMN explain TEXT;
+`,
+  },
 ];

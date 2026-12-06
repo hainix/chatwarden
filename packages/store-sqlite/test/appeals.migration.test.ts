@@ -175,11 +175,11 @@ describe('migration 22: appeals, blocked names, four notice kinds', () => {
     const store = openStore({ db });
     expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
     // (migration 26 adds the erasure epoch row to kit_meta)
-    expect(snapshot(db)).toEqual({ ...(before as object), notices: (before as { notices: Array<Record<string, unknown>> }).notices.map((r) => ({ ...r, evidence: null })), meta: [{ key: 'erasure_epoch', value: '0' }], outcomes: (before as { outcomes: Array<Record<string, unknown>> }).outcomes.map((r) => ({ ...r, corrective: 0, ai_rule: null, ai_severity: null, ai_confidence: null, decided_by: null, source: 'human' })) });
+    expect(snapshot(db)).toEqual({ ...(before as object), notices: (before as { notices: Array<Record<string, unknown>> }).notices.map((r) => ({ ...r, evidence: null, explain: null })), meta: [{ key: 'erasure_epoch', value: '0' }], outcomes: (before as { outcomes: Array<Record<string, unknown>> }).outcomes.map((r) => ({ ...r, corrective: 0, ai_rule: null, ai_severity: null, ai_confidence: null, decided_by: null, source: 'human' })) });
     // the live schema survives the rebuild: the same columns (names, types, nullability, defaults, primary key) and the same three indexes, byte for byte
-    // (migration 28 appends the nullable evidence column to the notices; everything before it is unchanged)
+    // (migration 28 appends the nullable evidence column to the notices and migration 31 the explain column; everything before them is unchanged)
     expect(columnInfo(db, 'kit_notices').slice(0, noticeCols.length)).toEqual(noticeCols);
-    expect(columns(db, 'kit_notices').slice(noticeCols.length)).toEqual(['evidence']);
+    expect(columns(db, 'kit_notices').slice(noticeCols.length)).toEqual(['evidence', 'explain']);
     expect(indexSql(db, 'kit_notices')).toEqual(noticeIdx);
     expect(names(db, 'index').filter((i) => i.startsWith('kit_notices'))).toEqual(NOTICE_INDEXES);
     // (kit_links, kit_ai_noauto, kit_ai_acting, kit_ai_actions and kit_filter_hits, kit_erasures and kit_legal_holds come from later migrations)
@@ -307,7 +307,7 @@ describe('migration 22: appeals, blocked names, four notice kinds', () => {
     const store = openStore({ db });
     expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
     // (migration 28 adds the nullable evidence column: old rows read null, nothing else moves)
-    expect(dump(db, 'kit_notices', 'rowid')).toEqual((before as Array<Record<string, unknown>>).map((r) => ({ ...r, evidence: null })));
+    expect(dump(db, 'kit_notices', 'rowid')).toEqual((before as Array<Record<string, unknown>>).map((r) => ({ ...r, evidence: null, explain: null })));
   });
 
   it('is idempotent on a file: reopening twice leaves the same schema and rows', () => {

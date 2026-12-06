@@ -73,6 +73,8 @@ function noticeOf(raw: unknown): PlayerNotice | null {
     mustAcknowledge: raw.mustAcknowledge === true,
     // What the notice is about (0.2.2): kept only when it is one of the three kinds, so a value this version does not know reads as neutral.
     ...(raw.evidence === 'chat' || raw.evidence === 'play' || raw.evidence === 'name' ? { evidence: raw.evidence } : {}),
+    // What the player is told happened (0.4.0): an explanation id, kept as text (the view shows nothing for an id this version does not know).
+    ...(text(raw.explain) && raw.explain !== '' && raw.explain.length <= 64 ? { explain: raw.explain } : {}),
   };
 }
 

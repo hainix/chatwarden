@@ -127,7 +127,12 @@ const wordsOfT = new WeakMap<PlayerT, NoticeWords>();
 function wordsOf(t: PlayerT): NoticeWords {
   let words = wordsOfT.get(t);
   if (words === undefined) {
-    words = Object.fromEntries(WORD_KEYS.map((key) => [key, t(key)])) as NoticeWords;
+    // A key the catalog does not have is left out (its `t` gives the key back): the view then reads English for the old words, and shows no explanation line at all for
+    // the explanation words, so a translation that predates them never shows a raw key or English mixed into its language.
+    words = Object.fromEntries(WORD_KEYS.flatMap((key) => {
+      const text = t(key);
+      return text === key ? [] : [[key, text]];
+    })) as unknown as NoticeWords;
     wordsOfT.set(t, words);
   }
   return words;
@@ -151,6 +156,30 @@ export function Facts({ ui, notice, record = false }: { ui: Ui; notice: PlayerNo
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * What happened, and what to do next time (0.4.0): the notice's explanation as two short labelled lines, a group named by its first label. Nothing when the notice has
+ * none. `record` ("My record", a history) leaves out the "next time" line. `id` names its label: the caller derives it from an id it already has, so a notice
+ * with no explanation renders exactly as before (no new hook, no shifted ids).
+ */
+export function Explain({ ui, notice, id, record = false }: { ui: Ui; notice: PlayerNotice; id: string; record?: boolean }) {
+  const { what, next, whatLabel, nextLabel } = viewOf(ui, notice);
+  if (what === null) return null;
+  return (
+    <div className="cw-explain" role="group" aria-labelledby={id}>
+      <p id={id} className="cw-explain-label">
+        {whatLabel}
+      </p>
+      <p className="cw-explain-text">{what}</p>
+      {!record && next !== null && (
+        <>
+          <p className="cw-explain-label">{nextLabel}</p>
+          <p className="cw-explain-text">{next}</p>
+        </>
+      )}
+    </div>
   );
 }
 

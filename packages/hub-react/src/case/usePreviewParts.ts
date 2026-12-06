@@ -17,6 +17,8 @@ export interface CasePreviewParts {
   order: readonly string[];
   /** What the report is about (0.2.2): `chat`, `play` or `name`; absent is neutral. The panel words the notice for it. */
   evidence: 'chat' | 'play' | 'name' | undefined;
+  /** The reason the report was filed under (0.4.0): the default of what the player is told happened. Null for none. */
+  reasonId: string | null;
 }
 
 /**
@@ -47,5 +49,6 @@ export function usePreviewParts(report: ReportDetail['report'] | undefined): Cas
     },
     ...previewLines(report),
     evidence: report?.evidenceKind,
+    reasonId: report?.reportedReason ?? null,
   };
 }

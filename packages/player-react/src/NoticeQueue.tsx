@@ -9,7 +9,7 @@ import { toPlayerError } from './client.js';
 import type { PlayerClient, PlayerError } from './client.js';
 import { Dialog } from './Dialog.js';
 import { usePlayerData } from './hooks.js';
-import { AppealLink, Card, errorText, Facts, Lines, Portal, Root, useUi, viewOf } from './ui.js';
+import { AppealLink, Card, errorText, Explain, Facts, Lines, Portal, Root, useUi, viewOf } from './ui.js';
 import type { DialogHostProps, PlayerUiProps, Ui } from './ui.js';
 
 export interface NoticeQueueProps extends PlayerUiProps, DialogHostProps {
@@ -223,6 +223,7 @@ function NoticeCard({
         </h2>
       </div>
       <p className="cw-body">{view.body}</p>
+      <Explain ui={ui} notice={notice} id={`${linesId}-explain`} />
       <Facts ui={ui} notice={notice} />
       {view.refHint !== null && <p className="cw-hint">{view.refHint}</p>}
       <Lines ui={ui} notice={notice} id={linesId} />

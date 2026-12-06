@@ -22,9 +22,9 @@ describe('types: the plan input and context carry no moderator-only field', () =
     expectTypeOf<Extract<KeysDeep<PlanLine>, Forbidden>>().toEqualTypeOf<never>();
   });
 
-  it('a line is only text and day; an action is a person, a kind, a length, a rule and lines', () => {
+  it('a line is only text and day; an action is a person, a kind, a length, a rule, lines and the explanation the player reads (0.4.0)', () => {
     expectTypeOf<keyof PlanLine>().toEqualTypeOf<'text' | 'day'>();
-    expectTypeOf<keyof PlanAction>().toEqualTypeOf<'person' | 'kind' | 'durationMs' | 'rule' | 'lines'>();
+    expectTypeOf<keyof PlanAction>().toEqualTypeOf<'person' | 'kind' | 'durationMs' | 'rule' | 'lines' | 'explain'>();
   });
 
   it('the decide op has exactly the documented fields', () => {

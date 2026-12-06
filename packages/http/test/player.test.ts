@@ -193,8 +193,8 @@ describe('GET /notices and GET /record', () => {
     expect(res.status).toBe(200);
     expect(Object.keys(body(res))).toEqual(['notices']);
     const [n] = body(res).notices as Array<{ excerpt: Array<Record<string, unknown>> }>;
-    // (0.2.2: a sanction notice also says what it is about, `evidence`; a report outcome and a timeout have none, below)
-    expect(Object.keys(n as object).sort()).toEqual([...NOTICE_KEYS, 'evidence'].sort());
+    // (0.2.2: a sanction notice also says what it is about, `evidence`; 0.4.0: and what happened, `explain`; a report outcome and a timeout have neither, below)
+    expect(Object.keys(n as object).sort()).toEqual([...NOTICE_KEYS, 'evidence', 'explain'].sort());
     expect(n).toMatchObject({ kind: 'warning', rule: 2, until: null, mustAcknowledge: true });
     // passed through as-is
     expect(body(res).notices).toEqual(cw.notices.pending(ALICE));

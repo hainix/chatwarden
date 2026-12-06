@@ -1,5 +1,5 @@
-import { LADDER_TABLE, evidenceOfRule } from '@chatwarden/core';
-import type { EvidenceKind, LadderRow } from '@chatwarden/core';
+import { LADDER_TABLE, defaultExplanation, evidenceOfRule, isExplanationId } from '@chatwarden/core';
+import type { EvidenceKind, ExplanationId, LadderRow } from '@chatwarden/core';
 import type { HubParams, HubText } from './i18n.js';
 import { MAX_LENGTH_MS, resolveLength } from './policy/length.js';
 import type { LengthUnit } from './policy/length.js';
@@ -125,6 +125,28 @@ export interface Draft {
   rule: string;
   gapNote: string;
   lineIds: string[];
+  /**
+   * What the player is told happened (0.4.0): absent while the moderator has not chosen (the default for this person follows the report's reason, see {@link explainOf}),
+   * `''` for none (the rule only), else an id of `NOTICE_EXPLANATIONS`.
+   */
+  explain?: string;
+}
+
+/** What {@link explainOf} needs to know about the report: the reason it was filed under (`reportedReason`) and the person it is about. */
+export interface ExplainContext {
+  reasonId: string | null;
+  target: string;
+}
+
+/**
+ * The explanation an action sends, exactly as "What the player sees" shows it: the moderator's choice (`''` is none, an unknown id is none), else the default for this person
+ * (`defaultExplanation`: the report's reason for the person reported, the false-report line for anyone else under CR 8). The hub has no reasons list of its own, so an old
+ * reason id reads as the reason it stands for, as on a server whose list does not define that id itself.
+ */
+export function explainOf(d: Pick<Draft, 'person' | 'rule' | 'explain'>, ctx: ExplainContext): ExplanationId | null {
+  if (d.explain !== undefined) return isExplanationId(d.explain) ? d.explain : null;
+  const rule = /^[1-9]\d*$/.test(d.rule) ? Number(d.rule) : 'uncovered';
+  return defaultExplanation([], { reasonId: ctx.reasonId, isTarget: d.person === ctx.target, rule });
 }
 
 export type UiVerdict = 'fair' | 'not_a_problem' | 'bad_faith';
@@ -189,7 +211,7 @@ const isPlainDismissal = (form: DecisionForm): boolean => form.verdict === 'not_
  * The body for `POST /reports/:id/decide`. Call it on a form that has passed {@link validate}. A plain dismissal with a blank reason
  * sends no `reason` at all (the kit stores its standard one); a typed reason is sent as written.
  */
-export function toInput(form: DecisionForm, evidence?: EvidenceKind): DecideInput {
+export function toInput(form: DecisionForm, evidence?: EvidenceKind, explain?: ExplainContext): DecideInput {
   const actions = form.actions.map((d): DecisionAction => {
     const choice = resolveDraft(d) as Choice;
     const uncovered = d.rule === 'uncovered';
@@ -199,6 +221,8 @@ export function toInput(form: DecisionForm, evidence?: EvidenceKind): DecideInpu
     // report about play or a name attaches none unless the moderator asks (a hub of 0.2.1 sent its default lines and that is what the server now tolerates).
     const kind = form.evidenceKind ?? evidence ?? (uncovered ? undefined : evidenceOfRule(Number(d.rule)));
     if (choice.kind !== 'note' && d.lineIds.length > 0 && kind !== 'play' && kind !== 'name') action.lineIds = [...d.lineIds];
+    // What the player is told happened (0.4.0): always the one the preview showed, `null` included, so the server never picks a different default. A note tells nobody anything.
+    if (explain !== undefined && choice.kind !== 'note') action.explain = explainOf(d, explain);
     return action;
   });
   const reason = form.reason.trim();

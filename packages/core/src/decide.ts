@@ -14,6 +14,8 @@ import { isNonPersonReporter } from './privacy.js';
 import { isEvidenceKind } from './evidenceKind.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import { evidenceKindOf } from './reporting.js';
+import { defaultExplanation, isExplanationId } from './explanations.js';
+import type { ExplanationId } from './explanations.js';
 import type { ReportReason } from './reporting.js';
 import type { AiOutcomeInsert, Clock, ConductLevel, Logger, ReportExcerptLine, ReportRecord, SanctionKind, SanctionRow, Source, Store, SubjectId } from './types.js';
 
@@ -65,6 +67,12 @@ export interface DecisionAction {
    * or a `name` they are stored and shown under the neutral heading, and the notice still says what it is about (0.2.2; a 0.2.1 hub attaches its default lines to every decision).
    */
   lineIds?: string[];
+  /**
+   * What the player is told happened and what to do next time (0.4.0): an id of `NOTICE_EXPLANATIONS`, or `null` for none. Optional: the person reported gets the
+   * explanation of the report's reason, anyone else gets the false-report line under CR 8 and otherwise none (`defaultExplanation`). Any other value is refused. Not part of the
+   * idempotency key (it words the notice, like `evidenceKind`); a note sends no notice, so it is ignored there.
+   */
+  explain?: string | null;
 }
 
 export interface DecisionInput {
@@ -235,6 +243,8 @@ interface NormalAction {
   gapNote: string | undefined;
   includeIp: boolean;
   lineIds: string[];
+  /** The moderator's explanation: `undefined` is not given (the default is worked out in the plan), `null` is none. Not part of the key. */
+  explain: ExplanationId | null | undefined;
 }
 
 interface Normal {
@@ -322,6 +332,8 @@ function normalize(subjects: SubjectIndex, input: DecisionInput): Normal {
       if (!Array.isArray(a.lineIds) || a.lineIds.some((id) => typeof id !== 'string')) return bad();
       lineIds = [...new Set(a.lineIds)].sort(byText);
     }
+    const explain: unknown = (a as { explain?: unknown }).explain;
+    if (explain !== undefined && explain !== null && !isExplanationId(explain)) return bad();
     return {
       subject: subjects.canonical(a.subject),
       kind: a.kind,
@@ -330,6 +342,7 @@ function normalize(subjects: SubjectIndex, input: DecisionInput): Normal {
       gapNote: a.gapNote === undefined ? undefined : a.gapNote.trim(),
       includeIp: a.includeIp === true,
       lineIds,
+      explain: explain as ExplanationId | null | undefined,
     };
   });
   // A `noted` decision needs at least one action, and every action must be a `note`.
@@ -394,6 +407,8 @@ interface Planned {
   lines: ReportExcerptLine[];
   /** What the sanction is about, for its notice; undefined is neutral. */
   evidence: EvidenceKind | undefined;
+  /** What the player is told happened (the moderator's choice or the default); null is none. */
+  explain: ExplanationId | null;
 }
 
 const lineIsSound = (l: ReportExcerptLine): boolean =>
@@ -522,7 +537,9 @@ export class DecisionService {
       const evidence = norm.evidenceKind === undefined ? evidenceKindOf(this.reasons(), report.reportedReason, a.rule) : (norm.evidenceKind ?? undefined);
       const lines = a.lineIds.length === 0 ? [] : ownLines(report, a.subject, a.lineIds, this.subjects);
       if (!lines.every(lineIsSound)) return bad();
-      return { action: a, lines, evidence };
+      // What the player is told happened: the moderator's choice, else the default for this person (the report's reason for the person reported).
+      const explain = a.explain === undefined ? defaultExplanation(this.reasons(), { reasonId: report.reportedReason, isTarget: a.subject === target, rule: a.rule }) : a.explain;
+      return { action: a, lines, evidence, explain };
     });
   }
 
@@ -562,7 +579,7 @@ export class DecisionService {
       const applied: AppliedGroup[] = [];
       const rows: SanctionRow[] = [];
       const told = new Set<SubjectId>();
-      for (const { action: a, lines, evidence } of plan) {
+      for (const { action: a, lines, evidence, explain } of plan) {
         // No index here: the rows reach it only after the transaction has committed.
         const written = writeSanction(this.store, this.subjects, this.sanctionInput(norm, a, report.roomId, report.id), now, pending);
         // A note is on the record and tells the player nothing: no notice, so nobody to announce to either.
@@ -578,6 +595,7 @@ export class DecisionService {
                   rule: a.rule,
                   subject: a.subject,
                   ...(evidence === undefined ? {} : { evidence }),
+                  ...(explain === null ? {} : { explain }),
                 },
                 lines,
                 { notify: false },

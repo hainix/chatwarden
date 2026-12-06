@@ -44,7 +44,7 @@ describe('the Moxgate repro: an AFK report in the full editor', () => {
     await user.click(within(panel()).getByRole('button', { name: 'Change' }));
     const action = within(panel()).getByRole('group', { name: 'Action 1' });
     expect(within(action).queryByRole('group', { name: 'Show the player these lines' })).toBeNull();
-    expect(within(action).getByText('Nothing from the chat is shown. The player sees the rule only.')).toBeInTheDocument();
+    expect(within(action).getByText('Nothing from the chat is shown.')).toBeInTheDocument();
     expect(within(action).getByRole('button', { name: 'Add a line' })).toBeInTheDocument();
     await decideFair(user);
     const [sent] = decides(w);

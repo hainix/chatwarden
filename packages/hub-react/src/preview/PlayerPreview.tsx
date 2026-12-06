@@ -48,6 +48,18 @@ function NoticeBlock({ notice, view, appeals }: { notice: PlayerNotice; view: No
         <h4 className="cw-pv-title">{view.title}</h4>
       </div>
       <p className="cw-pv-body">{view.body}</p>
+      {view.what !== null && (
+        <div className="cw-pv-explain">
+          <p className="cw-pv-explain-label">{view.whatLabel}</p>
+          <p>{view.what}</p>
+          {view.next !== null && (
+            <>
+              <p className="cw-pv-explain-label">{view.nextLabel}</p>
+              <p>{view.next}</p>
+            </>
+          )}
+        </div>
+      )}
       {view.facts.length > 0 && (
         <dl className="cw-pv-facts">
           {view.facts.map((f) => (

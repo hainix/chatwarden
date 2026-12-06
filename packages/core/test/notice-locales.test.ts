@@ -17,7 +17,7 @@ describe('the word sets', () => {
     const notice = Object.keys(NOTICE_WORDS);
     const appeal = Object.keys(APPEAL_WORDS);
     expect(notice.filter((k) => appeal.includes(k))).toEqual([]);
-    expect(notice).toHaveLength(43);
+    expect(notice).toHaveLength(69); // 43, plus 26 explanation words (0.4.0)
     expect(appeal).toHaveLength(50);
     expect(Object.keys(noticeWordsFor('en').words).sort()).toEqual([...notice, ...appeal].sort());
   });
