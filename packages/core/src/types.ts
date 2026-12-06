@@ -1429,6 +1429,11 @@ export interface NoticeRow {
    * and when the decision had no kind (neutral). A store keeps it as given; an unknown stored value reads as absent.
    */
   evidence?: EvidenceKind;
+  /**
+   * The explanation id the player reads (0.4.0, see `NOTICE_EXPLANATIONS`): what happened and what to do next time. Absent for a notice made before then, for a report
+   * outcome and a message, and when the decision chose none. A store keeps it as given (any non-empty text, so a newer id survives an older reader).
+   */
+  explain?: string;
 }
 
 // ---------------------------------------------------------------------------

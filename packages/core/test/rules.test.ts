@@ -201,7 +201,7 @@ describe('STARTER_RULES', () => {
       [3, 'No sexual content'],
       [4, 'No spam, flooding or advertising'],
       [5, 'No cheating or exploiting'],
-      [6, 'No throwing, stalling or ruining games on purpose'],
+      [6, 'No stalling, throwing or abandoning games'],
       [7, 'No offensive names'],
       [8, 'No false reports'],
     ]);
@@ -240,7 +240,7 @@ describe('STARTER_RULES', () => {
 
   it('is label-able through the registry', () => {
     expect(defineRules(STARTER_RULES).label(6)).toBe(
-      'Community Rule 6: No throwing, stalling or ruining games on purpose',
+      'Community Rule 6: No stalling, throwing or abandoning games',
     );
   });
 });
@@ -280,7 +280,7 @@ describe('starterRules(flavour)', () => {
   it('relaxed CR 2 is the moderator text, verbatim', () => {
     expect(starterRules('relaxed')[1]).toEqual({
       number: 2,
-      title: 'No harassment or threats',
+      title: 'No harassing or threatening other players',
       text: "Trash talk about the game and each other's play is fine. Harassing, threatening or personally attacking someone, again and again, is not.",
     });
   });

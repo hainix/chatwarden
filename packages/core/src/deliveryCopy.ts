@@ -5,6 +5,7 @@
 import type { AppealReasonCode } from './appeals.js';
 import { APPEAL_WORDS } from './appealWords.js';
 import { isEvidenceKind } from './evidenceKind.js';
+import { isExplanationId } from './explanations.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import { bodyKey, durationText, fillWords, isSanction, NOTICE_WORDS, titleKey, untilText, WARNING_DAYS } from './noticeCopy.js';
 import type { RuleRef } from './rules.js';
@@ -19,8 +20,9 @@ export interface DeliveryContentInput {
   /**
    * The sanction notice (kind 'sanction'), or the appeal outcome notice (kind appeal_upheld | appeal_reduced | appeal_revoked). Only these fields are read: never a line of the player.
    * `evidence` (0.2.2) is what the decision was about (`chat`, `play` or `name`): the body says it the way the notice does. Absent reads the neutral body.
+   * `explain` (0.4.0) is the notice's explanation id: a sanction says what happened and what to do next time in the words' own lines (none when the words lack them).
    */
-  notice: { kind: NoticeKind; rule: RuleRef | null; ruleLabel: string | null; until: number | null; refCode: string | null; createdAt: number; evidence?: EvidenceKind | undefined };
+  notice: { kind: NoticeKind; rule: RuleRef | null; ruleLabel: string | null; until: number | null; refCode: string | null; createdAt: number; evidence?: EvidenceKind | undefined; explain?: string | undefined };
   outcome?: { status: 'upheld' | 'reduced' | 'revoked'; reason: AppealReasonCode };
   /** appeal_outcome: the sanction as it stands now (null when lifted). */
   standing?: { kind: SanctionKind; until: number | null } | null;
@@ -101,12 +103,24 @@ export function buildDeliveryContent(i: DeliveryContentInput): { subject: string
   // The variant written for the decision's kind; a catalog that predates it (a game's own translation) reads its own neutral body, never English mixed into its language.
   const variant = bodyKey(n.kind, isEvidenceKind(n.evidence) ? n.evidence : undefined);
   const body = Object.hasOwn(i.words, variant) ? word(variant) : word(bodyKey(n.kind));
+  // What happened and what to do next time (0.4.0): only on a sanction, only for a known id, only in lines the words have (never English mixed into another language).
+  const own = (key: string): string | null => {
+    const v = Object.hasOwn(i.words, key) ? i.words[key] : undefined;
+    return typeof v === 'string' && v.trim() !== '' ? v : null;
+  };
+  const explainLines: string[] = [];
+  if (!isOutcome && isSanction(n.kind) && isExplanationId(n.explain)) {
+    const what = own(`player.notice.what.${n.explain}`);
+    const next = what === null ? null : own(`player.notice.next.${n.explain}`);
+    if (what !== null) explainLines.push(`${word('player.notice.whatLabel')}: ${what}`);
+    if (next !== null) explainLines.push(`${word('player.notice.nextLabel')}: ${next}`);
+  }
   const hint = word(isOutcome ? 'delivery.outcomeHint' : 'delivery.appealHint');
   const linkText = word(isOutcome ? 'delivery.outcomeLink' : 'delivery.appealLink');
   const times = word('delivery.times');
   const footer = word('delivery.footer');
 
-  const blocks: string[][] = [[title, body], facts, outcomeLines, url === null ? [] : [hint, url], [times, footer]];
+  const blocks: string[][] = [[title, body], explainLines, facts, outcomeLines, url === null ? [] : [hint, url], [times, footer]];
   const text = blocks
     .filter((b) => b.length > 0)
     .map((b) => b.join('\n'))
@@ -120,6 +134,7 @@ export function buildDeliveryContent(i: DeliveryContentInput): { subject: string
   const html =
     `<!doctype html><html lang="${e(locale)}"><head><meta charset="utf-8"><title>${e(subject)}</title></head><body>` +
     `<h1>${e(title)}</h1><p>${e(body)}</p>` +
+    explainLines.map((l) => `<p>${e(l)}</p>`).join('') +
     list(facts) +
     outcomeLines.map((l) => `<p>${e(l)}</p>`).join('') +
     (url === null ? '' : `<p>${e(hint)}</p><p><a href="${e(url)}">${e(linkText)}</a></p>`) +

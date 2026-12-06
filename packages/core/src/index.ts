@@ -411,6 +411,8 @@ export type {
   PlayerNotice,
   SanctionNoticeInput,
 } from './notices.js';
+export { NOTICE_EXPLANATIONS, defaultExplanation, isExplanationId } from './explanations.js';
+export type { ExplanationId } from './explanations.js';
 export type { NoticeDelivery, NoticeDeliveryOptions } from './delivery.js';
 export { KIT_EVENT_TYPES } from './events.js';
 export type { InsightsDigest, KitEvent, KitEventOf, KitListener, StaffRef, Subscribe } from './events.js';

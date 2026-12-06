@@ -350,7 +350,7 @@ describe('the pre-filled bar', () => {
     expect(decides(w)[0]!.body).toEqual({
       verdict: 'upheld',
       reason: 'Straight through.',
-      actions: [{ subject: f.person, kind: 'chat', durationMs: DAY, rule: HARASSMENT_RULE, lineIds: [f.lineIds[1], f.lineIds[3]] }],
+      actions: [{ subject: f.person, kind: 'chat', durationMs: DAY, explain: 'harassment', rule: HARASSMENT_RULE, lineIds: [f.lineIds[1], f.lineIds[3]] }],
     });
   });
 

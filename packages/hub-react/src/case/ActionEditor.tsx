@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import type { EvidenceKind } from '@chatwarden/core';
 import { useHub } from '../context.js';
 import { useScopedLimits } from '../features.js';
-import { CUSTOM_KINDS, GAP_NOTE_MAX, LINES_MAX, choiceKey, hasLength, needsBanPermission, resolveDraft } from '../decision.js';
+import { NOTICE_EXPLANATIONS } from '@chatwarden/core';
+import { CUSTOM_KINDS, GAP_NOTE_MAX, LINES_MAX, choiceKey, explainOf, hasLength, needsBanPermission, resolveDraft } from '../decision.js';
 import type { ActionProblems, Choice, Draft } from '../decision.js';
 import type { ExcerptLine, ReportPerson } from '../excerpt.js';
 import { personName } from '../excerpt.js';
@@ -16,6 +17,7 @@ import { Card, Tag } from '../ui.js';
 import { useCase } from './CaseContext.js';
 import { Masked } from './Transcript.js';
 import type { Problem } from '../decision.js';
+import type { HubText } from '../i18n.js';
 
 // One action of the decision, as the full editor: who, what, under which rule, and which of their lines the player sees. This is
 // what "Change" opens; the compact summary of an action lives in the decision bar.
@@ -76,6 +78,8 @@ export interface ActionProps {
   lines: readonly ExcerptLine[];
   /** What the report is about (0.2.2). Anything but chat keeps the lines behind "Add a line"; for play and name adding one says the decision is about chat (`onShowChat`). */
   evidence?: EvidenceKind | undefined;
+  /** The reason the report was filed under (0.4.0): what the player is told happened follows it until the moderator picks another. */
+  reasonId?: string | null | undefined;
   onShowChat?: (() => void) | undefined;
   problems: ActionProblems | undefined;
   onChange: (patch: Partial<Draft>) => void;
@@ -113,7 +117,7 @@ export function ActionTitle({ draft }: { draft: Draft }) {
 
 /** One action: who, what, under which rule, and which of their lines the player sees. */
 export function ActionCard(props: ActionProps) {
-  const { n, base, draft, people, target, dismissal, rules, choices, lengths, canPermanent, lines, evidence, onShowChat, problems, onChange, onToggleLine, onRemove } = props;
+  const { n, base, draft, people, target, dismissal, rules, choices, lengths, canPermanent, lines, evidence, reasonId, onShowChat, problems, onChange, onToggleLine, onRemove } = props;
   const [asked, setAsked] = useState(false);
   const { t, locale } = useHub();
   const { reveal } = useCase();
@@ -204,6 +208,20 @@ export function ActionCard(props: ActionProps) {
           )}
         </Field>
       </div>
+      {showLines && (
+        <Field id={idOf('explain')} label={t('hub.decide.action.explain')} hint={t('hub.decide.action.explain.hint')}>
+          {(a) => (
+            <select {...a} value={explainOf(draft, { reasonId: reasonId ?? null, target }) ?? ''} onChange={(e) => onChange({ explain: e.target.value })}>
+              {NOTICE_EXPLANATIONS.map((id) => (
+                <option key={id} value={id}>
+                  {t(`hub.decide.action.explain.${id}` as HubText)}
+                </option>
+              ))}
+              <option value="">{t('hub.decide.action.explain.none')}</option>
+            </select>
+          )}
+        </Field>
+      )}
       {draft.rule === 'uncovered' && (
         <Field
           id={idOf('gap')}

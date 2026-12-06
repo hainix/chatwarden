@@ -51,9 +51,9 @@ const game = (id: string, over: Partial<GameRow> = {}): GameRow => ({
 });
 
 describe('migration 30: kit_games and kit_game_seats', () => {
-  it('is the release 0.4.0 migration, the only one after 29, and the versions run 1..N without a gap', () => {
+  it('is the release 0.4.0 migration (31, the notice explanation, follows it in the same release), and the versions run 1..N without a gap', () => {
     expect(M30).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 29).map((m) => m.version)).toEqual([30]);
+    expect(MIGRATIONS.filter((m) => m.version > 29).map((m) => m.version)).toEqual([30, 31]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M30?.sql ?? '').toMatch(/-- Block 1 \(game records\)/);
     expect(M30?.sql ?? '').toMatch(/-- Block 2 \(reports carry the game\)/);
@@ -108,7 +108,7 @@ describe('migration 30: kit_games and kit_game_seats', () => {
     expect(tablesBefore).not.toContain('kit_games');
     expect(tablesBefore).not.toContain('kit_game_seats');
     const store = openStore({ db });
-    expect(store.schemaVersion()).toBe(30);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_games').get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT COUNT(*) AS n FROM kit_game_seats').get()).toEqual({ n: 0 });
     expect(store.insertGame?.(game('g1'))).toBe(true);
@@ -124,7 +124,7 @@ describe('migration 30: kit_games and kit_game_seats', () => {
     expect(openStore({ db, migrations: UP_TO_29 }).schemaVersion()).toBe(29);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name IN ('kit_games', 'kit_game_seats')").all()).toEqual([]);
     expect(columns(db, 'kit_reports').map((c) => c.name)).not.toContain('game_id');
-    expect(openStore({ db }).schemaVersion()).toBe(30);
+    expect(openStore({ db }).schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
   });
 });
 
@@ -177,12 +177,13 @@ describe('migration 30: activity tracking (task 4)', () => {
     expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_games'").get()?.sql)).toMatch(/activity\s+INTEGER NOT NULL DEFAULT 0/);
   });
 
-  it('kit_reports.activity_check is a nullable TEXT column with no default and no CHECK, in migration 30 itself (no 31)', () => {
+  it('kit_reports.activity_check is a nullable TEXT column with no default and no CHECK, in migration 30 itself (31 touches only kit_notices)', () => {
     const db = memDb();
     const store = openStore({ db });
     expect(columns(db, 'kit_reports').find((c) => c.name === 'activity_check')).toEqual({ name: 'activity_check', type: 'TEXT', notnull: 0, pk: 0 });
     expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_reports'").get()?.sql)).not.toMatch(/activity_check[^,]*(CHECK|DEFAULT)/i);
-    expect(store.schemaVersion()).toBe(30);
+    expect(MIGRATIONS.find((m) => m.version === 31)?.sql ?? '').not.toMatch(/kit_reports/);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.at(-1)?.version);
   });
 
   it('a version 29 database with reports upgrades: every row is untouched and activity_check is NULL', () => {

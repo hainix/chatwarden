@@ -16,7 +16,7 @@ const notice = (over: Partial<PlayerNotice> = {}): PlayerNotice => ({
   id: 'n1',
   kind: 'warning',
   rule: 6,
-  ruleLabel: 'Community Rule 6: No throwing, stalling or ruining games on purpose',
+  ruleLabel: 'Community Rule 6: No stalling, throwing or abandoning games',
   until: null,
   refCode: 'M-ABCDE',
   excerpt: [],
@@ -166,10 +166,20 @@ describe('starter rules (P9)', () => {
       expect(rules(f)[4]?.text).toMatch(/invites|pings/);
     }
   });
-  it('CR 2 covers chat, play and names in standard and strict; relaxed stays as it was', () => {
+  it('CR 2 covers chat, play and names in standard and strict; relaxed keeps its harassment-and-threats meaning', () => {
     for (const f of ['standard', 'strict'] as const) expect(rules(f)[2]?.text).toMatch(/in chat, in how you play or in your name/);
-    expect(rules('relaxed')[2]?.title).toBe('No harassment or threats');
+    expect(rules('relaxed')[2]?.title).toBe('No harassing or threatening other players');
     expect(rules('relaxed')[2]?.text).not.toMatch(/in chat/);
+  });
+  it('0.4.0: the titles read as a whole thought on their own, since a notice shows the title as its citation', () => {
+    // Moxgate mod feedback: "No harassing or threatening other players" read as cut off, and "on purpose" told a player who lost connection they had thrown the game.
+    for (const f of ['relaxed', 'standard', 'strict'] as const) {
+      expect(rules(f)[6]?.title).toBe('No stalling, throwing or abandoning games');
+      expect(rules(f)[6]?.title).not.toMatch(/on purpose/);
+      expect(rules(f)[6]?.text).toMatch(/stop playing/);
+      expect(rules(f)[6]?.text).toMatch(/concede/);
+    }
+    expect(rules('relaxed')[2]?.title).toMatch(/players$/);
   });
   it('CR 1 keeps its words', () => {
     expect(rules('standard')[1]?.text).toContain('what you say about other players');

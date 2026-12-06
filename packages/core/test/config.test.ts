@@ -86,10 +86,10 @@ describe('createChatwarden: profile, summary and starter rules', () => {
     const { cw } = await setup({ profile: 'relaxed' });
     expect(cw.rules.get(2)).toEqual({
       number: 2,
-      title: 'No harassment or threats',
+      title: 'No harassing or threatening other players',
       text: "Trash talk about the game and each other's play is fine. Harassing, threatening or personally attacking someone, again and again, is not.",
     });
-    expect(cw.rules.label(2)).toBe('Community Rule 2: No harassment or threats');
+    expect(cw.rules.label(2)).toBe('Community Rule 2: No harassing or threatening other players');
     expect(cw.rules.get(1)).toEqual(STARTER_RULES[0]);
     expect(cw.rules.get(8)).toEqual(STARTER_RULES[7]);
   });
@@ -141,7 +141,7 @@ describe('createChatwarden: profile, summary and starter rules', () => {
     expect(cw.profile.id).toBe('mine');
     expect(cw.profile.name).toBe('Mine, tuned');
     expect(cw.summary).toBe('Our own words.');
-    expect(cw.rules.get(2)?.title).toBe('No harassment or threats');
+    expect(cw.rules.get(2)?.title).toBe('No harassing or threatening other players');
   });
 
   it('cw.profile, cw.limits and cw.summary are frozen', async () => {

@@ -49,9 +49,9 @@ const notice = (id: string, over: Partial<NoticeRow> = {}): NoticeRow => ({
 });
 
 describe('migration 28: kit_notices.evidence', () => {
-  it('is the release 0.2.2 migration, the only one between 27 and 29 (30 is release 0.4.0), and the versions run 1..N without a gap', () => {
+  it('is the release 0.2.2 migration, the only one between 27 and 29 (30 and 31 are release 0.4.0), and the versions run 1..N without a gap', () => {
     expect(M28).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28, 29, 30]);
+    expect(MIGRATIONS.filter((m) => m.version > 27).map((m) => m.version)).toEqual([28, 29, 30, 31]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M28?.sql ?? '').toMatch(/-- Block 1 \(evidence kind\)/);
   });
@@ -59,7 +59,7 @@ describe('migration 28: kit_notices.evidence', () => {
   it('a fresh database has a nullable TEXT column with no default and no CHECK, after the old columns', () => {
     const db = memDb();
     openStore({ db });
-    expect(columns(db, 'kit_notices').at(-1)).toEqual({ name: 'evidence', type: 'TEXT', notnull: 0, dflt: null });
+    expect(columns(db, 'kit_notices').find((c) => c.name === 'evidence')).toEqual({ name: 'evidence', type: 'TEXT', notnull: 0, dflt: null });
     expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_notices'").get()?.sql)).not.toMatch(/evidence[^,]*CHECK/i);
   });
 

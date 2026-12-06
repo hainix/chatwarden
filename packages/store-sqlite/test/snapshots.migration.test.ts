@@ -143,11 +143,11 @@ const oldReport = (id: string, i: number): StoredReport => ({
 });
 
 describe('migration 29, Block 2 (reports after the game): kit_reports.filed_after', () => {
-  it('is a labelled block of the same entry as block 1 (one migration for the release; 30 is release 0.4.0)', () => {
+  it('is a labelled block of the same entry as block 1 (one migration for the release; 30 and 31 are release 0.4.0)', () => {
     expect(M29?.sql ?? '').toMatch(/-- Block 1 \(evidence snapshots\)/);
     expect(M29?.sql ?? '').toMatch(/-- Block 2 \(reports after the game\)/);
     expect(M29?.sql ?? '').toContain('ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;');
-    expect(MIGRATIONS.find((m) => m.version === 31)).toBeUndefined();
+    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
   });
 
   it('a fresh database has a nullable INTEGER column with no default and no CHECK', () => {

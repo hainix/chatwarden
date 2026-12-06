@@ -88,10 +88,10 @@ function seeded26(db: DatabaseSync): void {
 }
 
 describe('migration 27 (release 0.2.1), block 1: overturn storage', () => {
-  it('versions run 1..N without a gap, 27 is release 0.2.1, 28 is release 0.2.2 and 29 (release 0.3.0) and 30 (release 0.4.0) is the last', () => {
+  it('versions run 1..N without a gap, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0, and 30 and 31 (release 0.4.0) are the last', () => {
     expect(M27).toBeDefined();
-    expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
-    expect(MIGRATIONS.find((m) => m.version === 31)).toBeUndefined();
+    expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
+    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
   });
 
   it('a fresh database has the columns, the table and its four indexes, and the new covering index replaces the old one', () => {

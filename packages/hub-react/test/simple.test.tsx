@@ -514,7 +514,7 @@ describe('one click', () => {
     expect(decides(w)[0]!.body).toEqual({
       verdict: 'upheld',
       reason: ruleTitle(w),
-      actions: [{ subject: f.person, kind: 'chat', durationMs: DAY, rule: RULE, lineIds: [f.lineIds[1], f.lineIds[3]] }],
+      actions: [{ subject: f.person, kind: 'chat', durationMs: DAY, explain: 'harassment', rule: RULE, lineIds: [f.lineIds[1], f.lineIds[3]] }],
     });
     expect(w.cw.reports.get(f.id)?.status).toBe('actioned');
     expect(w.cw.sanctions.forPerson(f.person)).toHaveLength(1);

@@ -772,7 +772,7 @@ describe('DecisionPanel: sending', () => {
     expect(decides(w)[0]!.body).toEqual({
       verdict: 'upheld',
       reason: 'Said it again.',
-      actions: [{ subject: f.person, kind: 'warning', durationMs: null, rule: 2 }],
+      actions: [{ subject: f.person, kind: 'warning', durationMs: null, explain: 'harassment', rule: 2 }],
     });
     const stored = w.cw.sanctions.forPerson(f.person);
     expect(stored).toHaveLength(1);
@@ -1213,7 +1213,7 @@ describe('DecisionPanel: keyboard', () => {
     expect(decides(w)[0]!.body).toEqual({
       verdict: 'upheld',
       reason: 'Typed without a mouse.',
-      actions: [{ subject: f.person, kind: 'warning', durationMs: null, rule: 2, lineIds: [f.lineIds[3]] }],
+      actions: [{ subject: f.person, kind: 'warning', durationMs: null, explain: 'harassment', rule: 2, lineIds: [f.lineIds[3]] }],
     });
   });
 

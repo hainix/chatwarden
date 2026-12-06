@@ -46,6 +46,32 @@ const WORDS = {
   'player.notice.refHint': 'Quote this code if you contact us.',
   'player.notice.lines': 'What led to this',
   'player.notice.lines.chat': 'Your messages that led to this',
+  'player.notice.whatLabel': 'What happened',
+  'player.notice.nextLabel': 'Next time',
+  'player.notice.what.harassment': 'Something you wrote insulted or picked on another player.',
+  'player.notice.next.harassment': 'Talk about the game, not the person. If someone gets to you, mute or report them.',
+  'player.notice.what.hate': 'Something you wrote attacked people for who they are.',
+  'player.notice.next.hate': 'Slurs and hate are never allowed here, even as a joke.',
+  'player.notice.what.sexual': 'Something you wrote was sexual.',
+  'player.notice.next.sexual': 'Keep chat free of sexual messages, names and comments.',
+  'player.notice.what.threat': 'Something you wrote threatened another player.',
+  'player.notice.next.threat': 'Never threaten anyone, even as a joke. If you are upset, step away or report the problem.',
+  'player.notice.what.spam': 'You repeated messages, flooded chat or advertised.',
+  'player.notice.next.spam': 'Send each message once and keep chat about the game.',
+  'player.notice.what.personal_info': "You shared someone's private details.",
+  'player.notice.next.personal_info': "Never post anyone's private details, like a real name, address or contact.",
+  'player.notice.what.name': 'Your name breaks the community rules.',
+  'player.notice.next.name': 'Pick a name that is fine for anyone to see.',
+  'player.notice.what.impersonation': 'You pretended to be a moderator, the game or another player.',
+  'player.notice.next.impersonation': 'Use your own name and speak only for yourself.',
+  'player.notice.what.cheating': 'You cheated, or used a bug to get an edge.',
+  'player.notice.next.cheating': 'If you find a bug, report it instead of using it.',
+  'player.notice.what.griefing': 'You threw a game, or played to spoil it for the others.',
+  'player.notice.next.griefing': 'Play each game to win, or concede if you want out.',
+  'player.notice.what.afk': 'You left a game, or stopped taking your turns, while others were still playing.',
+  'player.notice.next.afk': 'If you need to go, concede first so the others can keep playing.',
+  'player.notice.what.false_report': 'You reported someone who had not broken a rule.',
+  'player.notice.next.false_report': 'Report only real problems. A person reads every report.',
   'player.notice.todo.warning': 'Press Acknowledge to confirm you saw this.',
   'player.notice.acknowledge': 'Acknowledge',
   'player.notice.gotIt': 'Got it',
@@ -211,6 +237,14 @@ export interface NoticeView {
   sanction: boolean;
   /** What the notice is about (0.2.2): `chat`, `play` or `name`. Absent when it is neutral. An adopter drawing its own screen can branch on it. */
   evidence?: EvidenceKind;
+  /** "What happened" (0.4.0): the plain line of the notice's explanation, or null when it has none (an older notice, a message, an id the words do not know). */
+  what: string | null;
+  /** "Next time": what to do instead, or null (no explanation, or the words leave it empty). */
+  next: string | null;
+  /** The heading over {@link what}. */
+  whatLabel: string;
+  /** The heading over {@link next}. */
+  nextLabel: string;
 }
 
 /** A template with its `{name}` values filled in; a name with no value stays as written. */
@@ -267,6 +301,17 @@ export function noticeView(notice: PlayerNotice, ctx: NoticeViewContext): Notice
   const variant = bodyKey(notice.kind, evidence);
   const body = Object.hasOwn(ctx.words, variant) ? word(variant) : word(bodyKey(notice.kind));
   const linesKey: NoticeWordKey = evidence === 'chat' && Object.hasOwn(ctx.words, 'player.notice.lines.chat') ? 'player.notice.lines.chat' : 'player.notice.lines';
+  // The explanation (0.4.0): only on a sanction, only for an id this version knows, and only in words the catalog has (a catalog that predates them shows none,
+  // never English mixed into its language). An empty line hides itself.
+  // A known id is one with an English "what happened" line (every id of NOTICE_EXPLANATIONS has one; a test holds the two equal), so this file imports nothing.
+  const explained = isSanction(notice.kind) && typeof notice.explain === 'string' && Object.hasOwn(WORDS, `player.notice.what.${notice.explain}`);
+  const own = (key: string): string | null => {
+    if (!explained || !Object.hasOwn(ctx.words, key)) return null;
+    const text = (ctx.words as Record<string, unknown>)[key];
+    return typeof text === 'string' && text.trim() !== '' ? text : null;
+  };
+  const what = own(`player.notice.what.${String(notice.explain)}`);
+  const next = what === null ? null : own(`player.notice.next.${String(notice.explain)}`);
   return {
     kind: notice.kind,
     title: word(titleKey(notice.kind)),
@@ -280,6 +325,10 @@ export function noticeView(notice: PlayerNotice, ctx: NoticeViewContext): Notice
     button: word(mustAcknowledge ? 'player.notice.acknowledge' : 'player.notice.gotIt'),
     sanction: isSanction(notice.kind),
     ...(evidence === undefined ? {} : { evidence }),
+    what,
+    next,
+    whatLabel: word('player.notice.whatLabel'),
+    nextLabel: word('player.notice.nextLabel'),
   };
 }
 
@@ -317,3 +366,5 @@ export function communityRuleLabel(ref: RuleRef, title?: string): string {
 
 export { appealReplacementEnd, planNotices } from './noticePlan.js';
 export type { EffectCode, NoticeOp, NoticePlan, PlanAction, PlanContext, PlanLine, PlannedNotice } from './noticePlan.js';
+export { NOTICE_EXPLANATIONS, defaultExplanation, isExplanationId } from './explanations.js';
+export type { ExplanationId } from './explanations.js';

@@ -74,9 +74,9 @@ describe('the setup state in kit_meta', () => {
     expect(store.getSetupState?.()).toEqual({ dismissedAt: null });
   });
 
-  it('the setup state added no migration of its own: 30 is the game records (release 0.4.0) and mentions neither kit_meta nor the setup', () => {
-    expect(MIGRATIONS.at(-1)?.version).toBe(30);
-    expect(MIGRATIONS).toHaveLength(30);
+  it('the setup state added no migration of its own: 31 is the notice explanation (release 0.4.0) and mentions neither kit_meta nor the setup', () => {
+    expect(MIGRATIONS.at(-1)?.version).toBe(31);
+    expect(MIGRATIONS).toHaveLength(31);
     expect(MIGRATIONS.at(-1)?.sql ?? '').not.toMatch(/kit_meta|setup/i);
   });
 

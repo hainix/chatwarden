@@ -594,6 +594,7 @@ it from the values below.
 | `--cw-yellow` | `#e5ad00`, `#f2c84b` | The yellow side of a referee card. Nothing else is yellow. |
 | `--cw-shadow-ink` | `#151b27`, `#000000` | What the shadow and the dimmed backdrop are made from. |
 | `--cw-font` | not set (inherits) | The font. Left unset on purpose, so it is your game's own; set it to use another. |
+| `--cw-inset-top` | `0px` | Room above a dialog for a fixed header your page keeps over its dialogs: set it to the header's height and no dialog's top is hidden under it. |
 | `--cw-text-s` | `0.8125rem` | Small text: labels, facts, hints. |
 | `--cw-text-m` | `0.9375rem` | Body text. |
 | `--cw-text-l` | `1.125rem` | Titles. |

@@ -68,6 +68,33 @@ const SNAPSHOT_0_1_14: Record<string, string> = {
   'player.restricted.filter.until': 'Your chat is off until {when} ({left}). The automatic filter caught a message.',
   'player.restricted.filter.noEnd': 'Your chat is off. It does not end on its own. The automatic filter caught a message.',
   'player.restricted.ended': 'Your chat is back on. The restriction ended {when}.',
+  // 0.4.0: what happened and what to do next time, one pair for each explanation (notice-explain.test.ts covers them).
+  'player.notice.whatLabel': 'What happened',
+  'player.notice.nextLabel': 'Next time',
+  'player.notice.what.harassment': 'Something you wrote insulted or picked on another player.',
+  'player.notice.next.harassment': 'Talk about the game, not the person. If someone gets to you, mute or report them.',
+  'player.notice.what.hate': 'Something you wrote attacked people for who they are.',
+  'player.notice.next.hate': 'Slurs and hate are never allowed here, even as a joke.',
+  'player.notice.what.sexual': 'Something you wrote was sexual.',
+  'player.notice.next.sexual': 'Keep chat free of sexual messages, names and comments.',
+  'player.notice.what.threat': 'Something you wrote threatened another player.',
+  'player.notice.next.threat': 'Never threaten anyone, even as a joke. If you are upset, step away or report the problem.',
+  'player.notice.what.spam': 'You repeated messages, flooded chat or advertised.',
+  'player.notice.next.spam': 'Send each message once and keep chat about the game.',
+  'player.notice.what.personal_info': "You shared someone's private details.",
+  'player.notice.next.personal_info': "Never post anyone's private details, like a real name, address or contact.",
+  'player.notice.what.name': 'Your name breaks the community rules.',
+  'player.notice.next.name': 'Pick a name that is fine for anyone to see.',
+  'player.notice.what.impersonation': 'You pretended to be a moderator, the game or another player.',
+  'player.notice.next.impersonation': 'Use your own name and speak only for yourself.',
+  'player.notice.what.cheating': 'You cheated, or used a bug to get an edge.',
+  'player.notice.next.cheating': 'If you find a bug, report it instead of using it.',
+  'player.notice.what.griefing': 'You threw a game, or played to spoil it for the others.',
+  'player.notice.next.griefing': 'Play each game to win, or concede if you want out.',
+  'player.notice.what.afk': 'You left a game, or stopped taking your turns, while others were still playing.',
+  'player.notice.next.afk': 'If you need to go, concede first so the others can keep playing.',
+  'player.notice.what.false_report': 'You reported someone who had not broken a rule.',
+  'player.notice.next.false_report': 'Report only real problems. A person reads every report.',
 };
 
 describe('NOTICE_WORDS', () => {
@@ -81,7 +108,7 @@ describe('NOTICE_WORDS', () => {
     expect(bodyKey(kind)).toBe(`player.notice.body.${kind}`);
   });
 
-  it('NOTICE_WORDS equals the 0.1.14 strings plus the 0.2.2 evidence words', () => {
+  it('NOTICE_WORDS equals the 0.1.14 strings plus the 0.2.2 evidence words and the 0.4.0 explanation words', () => {
     expect({ ...NOTICE_WORDS }).toEqual(SNAPSHOT_0_1_14);
   });
 

@@ -866,11 +866,11 @@ cw.names.renamed(who);
 
 The text a player reads in a notice lives in one small module, so the game's notice card and a hub's preview of it cannot word a notice differently.
 Import it from the subpath (`import { noticeView, NOTICE_WORDS } from '@chatwarden/core/notice-copy'`); it is plain code with no Node module and no React,
-and a bundler that reads `sideEffects: false` takes only this file. It exports `NOTICE_WORDS` (43 keys: 36 notice words, the three restricted-chat words and the four evidence words), the English words, keyed as `@chatwarden/player-react` keys
+and a bundler that reads `sideEffects: false` takes only this file. It exports `NOTICE_WORDS` (69 keys: 36 notice words, the three restricted-chat words, the four evidence words and the 26 explanation words), the English words, keyed as `@chatwarden/player-react` keys
 them: `player.notice.title.warning`, `player.notice.gotIt`, `player.restricted.moderator.until`, and the rest, with `englishWords()` (a copy to spread under your
 own translation) and the types `NoticeWordKey` and `NoticeWords`; `titleKey`, `bodyKey`, `isSanction` and `WARNING_DAYS` (90); `dayText`, `untilText` and `timeLeft`;
 `noticeView(notice, { words, locale, timeZone?, now, record? })`, which returns a `NoticeView` (`kind`, `title`, `body`, `facts`, `refHint`, `linesLabel`, `lines`,
-`mustAcknowledge`, `todo`, `button`, `sanction`) as plain text, with the time passed in; `communityRuleLabel(ref, title?)`, the one place "Community Rule 2: Title"
+`mustAcknowledge`, `todo`, `button`, `sanction`, and from 0.4.0 `what`, `next`, `whatLabel` and `nextLabel`: what happened and what to do next time, from the notice's `explain`) as plain text, with the time passed in; `NOTICE_EXPLANATIONS` (the explanation ids), `isExplanationId` and `defaultExplanation(reasons, { reasonId, isTarget, rule })` (the explanation a decision's action gets when the moderator chose none); `communityRuleLabel(ref, title?)`, the one place "Community Rule 2: Title"
 is built (`CommunityRules.label` calls it); and `restrictedChatText(say, { until, byModerator, now, locale, timeZone? })`, the one line that stands in place of a chat box that is
 turned off (who did it, until when and how long is left, or that it has ended), which the player kit's `RestrictedChatLine` and a hub's preview both draw. Its three extra words
 (`player.restricted.filter.until`, `player.restricted.filter.noEnd` and `player.restricted.ended`) are in `NOTICE_WORDS` too.

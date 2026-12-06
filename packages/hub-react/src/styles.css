@@ -3983,6 +3983,22 @@
   margin: 0;
   font-size: var(--cw-text-m, var(--cwd-text-m));
 }
+/* What happened and what to do next time (0.4.0): a box with a plain border on the surface, as the player's notice sets it apart. */
+.cw-hub .cw-pv-explain {
+  display: grid;
+  gap: var(--cw-space-1, var(--cwd-space-1));
+  padding: var(--cw-space-2, var(--cwd-space-2)) var(--cw-space-3, var(--cwd-space-3));
+  border: var(--cw-border-width, var(--cwd-border-width)) solid var(--cw-border, var(--cwd-border));
+  border-radius: var(--cw-radius-s, var(--cwd-radius-s));
+  background: var(--cw-surface, var(--cwd-surface));
+}
+.cw-hub .cw-pv-explain p {
+  margin: 0;
+}
+.cw-hub .cw-pv-explain-label {
+  font-size: var(--cw-text-s, var(--cwd-text-s));
+  color: var(--cw-ink-muted, var(--cwd-ink-muted));
+}
 .cw-hub .cw-pv-facts {
   display: grid;
   gap: var(--cw-space-1, var(--cwd-space-1));

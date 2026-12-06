@@ -31,6 +31,8 @@ export const TOKENS_BEFORE: Record<string, string> = {
   "--cw-control-height": "2.5rem",
   "--cw-dialog-width": "30rem",
   "--cw-layer": "1000",
+  // 0.4.0: room above a dialog for a host page's fixed header (none by default).
+  "--cw-inset-top": "0px",
 };
 
 /** The light-only values the `@supports not (color: light-dark())` block declared. */

@@ -89,8 +89,8 @@ describe('migration 26, the entity block', () => {
     expect(() => openStore({ db })).not.toThrow();
   });
 
-  it('there is exactly one migration for each release after 25: the entity block is part of version 26, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0 and 30 is release 0.4.0', () => {
-    expect(MIGRATIONS.filter((m) => m.version > 25).map((m) => m.version)).toEqual([26, 27, 28, 29, 30]);
+  it('there is exactly one migration for each release after 25: the entity block is part of version 26, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0 and 30 and 31 are release 0.4.0', () => {
+    expect(MIGRATIONS.filter((m) => m.version > 25).map((m) => m.version)).toEqual([26, 27, 28, 29, 30, 31]);
   });
 });
 

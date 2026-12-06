@@ -5,7 +5,7 @@ import { AppealSlot, useAppeals } from './appeals.js';
 import type { PlayerClient } from './client.js';
 import { usePlayerData } from './hooks.js';
 import { WARNING_DAYS } from './constants.js';
-import { AppealLink, Card, ErrorBlock, Facts, isSanction, kindKey, Lines, Root, useUi } from './ui.js';
+import { AppealLink, Card, ErrorBlock, Explain, Facts, isSanction, kindKey, Lines, Root, useUi } from './ui.js';
 import type { DialogHostProps, PlayerUiProps } from './ui.js';
 
 export interface MyRecordProps extends PlayerUiProps, DialogHostProps {
@@ -61,6 +61,7 @@ export function MyRecord(props: MyRecordProps) {
                       <Card kind={notice.kind} />
                       <h3 className="cw-kind">{t(kindKey(notice.kind))}</h3>
                     </div>
+                    <Explain ui={ui} notice={notice} id={`${linesId}-${i}-explain`} record />
                     <Facts ui={ui} notice={notice} record />
                     <Lines ui={ui} notice={notice} id={`${linesId}-${i}`} />
                     {appealsProp && isSanction(notice.kind) && (
