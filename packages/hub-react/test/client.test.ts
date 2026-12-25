@@ -154,7 +154,7 @@ describe('every staff route has a client method', () => {
 
     // A report that closed by itself, to give back to people.
     const auto = await w.file({ target: 'Mallory3', reporter: 'Rita3' });
-    w.store.settleReport!({ reportId: auto.id, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null }, { actor: 'auto:record', note: 'Filed automatically' });
+    w.store.settleReport!({ reportId: auto.id, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false }, { actor: 'auto:record', note: 'Filed automatically' });
 
     // A line in a room the kit knows, said when asked (the evidence buffer keeps a line 15 minutes, and a later call moves the clock by days).
     w.cw.rooms.seat('RX', 'p1', { clientKey: 'rooms-key-RX-p1-aaaaaaaa' }, 'Handle-p1');

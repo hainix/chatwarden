@@ -2155,6 +2155,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
           settleActivity: (report) => reports.settleActivity(report),
           ai: () => (aiService === undefined ? null : { on: () => aiService.level() > 0, reads: (report) => aiService.readsReport(report), nothingFound: (id) => aiService.nothingFound(id) }),
           hash: (input) => hmacSha256Hex(opts.secret, input),
+          subscribe: bus.on,
           emit: (event) => bus.emit(event),
           logger,
         });

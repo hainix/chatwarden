@@ -437,7 +437,7 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
         ...workflow,
         ...originOf(report),
         ...(held === null ? {} : { hold: held }),
-        // What automatic settling made of it: nothing at all while a sampled or trial report is open, so whoever decides it is not led.
+        // What automatic settling made of a closed report. An open one says nothing, whatever became of it: a missing key would tell a sampled report from the rest.
         ...(settling === null ? {} : { settle: settling }),
         ...(originLabelOf(report) === undefined ? {} : { originLabel: originLabelOf(report) }),
         reportedReasonLabel: labelOf(report),

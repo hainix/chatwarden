@@ -1145,7 +1145,9 @@ export class AiService implements AiFacade {
       const prepared = this.prepare(report);
       const own = this.store.loadAiReadFor(reportId, prepared.hash);
       if (own === null || own.read === null) return own !== null && isFinalRow(own) ? { state: 'none' } : { state: 'wait' };
-      if (!readsClear(own.read, prepared.injection)) return { state: 'unsure', readId: own.id };
+      // Both reads get the same chosen lines (40 at most). When any line by the reported person is not among them, "nothing found" would be about a part of what they wrote.
+      const wrote = report.excerpt.filter((l) => typeof l.p === 'number' && this.samePerson(report.people[l.p], report.targetSubject)).length;
+      if (prepared.ownLineIds.size < wrote || !readsClear(own.read, prepared.injection)) return { state: 'unsure', readId: own.id };
       const end = await runRead(this.env(), reportId, { purpose: 'challenge' });
       if (end.ended === 'none') return { state: 'none' };
       if (end.ended !== 'ok' || end.readId === undefined) return { state: 'wait' };
@@ -1156,6 +1158,10 @@ export class AiService implements AiFacade {
       this.warn('ai.challenge_failed', err);
       return { state: 'wait' };
     }
+  }
+
+  private samePerson(a: SubjectId | undefined, b: SubjectId): boolean {
+    return a !== undefined && (a === b || this.deps.aliases?.(b).includes(a) === true);
   }
 
   /** Whether the AI reads this report at all: on, and not a report about play or a name. */

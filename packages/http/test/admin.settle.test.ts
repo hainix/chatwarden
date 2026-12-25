@@ -12,7 +12,7 @@ const LOWERED = { 'policy.write': 'moderator', 'policy.read': 'moderator', setti
 
 /** A settling row written straight through the store: when a report is settled is the service's own test. */
 const rowOf = (w: W, id: string, state: 'settled' | 'sampled') =>
-  ({ reportId: id, lane: 'record', rule: 'repeat', state, code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null }) as const;
+  ({ reportId: id, lane: 'record', rule: 'repeat', state, code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false }) as const;
 
 describe('the lanes', () => {
   it('GET /settle says where each lane stands, with no staff ref', async () => {

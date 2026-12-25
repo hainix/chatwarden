@@ -43,25 +43,21 @@ export interface SettleFacts {
   activity: 'none' | 'pending' | 'settled';
   /** For an activity reason: how many OTHER distinct games the person was reported for in the window. */
   earlierGames: number;
-  /** The reason is about chat. */
-  chatReason: boolean;
-  /** The report holds chat lines, and not so many that earlier ones may have been dropped. */
+  /** The report holds chat lines by the reported person, and every line in it has a known writer. */
   transcript: boolean;
-  /** The reported person wrote at least one of them. */
-  wrote: boolean;
-  /** The AI reads reports with this reason. */
+  /** The AI reads reports with this reason, and chat can answer it. */
   aiReads: boolean;
 }
 
 /** Which rules may run now. */
 export interface SettleRules {
-  /** The `record` lane is running: how many distinct games are filed before a person looks, and whether a report about someone who wrote nothing may be closed. */
-  record: { games: number; silent: boolean } | null;
+  /** The `record` lane is running: how many distinct games are filed before a person looks. */
+  record: { games: number } | null;
   /** The `ai` lane is running. */
   ai: boolean;
 }
 
-export type SettlePlan = { do: 'wait' } | { do: 'person'; code: SettleCode } | { do: 'settle'; rule: 'repeat' | 'silent' } | { do: 'ask_ai' };
+export type SettlePlan = { do: 'wait' } | { do: 'person'; code: SettleCode } | { do: 'settle'; rule: 'repeat' } | { do: 'ask_ai' };
 
 const person = (code: SettleCode): SettlePlan => ({ do: 'person', code });
 
@@ -82,19 +78,14 @@ export function protectedBy(f: SettleFacts): SettleCode | null {
 export function planSettle(f: SettleFacts, rules: SettleRules): SettlePlan {
   const code = protectedBy(f);
   if (code !== null) return person(code);
-  let why: SettleCode = 'no_rule';
-  if (rules.record !== null) {
-    if (f.activity !== 'none') {
-      // Filing is not a finding: what counts is how many different games someone is reported for, so any settled verdict is filed.
-      if (f.note) return person('note');
-      if (f.earlierGames >= rules.record.games) return person('repeat_limit');
-      return f.activity === 'pending' ? { do: 'wait' } : { do: 'settle', rule: 'repeat' };
-    }
-    if (rules.record.silent && f.chatReason) {
-      if (!f.transcript) why = 'no_transcript';
-      else if (!f.wrote && f.note) why = 'note';
-      else if (!f.wrote) return { do: 'settle', rule: 'silent' };
-    }
+  if (f.activity !== 'none') {
+    if (rules.record === null) return person('no_rule');
+    // Filing is not a finding: what counts is how many different games someone is reported for, so any settled verdict is filed.
+    if (f.note) return person('note');
+    if (f.earlierGames >= rules.record.games) return person('repeat_limit');
+    return f.activity === 'pending' ? { do: 'wait' } : { do: 'settle', rule: 'repeat' };
   }
-  return rules.ai && f.aiReads ? { do: 'ask_ai' } : person(why);
+  if (!rules.ai || !f.aiReads) return person('no_rule');
+  // Nothing the person wrote is in the report: what it is about may be older than the kept chat, or not chat at all. "Nothing found" would only say that nothing was there to read.
+  return f.transcript ? { do: 'ask_ai' } : person('no_transcript');
 }

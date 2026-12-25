@@ -38,8 +38,8 @@ describe('losing it', () => {
 
 describe('the options', () => {
   it('fills in the defaults', () => {
-    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY, silent: true }, ai: false, sampleShare: 0.1, holdMs: 600_000 });
-    expect(resolveSettle({ record: { games: 1, windowDays: 7, silent: false }, ai: true, sampleShare: 0.2, holdMs: 300_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY, silent: false }, ai: true, sampleShare: 0.2, holdMs: 300_000 });
+    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY }, ai: false, sampleShare: 0.1, holdMs: 600_000 });
+    expect(resolveSettle({ record: { games: 1, windowDays: 7 }, ai: true, sampleShare: 0.2, holdMs: 900_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY }, ai: true, sampleShare: 0.2, holdMs: 900_000 });
     expect(resolveSettle({}, false)).toMatchObject({ record: null, ai: false });
     expect(resolveSettle({ record: false }, false).record).toBeNull();
   });
@@ -47,12 +47,13 @@ describe('the options', () => {
     [{ record: { games: 0 } }, 'settle.record.games'],
     [{ record: { games: 1.5 } }, 'settle.record.games'],
     [{ record: { windowDays: 91 } }, 'settle.record.windowDays'],
-    [{ record: { silent: 'yes' } }, 'settle.record.silent'],
+    [{ record: { silent: true } }, 'settle.record.silent'],
     [{ record: { other: 1 } }, 'settle.record.other'],
     [{ record: 3 }, 'settle.record'],
     [{ sampleShare: 0 }, 'settle.sampleShare'],
     [{ sampleShare: Number.NaN }, 'settle.sampleShare'],
     [{ holdMs: 1000 }, 'settle.holdMs'],
+    [{ holdMs: 599_999 }, 'settle.holdMs'],
     [{ ai: 'on' }, 'settle.ai'],
     [{ ai: true }, 'settle.ai needs'],
     [{ act: true }, 'settle.act'],

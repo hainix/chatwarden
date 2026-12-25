@@ -162,21 +162,29 @@ describe('the record lane', () => {
     expect(w.cw.reports.reporterRecord(reporter)).toMatchObject({ dismissed: 0 });
   });
 
-  it('closes a chat report about someone who wrote nothing, when there is a transcript', async () => {
+  it('a room used for weeks is not one game: with no game record each report counts, and the third goes to a person', async () => {
+    const w = await kit();
+    w.on();
+    const states: Array<string | null | undefined> = [];
+    for (let i = 0; i < 4; i += 1) {
+      w.cw.rooms.seat('clubhouse', 'p1', { clientKey: `key-reporter-${i}` }, 'Tarvo');
+      w.cw.rooms.seat('clubhouse', 'p2', { clientKey: 'key-regular' }, 'Snerp');
+      const res = await w.cw.reports.submit({ roomId: 'clubhouse', reporterSeat: 'p1', targetSeat: 'p2', reason: 'afk' });
+      await w.later();
+      states.push(row(w, (res as { reportId: string }).reportId)?.code ?? null);
+      w.clock.t += 2 * DAY;
+    }
+    expect(states).toEqual([null, null, 'repeat_limit', 'repeat_limit']);
+  });
+
+  it('a chat report is not its business, however quiet the reported person was', async () => {
     const w = await kit({ settle: { record: true } });
     w.on();
-    const silent = await w.until(false, async () => {
-      const t = w.table({ reporter: `k-${Math.random()}` });
-      w.clock.t += 6_000;
-      w.cw.chat.accept(t.room, 'p1', 'hello there');
-      const res = await w.submit(t.room, { reason: 'harassment' });
-      return { ...t, id: (res as { reportId: string }).reportId };
-    });
-    const t = w.table({ reporter: 'k-empty' });
-    const empty = ((await w.submit(t.room, { reason: 'harassment' })) as { reportId: string }).reportId;
+    const t = w.table({ reporter: 'k-quiet' });
+    w.cw.chat.accept(t.room, 'p1', 'hello there');
+    const id = ((await w.submit(t.room, { reason: 'harassment' })) as { reportId: string }).reportId;
     await w.later();
-    expect(row(w, silent.id)).toMatchObject({ state: 'settled', rule: 'silent' });
-    expect(row(w, empty)).toMatchObject({ state: 'left', code: 'no_transcript' });
+    expect(row(w, id)).toMatchObject({ state: 'left', code: 'no_rule' });
   });
 });
 
@@ -244,7 +252,7 @@ describe('always a person', () => {
     });
     await w.later();
     expect(status(w, r.id).status).toBe('open');
-    expect(row(w, r.id)).toBeUndefined();
+    expect(row(w, r.id)?.state).toBe('waiting');
     spy.mockRestore();
     await w.later(0);
     expect(status(w, r.id).status).toBe('dismissed');
@@ -320,9 +328,39 @@ describe('the ai lane', () => {
     await w.idle();
     const r = await w.report(['two'], { reason: 'harassment' });
     await w.later();
-    expect(row(w, r.id)).toBeUndefined();
-    await w.later(7 * 60 * MIN);
+    expect(row(w, r.id)?.state).toBe('waiting');
+    await w.later(61 * MIN);
     expect(row(w, r.id)).toMatchObject({ state: 'left', code: 'ai_none' });
+  });
+
+  it('never closes on a part of what they wrote: a breach before 45 harmless lines goes to a person', async () => {
+    const w = await kit();
+    w.on('ai');
+    const r = await w.report(['zorbak', ...Array.from({ length: 45 }, (_, i) => `fine line ${i}`)], { reason: 'harassment' });
+    await w.later();
+    expect(status(w, r.id).status).toBe('open');
+    expect(row(w, r.id)).toMatchObject({ state: 'left', code: 'ai_unsure' });
+  });
+
+  it.each([
+    ['nothing at all was kept', []],
+    ['only others wrote', ['p1']],
+  ] as const)('is not asked when %s', async (_n, seats) => {
+    const w = await kit();
+    w.on('ai');
+    const t = w.table({ reporter: 'k-none' });
+    for (const seat of seats) w.cw.chat.accept(t.room, seat, 'hello?');
+    const id = ((await w.submit(t.room, { reason: 'harassment' })) as { reportId: string }).reportId;
+    await w.later();
+    expect(row(w, id)).toMatchObject({ state: 'left', code: 'no_transcript' });
+  });
+
+  it('does not answer who someone claims to be: it is never shown a name', async () => {
+    const w = await kit({ ai: { over: { settle: { ai: true }, overrides: { ai: { level: 1 }, reporting: { reasons: [{ id: 'impersonation', label: 'Pretending to be someone' }, { id: 'other', label: 'Something else' }] } } as never } } });
+    w.on('ai');
+    const r = await w.report(['good game'], { reason: 'impersonation' });
+    await w.later();
+    expect(row(w, r.id)).toMatchObject({ state: 'left', code: 'no_rule' });
   });
 
   it('never teaches the casebook: no person decided', async () => {
@@ -343,9 +381,14 @@ describe('the sample and the trial', () => {
     expect(status(w, r.id).status).toBe('open');
     expect(row(w, r.id)?.state).toBe('sampled');
     expect(w.cw.settle.of(r.id)).toBeNull();
+    // Nor does a report left for a person: a missing answer would point at the sample.
+    const noted = await w.afkOf(undefined, { note: 'look' });
+    await w.later();
+    expect(row(w, noted.id)?.state).toBe('left');
+    expect(w.cw.settle.of(noted.id)).toBeNull();
     await w.cw.decide({ reportId: r.id, verdict: 'no_action', actions: [], actor: 'mod_x' });
     expect(w.cw.settle.of(r.id)).toMatchObject({ state: 'sampled' });
-    expect(lane(w).counts).toMatchObject({ sampled: 1, checked: 1, missed: 0 });
+    expect(lane(w).counts).toMatchObject({ checked: 1, missed: 0 });
   });
 
   it('a trial leaves every report open and measures what a person did: a warning is a miss, a note is not', async () => {
@@ -451,50 +494,130 @@ describe('reopening', () => {
 });
 
 describe('who hears about a new report', () => {
+  const told = (w: K): string[] => w.of('report.needs_person').map((e) => (e as { reportId: string }).reportId);
+
   it('a report that may be settled is announced only once a person is needed', async () => {
     const w = await kit();
     w.on();
-    w.clock.t += 1;
     const settled = await w.until(false, () => w.afkOf());
     const noted = await w.afkOf(undefined, { note: 'please look' });
     const kept = await w.until(true, () => w.afkOf());
     const urgent = await w.afkOf(undefined, { reason: 'threat' });
     expect([settled, noted, kept, urgent].map((r) => w.cw.settle.defers(r.id))).toEqual([true, true, true, false]);
     await w.later();
-    const told = w.of('report.needs_person').map((e) => (e as { reportId: string }).reportId);
-    expect(told).toEqual(expect.arrayContaining([noted.id, kept.id]));
-    expect(told).not.toContain(settled.id);
-    expect(told).not.toContain(urgent.id);
+    expect(told(w)).toEqual(expect.arrayContaining([noted.id, kept.id]));
+    expect(told(w)).not.toContain(settled.id);
+    expect(told(w)).not.toContain(urgent.id);
+    const n = told(w).length;
     await w.later();
-    expect(w.of('report.needs_person')).toHaveLength(told.length);
+    expect(told(w)).toHaveLength(n);
   });
 
-  it('a trial holds nothing back', async () => {
+  it('a feed that listens like any other finds the report already marked as waiting', async () => {
     const w = await kit();
+    w.on();
+    const seen: boolean[] = [];
+    w.cw.on('report.created', (e) => void seen.push(w.cw.settle.defers(e.reportId)));
+    await w.afkOf();
+    expect(seen).toEqual([true]);
+  });
+
+  it('a trial holds nothing back, and a report filed before the lane was on was announced already', async () => {
+    const w = await kit();
+    const before = await w.afkOf(undefined, { note: 'old' });
     w.cw.settle.set('record', 'trial', OWNER);
-    const r = await w.afkOf();
-    expect(w.cw.settle.defers(r.id)).toBe(false);
-    await w.later();
-    expect(w.of('report.needs_person')).toEqual([]);
-  });
-
-  it('a report filed before the lane was on was announced already', async () => {
-    const w = await kit();
-    const r = await w.afkOf(undefined, { note: 'old' });
-    w.clock.t += MIN;
+    const during = await w.afkOf();
+    expect([before, during].map((r) => w.cw.settle.defers(r.id))).toEqual([false, false]);
     w.on();
     await w.later();
-    expect(row(w, r.id)?.state).toBe('left');
-    expect(w.of('report.needs_person')).toEqual([]);
+    expect(row(w, before.id)?.state).toBe('left');
+    expect(told(w)).toEqual([]);
   });
 
-  it('turning the lane off, or pausing it, announces what was waiting', async () => {
+  it('turning the lane off, or pausing it, announces everything that was waiting, however many', async () => {
     for (const stop of [(w: K) => w.cw.settle.set('record', 'off', OWNER), (w: K) => w.cw.settle.pause('record', 'sen_bo')]) {
       const w = await kit();
       w.on();
-      const r = await w.afkOf();
+      const ids: string[] = [];
+      for (let i = 0; i < 230; i += 1) ids.push((await w.afkOf()).id);
       stop(w);
-      expect(w.of('report.needs_person').map((e) => (e as { reportId: string }).reportId)).toEqual([r.id]);
+      expect(told(w).sort()).toEqual(ids.sort());
+      expect(row(w, ids[0]!)).toMatchObject({ state: 'left', code: 'lane_off', owed: false });
     }
   });
+
+  it('one lane stopping does not announce what the other may still settle', async () => {
+    const w = await kit();
+    w.on();
+    w.on('ai');
+    await w.report(['good game'], { reason: 'harassment' });
+    w.cw.settle.set('record', 'off', OWNER);
+    expect(told(w)).toEqual([]);
+  });
+
+  it('the AI being switched off while reports wait announces them', async () => {
+    const w = await kit();
+    w.on('ai');
+    const r = await w.report(['good game'], { reason: 'harassment' });
+    vi.spyOn(w.cw.ai as unknown as { level(): number }, 'level').mockReturnValue(0);
+    await w.cw.settle.sweep();
+    expect(told(w)).toEqual([r.id]);
+  });
+
+  it('a waiting report that a moderator marks urgent is still announced', async () => {
+    const w = await kit();
+    w.on();
+    const r = await w.afkOf();
+    w.cw.cases.setUrgent(r.id, 'mod_ann', true);
+    await w.later();
+    expect(row(w, r.id)?.code).toBe('urgent');
+    expect(told(w)).toEqual([r.id]);
+  });
+
+  it('a stop between the write and the announcement loses nothing: the next sweep makes it', async () => {
+    const w = await kit();
+    w.on();
+    const r = await w.afkOf(undefined, { note: 'x' });
+    const spy = vi.spyOn(w.store, 'owedSettles').mockReturnValue([]);
+    await w.later();
+    expect(row(w, r.id)).toMatchObject({ state: 'left', owed: true });
+    expect(told(w)).toEqual([]);
+    spy.mockRestore();
+    await w.later(0);
+    expect(told(w)).toEqual([r.id]);
+  });
+
+  it('a long queue of reports left for people never stops new ones from being looked at', async () => {
+    const w = await kit();
+    w.on();
+    for (let i = 0; i < 1100; i += 1) {
+      const id = `old-${i}`;
+      w.store.insertReport({ ...w.store.loadReport((await seedOnce(w)).id)!, id, roomId: `old-room-${i}`, createdAt: NOW - 1000 + i, status: 'open' } as never);
+      w.store.insertSettle!({ reportId: id, lane: 'record', rule: 'repeat', state: 'left', code: 'note', at: NOW, readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false });
+    }
+    const r = await w.until(false, () => w.afkOf());
+    await w.later();
+    expect(status(w, r.id).status).toBe('dismissed');
+  });
+
+  it('another process that claims the case at the last moment wins', async () => {
+    const w = await kit();
+    w.on();
+    const r = await w.until(false, () => w.afkOf());
+    const real = w.store.transaction.bind(w.store);
+    let first = true;
+    vi.spyOn(w.store, 'transaction').mockImplementation(((fn: () => unknown) => {
+      if (first && w.clock.t >= NOW + HOLD) {
+        first = false;
+        w.cw.cases.claim(r.target, 'mod_ann');
+      }
+      return real(fn);
+    }) as never);
+    await w.later();
+    expect(status(w, r.id).status).toBe('open');
+  });
 });
+
+let once: Promise<{ id: string }> | null = null;
+/** One report to copy, made once: the long queue is written straight to the store. */
+const seedOnce = (w: K): Promise<{ id: string }> => (once ??= w.afkOf());

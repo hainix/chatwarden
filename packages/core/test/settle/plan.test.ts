@@ -14,17 +14,15 @@ const facts = (over: Partial<SettleFacts> = {}): SettleFacts => ({
   note: false,
   activity: 'none',
   earlierGames: 0,
-  chatReason: false,
   transcript: false,
-  wrote: false,
   aiReads: false,
   ...over,
 });
-const BOTH: SettleRules = { record: { games: 2, silent: true }, ai: true };
-const RECORD: SettleRules = { record: { games: 2, silent: true }, ai: false };
+const BOTH: SettleRules = { record: { games: 2 }, ai: true };
+const RECORD: SettleRules = { record: { games: 2 }, ai: false };
 const AI: SettleRules = { record: null, ai: true };
 const afk = (over: Partial<SettleFacts> = {}) => facts({ activity: 'settled', ...over });
-const chat = (over: Partial<SettleFacts> = {}) => facts({ chatReason: true, aiReads: true, transcript: true, wrote: true, ...over });
+const chat = (over: Partial<SettleFacts> = {}) => facts({ aiReads: true, transcript: true, ...over });
 
 describe('what always goes to a person', () => {
   const cases: Array<[keyof SettleFacts, SettleCode]> = [
@@ -63,24 +61,17 @@ describe('the repeat rule', () => {
   it('does not run without the lane', () => expect(planSettle(afk(), AI)).toEqual({ do: 'person', code: 'no_rule' }));
 });
 
-describe('the silent rule', () => {
-  it('closes a chat report when the transcript has nothing by the reported person', () => expect(planSettle(chat({ wrote: false }), RECORD)).toEqual({ do: 'settle', rule: 'silent' }));
-  it('needs the transcript: with none nobody can say they were silent', () => expect(planSettle(chat({ wrote: false, transcript: false }), RECORD)).toEqual({ do: 'person', code: 'no_transcript' }));
-  it('a note goes to a person, or to the AI when it runs (it reads the note)', () => {
-    expect(planSettle(chat({ wrote: false, note: true }), RECORD)).toEqual({ do: 'person', code: 'note' });
-    expect(planSettle(chat({ wrote: false, note: true }), BOTH)).toEqual({ do: 'ask_ai' });
-  });
-  it('is only about chat reasons: silence says nothing about griefing', () => expect(planSettle(facts({ transcript: true }), RECORD)).toEqual({ do: 'person', code: 'no_rule' }));
-  it('can be left out', () => expect(planSettle(chat({ wrote: false }), { record: { games: 2, silent: false }, ai: false })).toEqual({ do: 'person', code: 'no_rule' }));
-});
-
 describe('the AI', () => {
   it('is asked about a report it reads, and only then', () => {
     expect(planSettle(chat(), BOTH)).toEqual({ do: 'ask_ai' });
     expect(planSettle(chat(), RECORD)).toEqual({ do: 'person', code: 'no_rule' });
-    expect(planSettle(facts(), AI)).toEqual({ do: 'person', code: 'no_rule' });
+    expect(planSettle(facts({ transcript: true }), AI)).toEqual({ do: 'person', code: 'no_rule' });
   });
-  it('is not asked when a fact already answers', () => expect(planSettle(chat({ wrote: false }), BOTH)).toEqual({ do: 'settle', rule: 'silent' }));
+  it('is not asked when the reported person wrote nothing that was kept: silence in the transcript is not innocence', () => {
+    expect(planSettle(chat({ transcript: false }), BOTH)).toEqual({ do: 'person', code: 'no_transcript' });
+  });
+  it('reads a note itself, so a note does not stop it', () => expect(planSettle(chat({ note: true }), BOTH)).toEqual({ do: 'ask_ai' }));
+  it('never answers an AFK report', () => expect(planSettle(afk({ aiReads: true, transcript: true }), AI)).toEqual({ do: 'person', code: 'no_rule' }));
 });
 
 it('no lane at all: a person', () => {

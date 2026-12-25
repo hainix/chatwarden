@@ -1142,19 +1142,18 @@ import type { SettleOptions } from '@chatwarden/core';
 
 // Pass it as `createChatwarden({ settle, ... })`.
 export const settle: SettleOptions = {
-  record: { games: 2, windowDays: 30, silent: true }, // facts the server witnessed
+  record: { games: 2, windowDays: 30 }, // facts the server witnessed
   ai: true, // two AI reads that agree; needs the `ai` option
   sampleShare: 0.1,
 };
 ```
 
 - **Two lanes, each off until an owner turns it on** (Settings > AI in the hub, or `cw.settle.set(lane, mode, actor)`): `off`, `trial` (records what would be settled and leaves the report open) and `on`.
-- **`record`** has two rules. *Repeat*: under a reason with the activity check, the first `games` distinct games in `windowDays` are filed and the next goes to a person. *Silent*: a chat report is closed
-  when its transcript has lines and none is by the reported person.
-- **`ai`** closes a report when the case's read finds nothing with high confidence and a second read, asked to look for the breach, finds nothing either. It may be turned on after a trial with 50 checked
-  reports over 7 days and at most 5% missed.
-- **A share is sampled.** `sampleShare` of what would be settled stays open for a person, who is not told until they have decided. A *miss* is one of those on which they did something that reaches the
-  player. A lane whose misses are clearly above 5% stops itself (`settle.paused`).
+- **`record`** files repeats: under a reason with the activity check, the first `games` distinct games in `windowDays` are filed and the next goes to a person.
+- **`ai`** closes a report when the case's read finds nothing with high confidence and a second read, asked to look for the breach, finds nothing either. It is asked only when the report holds lines by the
+  reported person, and it closes only when every one of them was read. It may be turned on after a trial with 50 checked reports over 7 days and at most 5% missed.
+- **A share is sampled.** `sampleShare` of what would be settled stays open for a person, and nothing about settling is shown on an open report. A *miss* is one of those on which they did something that reaches the
+  player, or gave them a warning or more another way within three days. A lane whose misses are clearly above 5% stops itself (`settle.paused`).
 - **Always a person:** an urgent report, one a filter filed, a claimed or escalated case, a report on hold, someone marked "do not automate", someone with an open appeal or a penalty in the last 90 days,
   and, in the `record` lane, a report with a note.
 - **Nobody judged it.** A settled report is `dismissed` with `settled` set to its lane. It is not in the reporter's accuracy, it teaches the AI nothing, and `cw.settle.reopen(reportId, actor)` gives it back

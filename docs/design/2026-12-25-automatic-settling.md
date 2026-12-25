@@ -29,14 +29,14 @@ Keeping them apart matters: settling can be useful long before acting has earned
    can still make any decision after a reopen; it never enters the casebook as a person's judgement; it never counts in a reporter's
    accuracy, tally of dismissals or suspension, because nobody judged the report.
 3. **Two lanes, each with its own switch.**
-   - `record`: facts the server witnessed. Two rules: **repeat** (a reason with the `activity` check: the first `games` distinct games
-     in `windowDays` are filed, the next goes to a person) and **silent** (a chat reason where the report has a transcript and the
-     reported person wrote none of it).
-   - `ai`: two reads agree that nothing breaks a rule.
+   - `record`: facts the server witnessed. A reason with the `activity` check: the first `games` distinct games in `windowDays` are filed, the next goes to a person.
+   - `ai`: two reads agree that nothing breaks a rule. Only for a report that holds lines by the reported person, and only when every one of them was read.
+   A third rule, closing a chat report when the reported person wrote nothing, was built and taken out: chat is kept for 15 minutes and not across a restart, so "wrote nothing" can be false, and such reports
+   are rare.
 4. **The second AI read looks for the breach.** The existing confirming read looks for the innocent reading, which is right before a
    penalty and wrong here. A new purpose, `challenge`, asks for the strongest case that a rule was broken.
-5. **A fixed share (10% by default) is sampled:** left open for a person, chosen by a keyed hash of the report id. The person is not
-   told until they have decided.
+5. **A fixed share (10% by default) is sampled:** left open for a person, chosen by a keyed hash of the report id. An open report
+   says nothing about settling at all, because a missing mark would point at the sample.
 6. **Off, trial, on.** Trial records what would have been settled and leaves the report open. The `ai` lane cannot be turned on until a
    trial has at least 50 decided reports over at least 7 days with a miss rate of 5% or less. The `record` lane may be turned on at once.
 7. **A lane pauses itself.** Once 20 checked reports exist and the lower 95% bound of the miss rate is above 5%, the lane stops until an
@@ -65,7 +65,7 @@ games they are reported for.
 ```ts
 createChatwarden({
   settle: {
-    record: { games: 2, windowDays: 30, silent: true },  // or omit the lane
+    record: { games: 2, windowDays: 30, },  // or omit the lane
     ai: true,                                            // needs `ai`
     sampleShare: 0.1,                                    // 0.05 to 0.5
   },
@@ -79,11 +79,12 @@ cw.settle.sweep();             // the 60 second timer runs it
 ```
 
 Storage (migration 32): `kit_reports.settled` (the lane, null for every other report), `kit_settle_lanes` (one row a lane) and
-`kit_settles` (one row a report: lane, rule, state, times). States: `settled`, `trial`, `sampled`, `left`, `reopened`.
+`kit_settles` (one row a report: lane, rule, state, times). States: `waiting`, `settled`, `trial`, `sampled`, `left`, `reopened`.
 
 Events: `report.settled`, `report.reopened` and `report.needs_person`. `report.closed` is not sent: it announces a person's verdict.
 While a lane is on, the Discord feed waits with its post for a new report until `report.needs_person` says someone has to look, so a
-settled report pings nobody. An urgent report is posted at once, as always.
+settled report pings nobody. An urgent report is posted at once, as always. That an announcement is owed is stored with the report, so a
+restart, a crash or a change of the lanes can repeat one but never lose one.
 
 ## 5. The hub
 

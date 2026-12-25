@@ -79,6 +79,8 @@ const COMMENTS_MAX = 50;
 /** The settling lanes and modes (the CHECKs of the SQLite store; local for the same reason). */
 const SETTLE_LANES: readonly string[] = ['record', 'ai'];
 const SETTLE_MODES: readonly string[] = ['off', 'trial', 'on'];
+/** A moderator's penalty this soon after a report counts as a miss of settling it, whichever way it was given. */
+const SETTLE_MISS_MS = 3 * 86_400_000;
 const COMMENT_KINDS: readonly string[] = ['comment', 'ask', 'escalate', 'clear'];
 
 /** A report plus the moderation columns a decision fills. */
@@ -1016,9 +1018,10 @@ export class MemoryStore implements Store {
   }
 
   insertSettle(row: SettleRow): boolean {
-    if (this.settleRows.has(row.reportId) || !this.reports.some((r) => r.id === row.reportId)) return false;
-    this.settleRows.set(row.reportId, { ...row });
-    this.undoWith(() => this.settleRows.delete(row.reportId));
+    const before = this.settleRows.get(row.reportId);
+    if ((before !== undefined && (before.state !== 'waiting' || row.state === 'waiting')) || !this.reports.some((r) => r.id === row.reportId)) return false;
+    this.settleRows.set(row.reportId, { ...row, owed: row.state !== 'settled' && (before?.owed ?? row.owed) });
+    this.undoWith(() => (before === undefined ? this.settleRows.delete(row.reportId) : this.settleRows.set(row.reportId, before)));
     return true;
   }
 
@@ -1056,10 +1059,35 @@ export class MemoryStore implements Store {
     });
   }
 
+  dueSettles(q: { until: number; limit: number; after?: number; afterId?: string }): ReportRecord[] {
+    return this.reports
+      .filter((r) => r.status === 'open' && r.createdAt <= q.until && (this.settleRows.get(r.id)?.state ?? 'waiting') === 'waiting')
+      .filter((r) => q.after === undefined || r.createdAt > q.after || (r.createdAt === q.after && compare(r.id, q.afterId ?? '') > 0))
+      .sort((a, b) => a.createdAt - b.createdAt || compare(a.id, b.id))
+      .slice(0, q.limit)
+      .map((r) => structuredClone(r));
+  }
+
+  owedSettles(q: { waiting: boolean; limit: number }): SettleRow[] {
+    const open = new Set(this.reports.filter((r) => r.status === 'open').map((r) => r.id));
+    return [...this.settleRows.values()]
+      .filter((r) => r.owed && open.has(r.reportId) && (q.waiting || r.state !== 'waiting'))
+      .sort((a, b) => a.at - b.at || compare(a.reportId, b.reportId))
+      .slice(0, q.limit)
+      .map((r) => ({ ...r }));
+  }
+
+  clearSettleOwed(reportId: string): void {
+    const before = this.settleRows.get(reportId);
+    if (before === undefined || !before.owed) return;
+    this.settleRows.set(reportId, { ...before, owed: false });
+    this.undoWith(() => this.settleRows.set(reportId, before));
+  }
+
   settleCounts(lane: SettleLane, since: number): SettleCounts {
     const out: SettleCounts = { settled: 0, trial: 0, sampled: 0, reopened: 0, left: 0, checked: 0, missed: 0, firstCheckedAt: null, lastCheckedAt: null };
     for (const row of this.settleRows.values()) {
-      if (row.lane !== lane || row.at < since) continue;
+      if (row.lane !== lane || row.at < since || row.state === 'waiting') continue;
       out[row.state] += 1;
       if (row.state !== 'trial' && row.state !== 'sampled') continue;
       const r = this.reports.find((x) => x.id === row.reportId);
@@ -1067,7 +1095,13 @@ export class MemoryStore implements Store {
       out.checked += 1;
       out.firstCheckedAt = Math.min(out.firstCheckedAt ?? row.at, row.at);
       out.lastCheckedAt = Math.max(out.lastCheckedAt ?? row.at, row.at);
-      if (r.status === 'actioned' && this.sanctions.some((x) => x.reportId === r.id && x.kind !== 'note')) out.missed += 1;
+      const reached = this.sanctions.some(
+        (x) =>
+          x.kind !== 'note' &&
+          ((r.status === 'actioned' && x.reportId === r.id) ||
+            (x.targetType === 'subject' && x.value === r.targetSubject && x.source === 'moderator' && x.startsAt >= r.createdAt && x.startsAt <= r.createdAt + SETTLE_MISS_MS)),
+      );
+      if (reached) out.missed += 1;
     }
     return out;
   }
@@ -1458,7 +1492,7 @@ export class MemoryStore implements Store {
       .filter((r) => r.createdAt >= since)
       .sort((a, b) => b.createdAt - a.createdAt || compare(b.id, a.id))
       .slice(0, n)
-      .map((r) => ({ createdAt: r.createdAt, actionedAt: r.actionedAt, status: r.status, reportedReason: r.reportedReason, urgent: r.urgent, badFaith: r.badFaith }));
+      .map((r) => ({ createdAt: r.createdAt, actionedAt: r.actionedAt, status: r.status, reportedReason: r.reportedReason, urgent: r.urgent, badFaith: r.badFaith, ...(r.settled === undefined ? {} : { settled: true }) }));
   }
 
   purgeSanctions(before: number): number {

@@ -4,8 +4,8 @@ import type { SanctionRow, SettleLaneRow, SettleRow, Store, StoredReport } from 
 // The contract of automatic settling (0.4.0): the lanes' switches, the one row a report has, closing a report with the `settled` mark, reopening it, and the counts the miss rate is made from. One
 // suite, run against every Store; SqliteStore is the reference.
 
-type Settling = Store & Required<Pick<Store, 'settleLanes' | 'putSettleLane' | 'insertSettle' | 'settleReport' | 'reopenReport' | 'loadSettles' | 'settleCounts' | 'reporterOutcomes' | 'reporterTally'>>;
-const METHODS = ['settleLanes', 'putSettleLane', 'insertSettle', 'settleReport', 'reopenReport', 'loadSettles', 'settleCounts'] as const;
+type Settling = Store & Required<Pick<Store, 'settleLanes' | 'putSettleLane' | 'insertSettle' | 'settleReport' | 'reopenReport' | 'loadSettles' | 'settleCounts' | 'dueSettles' | 'owedSettles' | 'clearSettleOwed' | 'insightRows' | 'reporterOutcomes' | 'reporterTally'>>;
+const METHODS = ['settleLanes', 'putSettleLane', 'insertSettle', 'settleReport', 'reopenReport', 'loadSettles', 'settleCounts', 'dueSettles', 'owedSettles', 'clearSettleOwed'] as const;
 const settling = (s: Store): Settling => {
   for (const m of METHODS) if (typeof s[m] !== 'function') throw new Error(`this store has no ${m}`);
   return s as Settling;
@@ -35,7 +35,7 @@ const report = (id: string, over: Partial<StoredReport> = {}): StoredReport =>
     status: 'open',
     ...over,
   }) as StoredReport;
-const row = (reportId: string, over: Partial<SettleRow> = {}): SettleRow => ({ reportId, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: NOW + 1, readId: null, secondReadId: null, changedAt: null, changedBy: null, ...over });
+const row = (reportId: string, over: Partial<SettleRow> = {}): SettleRow => ({ reportId, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: NOW + 1, readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false, ...over });
 const lane = (over: Partial<SettleLaneRow> = {}): SettleLaneRow => ({ lane: 'record', mode: 'on', pausedBy: null, since: NOW, setBy: 'owner_ann', countsSince: NOW, ...over });
 const CLOSE = { actor: 'auto:record', note: 'Filed automatically' };
 const sanction = (reportId: string, kind: SanctionRow['kind']): SanctionRow =>
@@ -162,11 +162,11 @@ export function settleContract(name: string, make: () => Store): void {
     describe('the counts', () => {
       const seed = (s: Settling): void => {
         const make1 = (id: string, state: SettleRow['state'], at: number, end?: 'dismissed' | 'note' | 'warning', l: SettleRow['lane'] = 'record'): void => {
-          s.insertReport(report(id));
+          s.insertReport(report(id, { targetSubject: `s_${id}` }));
           if (state === 'settled') return void s.settleReport(row(id, { at, lane: l }), CLOSE);
           s.insertSettle(row(id, { state, at, lane: l, rule: l === 'ai' ? 'ai' : 'repeat' }));
           if (end === undefined) return;
-          if (end !== 'dismissed') s.insertSanctionGroup([sanction(id, end)]);
+          if (end !== 'dismissed') s.insertSanctionGroup([{ ...sanction(id, end), value: `s_${id}` }]);
           s.closeReport(id, end === 'dismissed' ? 'dismissed' : 'actioned', false, 'mod_ann', at + 1, 'n');
         };
         make1('a', 'settled', NOW);
@@ -192,6 +192,74 @@ export function settleContract(name: string, make: () => Store): void {
         s.reopenReport('r1', { by: 'mod_ann', at: NOW + 2 });
         expect(s.settleCounts('record', NOW)).toMatchObject({ settled: 0, reopened: 1, checked: 0, missed: 0 });
       });
+    });
+
+    it('a penalty a moderator gives the person another way within three days is a miss too; a later one, a note or an automatic one is not', () => {
+      const s = settling(make());
+      const cases: Array<[string, Partial<SanctionRow>]> = [
+        ['a', { startsAt: NOW + DAY }],
+        ['b', { startsAt: NOW + 4 * DAY }],
+        ['c', { kind: 'note', startsAt: NOW + DAY }],
+        ['d', { source: 'auto_filter', startsAt: NOW + DAY }],
+        ['e', { startsAt: NOW - 1 }],
+      ];
+      for (const [id, over] of cases) {
+        s.insertReport(report(id, { targetSubject: `s_${id}` }));
+        s.insertSettle(row(id, { state: 'sampled' }));
+        s.insertSanctionGroup([{ ...sanction(id, 'warning'), value: `s_${id}`, reportId: undefined, ...over } as SanctionRow]);
+        s.closeReport(id, 'dismissed', false, 'mod_ann', NOW + DAY, 'n');
+      }
+      expect(s.settleCounts('record', NOW)).toMatchObject({ checked: 5, missed: 1 });
+    });
+
+    describe('waiting, and what staff are still owed', () => {
+      it('a waiting row moves on once and keeps what it owes; a settled one owes nothing; a waiting row never replaces another', () => {
+        const s = settling(make());
+        for (const id of ['a', 'b', 'c']) s.insertReport(report(id));
+        for (const id of ['a', 'b']) expect(s.insertSettle(row(id, { state: 'waiting', owed: true }))).toBe(true);
+        expect(s.insertSettle(row('a', { state: 'waiting', owed: false }))).toBe(false);
+        expect(s.insertSettle(row('a', { state: 'left', code: 'note', at: NOW + 5 }))).toBe(true);
+        expect(s.loadSettles(['a'])).toEqual([row('a', { state: 'left', code: 'note', at: NOW + 5, owed: true })]);
+        expect(s.insertSettle(row('a', { state: 'trial' }))).toBe(false);
+        expect(s.settleReport(row('b'), CLOSE)).toBe(true);
+        expect(s.loadSettles(['b'])).toEqual([row('b')]);
+        expect(s.settleCounts('record', 0)).toMatchObject({ settled: 1, left: 1 });
+      });
+
+      it('owed rows are listed while their report is open, until they are cleared', () => {
+        const s = settling(make());
+        for (const id of ['a', 'b', 'c', 'd']) s.insertReport(report(id));
+        s.insertSettle(row('a', { state: 'waiting', owed: true }));
+        s.insertSettle(row('b', { state: 'left', code: 'note', owed: true, at: NOW + 2 }));
+        s.insertSettle(row('c', { state: 'left', code: 'note', owed: true, at: NOW + 1 }));
+        s.insertSettle(row('d', { state: 'left', code: 'note' }));
+        const ids = (waiting: boolean) => s.owedSettles({ waiting, limit: 10 }).map((r) => r.reportId).sort();
+        expect(ids(false)).toEqual(['b', 'c']);
+        expect(ids(true)).toEqual(['a', 'b', 'c']);
+        s.clearSettleOwed('b');
+        s.closeReport('c', 'dismissed', false, 'mod_ann', NOW, 'n');
+        expect(ids(true)).toEqual(['a']);
+      });
+
+      it('due reports are the open ones past the hold with nothing decided, oldest first, paged; those left for a person are not in the way', () => {
+        const s = settling(make());
+        for (let i = 0; i < 6; i += 1) s.insertReport(report(`r${i}`, { createdAt: NOW + i }));
+        s.insertReport(report('r1b', { createdAt: NOW + 1 }));
+        s.insertSettle(row('r0', { state: 'left', code: 'note' }));
+        s.insertSettle(row('r2', { state: 'waiting' }));
+        s.closeReport('r3', 'dismissed', false, 'mod_ann', NOW, 'n');
+        const page = (over: object = {}) => s.dueSettles({ until: NOW + 4, limit: 10, ...over }).map((r) => r.id);
+        expect(page()).toEqual(['r1', 'r1b', 'r2', 'r4']);
+        expect(page({ limit: 2 })).toEqual(['r1', 'r1b']);
+        expect(page({ after: NOW + 1, afterId: 'r1' })).toEqual(['r1b', 'r2', 'r4']);
+      });
+    });
+
+    it('Insights rows say which reports nobody decided', () => {
+      const s = settling(make());
+      for (const id of ['a', 'b']) s.insertReport(report(id));
+      s.settleReport(row('a'), CLOSE);
+      expect(s.insightRows(0, 10).map((r) => r.settled === true).sort()).toEqual([false, true]);
     });
 
     it('a row goes when its report does', () => {

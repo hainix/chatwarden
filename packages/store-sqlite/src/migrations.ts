@@ -1049,7 +1049,7 @@ ALTER TABLE kit_notices ADD COLUMN explain TEXT;
     // Block 1 (automatic settling): `kit_reports.settled` is the lane that settled the report without a person ('record' or 'ai'); NULL on every existing row and on a report a person decided. The
     //   accuracy of a reporter leaves such a report out, so its covering index (`kit_reports_by_reporter_outcome_overturned`, migration 27) is made again with the column; the name is kept.
     //   `kit_settle_lanes` has one row a lane: the mode, who paused it, and from when its misses are counted. `kit_settles` has one row a report: the lane, the rule, what became of it, the AI reads it
-    //   rested on and who reopened it. Ids, codes and staff refs only: no text and no player. A row is deleted with its report.
+    //   rested on, who reopened it, and whether staff still have to be told of the report (`owed`: a feed held its post back while the report might settle). Ids, codes and staff refs only: no text and no player. A row is deleted with its report.
     version: 32,
     sql: `
 -- Block 1 (automatic settling)
@@ -1069,15 +1069,17 @@ CREATE TABLE kit_settles (
   report_id      TEXT PRIMARY KEY,
   lane           TEXT NOT NULL CHECK (lane IN ('record', 'ai')),
   rule           TEXT NOT NULL,
-  state          TEXT NOT NULL CHECK (state IN ('settled', 'trial', 'sampled', 'left', 'reopened')),
+  state          TEXT NOT NULL CHECK (state IN ('waiting', 'settled', 'trial', 'sampled', 'left', 'reopened')),
   code           TEXT,
   at             INTEGER NOT NULL,
   read_id        TEXT,
   second_read_id TEXT,
   changed_at     INTEGER,
-  changed_by     TEXT
+  changed_by     TEXT,
+  owed           INTEGER NOT NULL DEFAULT 0 CHECK (owed IN (0, 1))
 );
 CREATE INDEX kit_settles_by_lane ON kit_settles (lane, at);
+CREATE INDEX kit_settles_owed ON kit_settles (at, report_id) WHERE owed = 1;
 `,
   },
 ];

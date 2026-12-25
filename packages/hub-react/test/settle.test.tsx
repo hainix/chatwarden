@@ -13,7 +13,7 @@ const panel = async () => (await screen.findByRole('heading', { name: 'Reports c
 const settled = async (w: HubWorld): Promise<string> => {
   const r = await w.file({ reason: 'afk' } as never);
   const id = (r as { id: string }).id;
-  const row = { reportId: id, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null } as const;
+  const row = { reportId: id, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false } as const;
   expect(w.store.settleReport!(row, { actor: 'auto:record', note: 'Filed automatically: nothing was done to the player' })).toBe(true);
   return id;
 };

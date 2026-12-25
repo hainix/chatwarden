@@ -1231,16 +1231,16 @@ export interface SettleLaneRow {
 }
 
 /**
- * What became of a report in automatic settling. `settled` closed it. The others left it open: `trial` (would have been settled), `sampled` (kept for a person, to measure the misses), `left` (a
+ * What became of a report in automatic settling. `waiting` is a new report whose hold is running. `settled` closed it. The others left it open: `trial` (would have been settled), `sampled` (kept for a person, to measure the misses), `left` (a
  * person is needed: the code says why) and `reopened` (settled, then opened again by a person).
  */
-export type SettleState = 'settled' | 'trial' | 'sampled' | 'left' | 'reopened';
+export type SettleState = 'waiting' | 'settled' | 'trial' | 'sampled' | 'left' | 'reopened';
 
 /** One report's settling: at most one row a report, ever. Staff only; ids and codes, no text. */
 export interface SettleRow {
   reportId: string;
   lane: SettleLane;
-  rule: 'repeat' | 'silent' | 'ai';
+  rule: 'repeat' | 'ai';
   state: SettleState;
   /** Why a `left` report needs a person: a closed code (`SettleCode`). Null for the others. */
   code: string | null;
@@ -1252,9 +1252,11 @@ export interface SettleRow {
   /** Who reopened it and when. */
   changedAt: number | null;
   changedBy: string | null;
+  /** Staff have not been told of this report yet: a feed held its post back because it might settle. Kept in the store, so no restart or change of the lanes can lose it. */
+  owed: boolean;
 }
 
-/** One lane's rows since a time. `checked` is the trial and sampled reports a person has decided, `missed` those of them where the decision reached the player (a warning or more; a note does not). */
+/** One lane's rows since a time. `checked` is the trial and sampled reports a person has decided, `missed` those of them where a person did something that reached the player: a warning or more (not a note) in the decision, or by a moderator within three days of the report. A `waiting` row is in none. */
 export interface SettleCounts {
   settled: number;
   trial: number;
@@ -1373,6 +1375,8 @@ export interface InsightRow {
   reportedReason: string | null;
   urgent: boolean;
   badFaith: boolean;
+  /** Settled automatically (0.4.0): it was filed, and nobody decided it. */
+  settled?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1792,23 +1796,29 @@ export interface Store {
     evidence?: string | null,
   ): boolean;
 
-  // Automatic settling (0.4.0, `cw.settle`). OPTIONAL, all seven or none: a store without them never settles anything. SYNCHRONOUS on purpose (like claims).
+  // Automatic settling (0.4.0, `cw.settle`). OPTIONAL, all or none: a store without them never settles anything. SYNCHRONOUS on purpose (like claims).
 
   /** OPTIONAL. The lanes that were ever set. */
   settleLanes?(): SettleLaneRow[];
   /** OPTIONAL. Write a lane's switch (one row a lane). Throws for an unknown lane or mode. */
   putSettleLane?(row: SettleLaneRow): void;
-  /** OPTIONAL. Record a row that leaves the report as it is. False (nothing written) when the report is unknown or has a row. */
+  /** OPTIONAL. Record a row that leaves the report as it is, or move a `waiting` one on (its `owed` is kept). False (nothing written) when the report is unknown or its row is past waiting. */
   insertSettle?(row: SettleRow): boolean;
   /**
-   * OPTIONAL. Settle an `open` report, atomically: `dismissed` with the `settled` mark (`actionedAt` is the row's `at`), and the row. False (nothing written) for a report that is unknown, closed or
-   * has a row. It moves the change token and records no decision, so a person can still make any decision once it is reopened.
+   * OPTIONAL. Settle an `open` report, atomically: `dismissed` with the `settled` mark (`actionedAt` is the row's `at`), and the row, whose `owed` is cleared. False (nothing written) for a report that is unknown, closed or
+   * has a row past `waiting`. It moves the change token and records no decision, so a person can still make any decision once it is reopened.
    */
   settleReport?(row: SettleRow, close: { actor: string; note: string }): boolean;
   /** OPTIONAL. Open a report that was settled, exactly as it was before, and mark its row `reopened`. False for any other report. Moves the change token. */
   reopenReport?(id: string, by: { by: string; at: number }): boolean;
   /** OPTIONAL. The rows of these reports, in the order the ids first appear. A row is deleted with its report. */
   loadSettles?(reportIds: readonly string[]): SettleRow[];
+  /** OPTIONAL. Open reports created at or before `until` with no row or a `waiting` one, oldest first, after the cursor. However many open reports are past waiting, none of them is in the way. */
+  dueSettles?(q: { until: number; limit: number; after?: number; afterId?: string }): ReportRecord[];
+  /** OPTIONAL. The rows that owe an announcement and whose report is open, oldest first; `waiting` ones only when asked for. */
+  owedSettles?(q: { waiting: boolean; limit: number }): SettleRow[];
+  /** OPTIONAL. The announcement was made. */
+  clearSettleOwed?(reportId: string): void;
   /** OPTIONAL. A lane's rows made at or after `since`, counted (see {@link SettleCounts}). */
   settleCounts?(lane: SettleLane, since: number): SettleCounts;
 
