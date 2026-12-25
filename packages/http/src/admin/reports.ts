@@ -1,5 +1,5 @@
 import { BULK_DISMISS_MAX, evidenceKindOf, reasonLabel, safeWarn, suggestedRule } from '@chatwarden/core';
-import type { AiBrief, CaseClaim, Chatwarden, EvidenceKind, ReporterAccuracy, ReportQuery, RuleRef, StaffReport } from '@chatwarden/core';
+import type { SettleLane, AiBrief, CaseClaim, Chatwarden, EvidenceKind, ReporterAccuracy, ReportQuery, RuleRef, StaffReport } from '@chatwarden/core';
 import { HttpError, NotFoundError, ValidationError } from '../errors.js';
 import type { RouteTable } from '../router.js';
 import { roleAtLeast } from '../permissions.js';
@@ -103,6 +103,8 @@ export interface ReportSummary {
    * as it was. A word on the row, never a colour. Staff only.
    */
   urgent?: true;
+  /** Present only on a report settled automatically (0.4.0): the lane that did it. Nobody judged it. */
+  settled?: SettleLane;
   /** Present only after a moderator marked the case as passed to the game's safety team: when (never who). Staff only. */
   handoffAt?: number;
   /**
@@ -202,6 +204,7 @@ const summarize = (
   ...originOf(r),
   ...(originLabel === undefined ? {} : { originLabel }),
   ...(r.urgent ? { urgent: true as const } : {}),
+  ...(r.settled === undefined ? {} : { settled: r.settled }),
   ...(r.handoffAt === null ? {} : { handoffAt: r.handoffAt }),
   ...(escalated && r.status === 'open' && r.escalatedTo !== null ? { escalatedTo: r.escalatedTo } : {}),
 });
@@ -211,6 +214,8 @@ const summarize = (
  * - `GET /reports?urgent=1&status=open&cursor&limit` (`reports.read`): the OPEN urgent reports only, as summaries, newest first, found at any age (a report older than the queue's pages
  *   still shows). `urgent` must be `1`; a status other than `open` is 400 `invalid_query`, so is any other value. An urgent row carries `urgent: true` (and `handoffAt` once marked); a row that
  *   is not urgent has neither key. Every other row is as below.
+ * - `GET /reports?settled=1&cursor&limit` (`reports.read`): the reports settled automatically, newest first; each carries `settled` (the lane). Not with `urgent`, nor a `status` but `dismissed`.
+ * - `POST /reports/:id/reopen` (`reports.decide`): open a settled report again for a person. `{ ok: true }`; 404 `not_found`; 409 `not_settled` for any other report. Audited `report.reopen`.
  * - `POST /reports/:id/urgent { on }` (`reports.urgent`, a moderator's by default): mark a report urgent or not urgent. `{ ok: true }`, also for a repeat; 404 `not_found`; 409
  *   `already_decided` for a decided report; 400 `invalid_request` for anything but exactly `{ on: boolean }`. Audited `report.urgent` on the report, after the write (best effort).
  * - `POST /reports/:id/handoff { takeOver? }` (`reports.handoff`, a moderator's by default): mark the case as passed to the game's safety team: who and when, the first mark only (a
@@ -301,7 +306,8 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
   return {
     'GET /reports': ctx.secure('reports.read', (c) => {
       const scope = c.scope;
-      const { status, cursor, reason, urgent } = c.req.query;
+      const { status, cursor, reason, urgent, settled } = c.req.query;
+      if (settled !== undefined && settled !== '1') throw new HttpError('invalid_query');
       const limit = queryLimit(c.req.query.limit);
       // The urgent queue: `urgent=1` and nothing else is a value; it means open reports, so another status is a contradiction (the facade refuses it too).
       if (urgent !== undefined && urgent !== '1') throw new HttpError('invalid_query');
@@ -309,6 +315,7 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
       // The facade validates `status` and the cursor (ReportQueryError -> 400) and clamps the limit.
       const page = cw.reports.list({
         ...(urgentOnly ? { urgent: true as const } : {}),
+        ...(settled === '1' ? { settled: true as const } : {}),
         ...(status === undefined ? {} : { status: status as NonNullable<ReportQuery['status']> }),
         ...(cursor === undefined ? {} : { before: cursor }),
         ...(limit === undefined ? {} : { limit }),
@@ -418,6 +425,8 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
         : {};
       // A held report shows `hold: { code, at }` (never who held it); every other body is as it was.
       const held = scope === undefined ? cw.legal.status(id) : null;
+      const settledAs = cw.settle.of(id);
+      const settling = settledAs === null ? null : { lane: settledAs.lane, rule: settledAs.rule, state: settledAs.state, code: settledAs.code };
       const shown = {
         ...plain,
         urgent: report.urgent,
@@ -428,6 +437,8 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
         ...workflow,
         ...originOf(report),
         ...(held === null ? {} : { hold: held }),
+        // What automatic settling made of it: nothing at all while a sampled or trial report is open, so whoever decides it is not led.
+        ...(settling === null ? {} : { settle: settling }),
         ...(originLabelOf(report) === undefined ? {} : { originLabel: originLabelOf(report) }),
         reportedReasonLabel: labelOf(report),
         // The clan, guild or team the report is about (a report about a player alone has no key at all); its label is a name, so it is masked like one.
@@ -440,6 +451,15 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
         status: 200,
         body: { report: shown, history, suggest, rule, claim, ai, ...(aiExpected === undefined ? {} : { aiExpected }) },
       };
+    }, { scoped: true }),
+
+    'POST /reports/:id/reopen': ctx.secure('reports.decide', (c) => {
+      const id = c.params.id as string;
+      load(id, c.scope);
+      if (!cw.settle.reopen(id, c.authz.actor)) throw new HttpError('not_settled');
+      // The report is open again: an audit failure is logged, never turned into an error.
+      c.audit('report.reopen', { type: 'report', ref: id }, 'best-effort');
+      return { status: 200, body: { ok: true } };
     }, { scoped: true }),
 
     'POST /reports/:id/urgent': ctx.secure('reports.urgent', (c) => {

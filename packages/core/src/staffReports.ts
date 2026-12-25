@@ -21,8 +21,8 @@ const STATUSES: ReadonlyArray<ReportRecord['status']> = ['open', 'actioned', 'di
  * person query does not take).
  */
 export class ReportQueryError extends Error {
-  readonly field: 'status' | 'before' | 'person' | 'reason' | 'urgent';
-  constructor(field: 'status' | 'before' | 'person' | 'reason' | 'urgent') {
+  readonly field: 'status' | 'before' | 'person' | 'reason' | 'urgent' | 'settled';
+  constructor(field: 'status' | 'before' | 'person' | 'reason' | 'urgent' | 'settled') {
     super(
       field === 'status'
         ? 'reports.list: unknown status'
@@ -112,6 +112,8 @@ export interface ReportQuery {
    * `false` or absent: every report.
    */
   urgent?: boolean;
+  /** `true`: only reports settled automatically (`cw.settle`, 0.4.0), newest first. Not with `person` or `urgent`, nor with a `status` other than `dismissed`. */
+  settled?: true;
   /**
    * Only reports filed in a room whose `scope` tag is one of these (a staff scope): applied in the store query, so the order and the cursor are the unscoped ones. A report with no scope is never
    * listed, an empty list lists nothing, and absent is every report. At most 20 well-formed labels (`RangeError` otherwise).
@@ -204,6 +206,7 @@ export function listStaffReports(store: Store, subjects: SubjectIndex, q: Report
     if (q.status !== undefined) throw new ReportQueryError('status');
     if (q.reason !== undefined) throw new ReportQueryError('reason');
     if (q.urgent !== undefined) throw new ReportQueryError('urgent');
+    if (q.settled !== undefined) throw new ReportQueryError('settled');
     if (q.before !== undefined && q.before !== null) throw new ReportQueryError('before');
     const rows = store.listReportsByPerson(subjects.aliasesOf(q.person), clampLimit(q.limit), scope);
     return { items: rows.filter(inScope).map((r) => staffReport(r, subjects)), next: null };
@@ -211,6 +214,8 @@ export function listStaffReports(store: Store, subjects: SubjectIndex, q: Report
   if (q.status !== undefined && !STATUSES.includes(q.status)) throw new ReportQueryError('status');
   if (q.reason !== undefined && q.reason !== null && !isReasonId(q.reason)) throw new ReportQueryError('reason');
   if (q.urgent !== undefined && typeof q.urgent !== 'boolean') throw new ReportQueryError('urgent');
+  // The settled list is closed reports, so an open or acted-on status is a contradiction, and so is urgent.
+  if (q.settled !== undefined && (q.settled !== true || q.urgent === true || (q.status !== undefined && q.status !== 'dismissed'))) throw new ReportQueryError('settled');
   // The urgent queue is the open urgent reports: another status is a contradiction, not an empty page.
   if (q.urgent === true && q.status !== undefined && q.status !== 'open') throw new ReportQueryError('urgent');
   const cursor = q.before === undefined || q.before === null ? null : decodeReportCursor(q.before);
@@ -222,12 +227,13 @@ export function listStaffReports(store: Store, subjects: SubjectIndex, q: Report
     ...(cursor === null ? {} : { before: cursor.createdAt, beforeId: cursor.id }),
     ...(reason === undefined ? {} : { reason }),
     ...(scope === undefined ? {} : { scope }),
+    ...(q.settled === true ? { settled: true } : {}),
     limit,
   });
   const last = rows[rows.length - 1];
   // The cursor and "is there more" follow the rows the store gave; the filter is applied again to what it returned, so a store
   // that does not know `reason` still cannot show the wrong reports.
-  const items = rows.filter(inScope).map((r) => staffReport(r, subjects)).filter((r) => !urgentOnly || r.urgent);
+  const items = rows.filter(inScope).map((r) => staffReport(r, subjects)).filter((r) => (!urgentOnly || r.urgent) && (q.settled !== true || r.settled !== undefined));
   return {
     items: reason === undefined ? items : items.filter((r) => r.reportedReason === reason),
     next: rows.length === limit && last !== undefined ? encodeReportCursor(last.createdAt, last.id) : null,

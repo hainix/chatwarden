@@ -6,9 +6,9 @@ import { looksLikeInjection } from './injection.js';
 import { promptPrinciples } from './principles.js';
 import { cleanText, redactText } from './redact.js';
 import { AI_OUTPUT_SCHEMA } from './schema.js';
-import { AI_CONFIRM_PROMPT_VERSION, AI_PROMPT_VERSION } from './types.js';
+import { AI_CHALLENGE_PROMPT_VERSION, AI_CONFIRM_PROMPT_VERSION, AI_PROMPT_VERSION } from './types.js';
 import type { ActivityCheck } from '../types.js';
-import type { AIActivity, AIExample, AIExampleInput, AIReadInput, AISignal } from './types.js';
+import type { AIActivity, AIExample, AIExampleInput, AIPurpose, AIReadInput, AISignal } from './types.js';
 
 // The prompt (design sections 6, 7 and 8). Two parts. The STABLE part is the instructions plus the team's rules, level meanings
 // and standard: byte-identical for the same policy, so a provider can cache it, and free of outcomes, ladder, ids and times, so a
@@ -85,6 +85,29 @@ const SECOND_LOOK = [
 
 /** The confirming read's instructions: BASE with its data line reworded, then the SECOND LOOK paragraph. Byte-identical for the same policy, so a provider can cache it. */
 const CONFIRM_INSTRUCTIONS = [...BASE.map((l) => (l === TRUST_DATA_LINE ? CONFIRM_DATA_LINE : l)), ...SECOND_LOOK].join('\n');
+
+/**
+ * The challenge read's own paragraph (`purpose: 'challenge'`): the second reader before a report is closed without a person. A missed breach is the harm here, so it looks for the breach first, and it has
+ * a way to say that the chat cannot answer the report.
+ */
+const CHALLENGE = [
+  '',
+  'SECOND LOOK',
+  '- You are the second reader of this report. Another reader has already judged it and you have not been told what they decided. If you also find nothing, the report is closed and no person reads it. So look for the breach first: the strongest honest case that a line written by P1 breaks a rule.',
+  '- Look for an insult passed off as a joke, a slur or threat spelled or spaced to slip past a filter, a hateful code word, sexual pressure, someone singled out over several lines, and a line in a language other than the rest.',
+  '- Answer no_action only when the lines let you say that no rule was broken. Answer upheld or noted when a breach is a fair reading.',
+  '- Answer unclear when the lines cannot settle it: the note or the reason is about something chat does not show (how someone played, what happened before the first line, a name), you cannot read the language, or the lines that matter seem to be missing.',
+];
+
+/** The challenge read's instructions. Byte-identical for the same policy, so a provider can cache it. */
+const CHALLENGE_INSTRUCTIONS = [...BASE.map((l) => (l === TRUST_DATA_LINE ? CONFIRM_DATA_LINE : l)), ...CHALLENGE].join('\n');
+
+/** The three prompts: their instructions and the version a stored read keeps. */
+const PURPOSES: Readonly<Record<AIPurpose, { instructions: string; version: number }>> = {
+  read: { instructions: INSTRUCTIONS, version: AI_PROMPT_VERSION },
+  confirm: { instructions: CONFIRM_INSTRUCTIONS, version: AI_CONFIRM_PROMPT_VERSION },
+  challenge: { instructions: CHALLENGE_INSTRUCTIONS, version: AI_CHALLENGE_PROMPT_VERSION },
+};
 
 /** How the row of appeal cautions begins. The input hash leaves every row that begins this way out. */
 export const CAUTIONS_ROW = 'Caution on appeal history: ';
@@ -251,9 +274,9 @@ export interface BuildAIInputArgs {
   activity?: ActivityCheck | null;
   /**
    * `'confirm'` renders the confirming read (design 3 ruling 8): the same lines, note and policy, the confirming instructions, its own prompt version, and NO examples, signal counts
-   * or cautions, whatever the three fields above hold. Default `'read'`.
+   * or cautions, whatever the three fields above hold. `'challenge'` renders the challenge read the same way with its own instructions. Default `'read'`.
    */
-  purpose?: 'read' | 'confirm';
+  purpose?: AIPurpose;
 }
 
 /**
@@ -265,19 +288,21 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
   const { policy, chosen } = args;
   const profile: unknown = policy.profile;
   validateProfile(profile);
-  const confirm = args.purpose === 'confirm';
-  const examples = confirm ? [] : prepareExamples(args.examples).map((e) => e.example);
+  const purpose = args.purpose ?? 'read';
+  // A second read gets the lines and the note, and nothing that could tip it.
+  const second = purpose !== 'read';
+  const examples = second ? [] : prepareExamples(args.examples).map((e) => e.example);
   const note = args.note === undefined ? chosen.note : args.note;
   const lines = chosen.lines.map((l) => ({ ref: l.ref, secondsIn: l.secondsIn, who: l.who, text: l.text, blocked: l.blocked, filtered: l.filtered }));
   const people = chosen.people.map((p) => ({ alias: p.alias, role: p.role }));
-  const signals: AISignal[] = (confirm ? [] : (args.signals ?? [])).map((s) => ({ label: oneLine(s.label), polarity: s.polarity, distinct: s.distinct, windowDays: s.windowDays }));
+  const signals: AISignal[] = (second ? [] : (args.signals ?? [])).map((s) => ({ label: oneLine(s.label), polarity: s.polarity, distinct: s.distinct, windowDays: s.windowDays }));
   // A caution is a rule number and one of two words, copied value by value: nothing else a caller passes can reach the prompt.
   const cautions: Array<{ rule: number; band: 'elevated' | 'high' }> = [];
-  for (const c of confirm ? [] : (args.cautions ?? [])) {
+  for (const c of second ? [] : (args.cautions ?? [])) {
     if (Number.isSafeInteger(c.rule) && c.rule >= 1 && (c.band === 'elevated' || c.band === 'high')) cautions.push({ rule: c.rule, band: c.band });
   }
 
-  const activity = confirm ? null : activityFacts(args.activity);
+  const activity = second ? null : activityFacts(args.activity);
 
   const data = [
     '<data>',
@@ -296,8 +321,8 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
   ];
 
   return {
-    promptVersion: confirm ? AI_CONFIRM_PROMPT_VERSION : PROMPT_VERSION,
-    ...(confirm ? { purpose: 'confirm' as const } : {}),
+    promptVersion: PURPOSES[purpose].version,
+    ...(second ? { purpose } : {}),
     report: { reason: args.reason === null ? null : { id: args.reason.id, label: oneLine(args.reason.label) }, note },
     people,
     lines,
@@ -314,6 +339,6 @@ export function buildAIInput(args: BuildAIInputArgs): AIReadInput {
     ...(signals.length === 0 ? {} : { signals }),
     ...(cautions.length === 0 ? {} : { cautions }),
     ...(activity === null ? {} : { activity }),
-    prompt: { stable: `${confirm ? CONFIRM_INSTRUCTIONS : INSTRUCTIONS}\n\n${aiPolicyText(policy)}`, variable: `${data.join('\n')}\n`, schema: AI_OUTPUT_SCHEMA },
+    prompt: { stable: `${PURPOSES[purpose].instructions}\n\n${aiPolicyText(policy)}`, variable: `${data.join('\n')}\n`, schema: AI_OUTPUT_SCHEMA },
   };
 }

@@ -23,6 +23,8 @@ export const SECRET = 'admin-world-secret';
 export type Logged = Array<[string, Record<string, string | number | boolean> | undefined]>;
 
 export interface WorldOptions {
+  /** Automatic settling (`createChatwarden({ settle })`). */
+  settle?: import('@chatwarden/core').SettleOptions;
   /** Change the real store before the kit starts (for example, take methods off it to stand in for a custom store written before a feature). */
   editStore?: (store: ReturnType<typeof openStore>) => void;
   wrap?: (cw: Chatwarden) => Chatwarden;
@@ -74,6 +76,7 @@ export async function world(over: WorldOptions = {}) {
     ...(over.rules === undefined ? {} : { rules: over.rules }),
     ...(over.signals === undefined ? {} : { signals: over.signals }),
     ...(over.bundleSecret === undefined ? {} : { bundleSecret: over.bundleSecret }),
+    ...(over.settle === undefined ? {} : { settle: over.settle }),
     ...(over.matcher === undefined ? {} : { matcher: over.matcher }),
     ...(over.profanity === undefined ? {} : { profanity: over.profanity }),
     ...(over.limits === undefined ? {} : { limits: over.limits }),

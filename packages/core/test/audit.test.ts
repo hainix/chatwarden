@@ -80,6 +80,8 @@ describe('AUDIT_ACTIONS and ROLES', () => {
       'room.retract',
       'insights.view',
       'game.view',
+      'settle.set',
+      'report.reopen',
     ]);
     expect([...ROLES]).toEqual(['moderator', 'senior', 'owner']);
   });
@@ -117,7 +119,7 @@ describe('cw.audit.record and list', () => {
     for (const action of AUDIT_ACTIONS) {
       // A policy row must say what it changed (see audit-policy.test.ts); every other row carries ids only.
       const detail =
-        action === 'policy.update' || action === 'policy.reset' ? { detail: { sections: [] } } : action === 'ai.acting' || action === 'ai.undo_all' ? { detail: { sections: ['ai'], reason: 'because' } } : {};
+        action === 'policy.update' || action === 'policy.reset' ? { detail: { sections: [] } } : action === 'ai.acting' || action === 'ai.undo_all' || action === 'settle.set' ? { detail: { sections: ['ai'], reason: 'because' } } : {};
       // The AI rows point at a report; ai.read is the AI's own, with no role (see ai/audit-ai.test.ts).
       const ai = action.startsWith('ai.') && action !== 'ai.acting' && action !== 'ai.undo_all' ? { target: { type: 'report', ref: 'r1' } } : {};
       const who = action === 'ai.read' || action === 'ai.act' ? { actor: 'ai:test:model', role: null } : {};
@@ -128,7 +130,7 @@ describe('cw.audit.record and list', () => {
           ? { target: { type: 'appeal', ref: 'ap1' } }
           : action === 'name.rename_required' || action === 'person.automation' || action === 'privacy.export' || action === 'privacy.erase'
             ? { target: { type: 'person', ref: 's_a1' } }
-            : action.startsWith('legal.') || ['report.urgent', 'report.handoff', 'report.comment', 'report.comment_remove', 'report.escalate'].includes(action)
+            : action.startsWith('legal.') || ['report.urgent', 'report.handoff', 'report.comment', 'report.comment_remove', 'report.escalate', 'report.reopen'].includes(action)
               ? { target: { type: 'report', ref: 'r1' } }
               : action.startsWith('room.')
                 ? { target: { type: 'room', ref: 'lobby' } }

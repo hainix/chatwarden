@@ -20,6 +20,7 @@ import { personRoutes } from './people.js';
 import { privacyRoutes } from './privacy.js';
 import { policyRoutes } from './policy.js';
 import { policyProfileRoutes } from './policyProfile.js';
+import { settleRoutes } from './settle.js';
 import { setupRoutes } from './setup.js';
 import type { PolicyOptions } from './policy.js';
 import { reportRoutes } from './reports.js';
@@ -66,6 +67,7 @@ export { roomRoutes } from './rooms.js';
 export { workflowRoutes } from './workflow.js';
 export type { ReporterAccuracySummary, ReportSummary } from './reports.js';
 export { sanctionRoutes } from './sanctions.js';
+export { settleRoutes } from './settle.js';
 export { teamRoutes } from './team.js';
 export { termRoutes } from './terms.js';
 export type { ExceptionListRow, TermListRow, TermMatchMode, TermMetadata, TermsAdmin, TermsEditor } from './terms.js';
@@ -130,6 +132,7 @@ export function adminRoutes(cw: Chatwarden, options: AdminRoutesOptions): RouteT
     ...contextRoutes(ctx),
     ...filterRoutes(ctx, options.recentLines ?? (() => [])),
     ...aiRoutes(ctx),
+    ...settleRoutes(ctx),
     ...auditRoutes(ctx),
   };
 }

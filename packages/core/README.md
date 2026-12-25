@@ -1208,6 +1208,7 @@ in a browser.
 | `rules` | The numbered Community Rules, from `defineRules`. Defaults to the preset's starter set. |
 | `autoRestrictRule` | The rule number the automatic slur filter cites (default 1). Must be an active rule. |
 | `ai` | `{ adapter, maxLevel?, dailyBudgetMicros?, ... }`: turns on AI reads (levels 1 and 2). Off without it. See "The AI (levels 1 and 2)" below. |
+| `settle` | `{ record?, ai?, sampleShare?, holdMs? }`: lets the kit close or file reports that need nobody. Off without it, and each lane stays off until an owner turns it on. See "Automatic settling" below. |
 | `signals` | `{ accountAgeDays? }`: the one hook the profile cannot hold (how old a player's account is, for the new-account guard). The kinds, guards and feeds are in `profile.signals`. Needs a store with the signal methods (SQLite; `withMemorySignals(store)` for the in-memory store). |
 | `bundleSecret` | At least 32 characters: signs the evidence bundle of a held report (`cw.legal.bundle`) with an HMAC. Never logged, never echoed. Without one the bundle is produced unsigned (`hmacSha256: null`). A shorter one throws at creation. |
 

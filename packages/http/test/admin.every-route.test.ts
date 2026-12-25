@@ -88,6 +88,8 @@ const SPECS: Spec[] = [
   { name: 'GET /setup', method: 'GET', path: () => '/setup', lock: {}, min: 'owner' },
   { name: 'POST /setup/apply', method: 'POST', path: () => '/setup/apply', body: { game: 'social', version: 0 }, lock: {}, min: 'owner' },
   { name: 'POST /setup/dismiss', method: 'POST', path: () => '/setup/dismiss', body: {}, lock: {}, min: 'owner' },
+  // Automatic settling (0.4.0): the status. The other routes are in the list below.
+  { name: 'GET /settle', method: 'GET', path: () => '/settle', lock: { 'policy.read': 'owner' }, min: 'moderator' },
   { name: 'GET /audit', method: 'GET', path: () => '/audit', lock: { 'audit.read': 'owner' }, min: 'senior' },
 ];
 
@@ -165,6 +167,11 @@ describe('every new admin route: 401 without authz, 403 below the needed role', 
         'POST /ai/acting/pause',
         'POST /ai/acting/resume',
         'POST /ai/acting/off',
+        // Automatic settling (their own checks are in admin.settle.test.ts: they need a world with a lane and a settled report).
+        'POST /settle/:lane',
+        'POST /settle/:lane/pause',
+        'POST /settle/:lane/resume',
+        'POST /reports/:id/reopen',
         ...SPECS.map((s) => s.name),
       ].sort(),
     );

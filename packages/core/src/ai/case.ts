@@ -40,6 +40,8 @@ export interface Prepared {
    * first use and kept: the queue prepares hundreds of cases and almost none is ever confirmed.
    */
   confirm(adapterId: string): { input: AIReadInput; hash: string };
+  /** The same for the challenge read (`purpose: 'challenge'`), the second read before a report is settled without a person. */
+  challenge(adapterId: string): { input: AIReadInput; hash: string };
 }
 
 export interface PrepareArgs {
@@ -59,8 +61,20 @@ export function prepareCase(args: PrepareArgs): Prepared {
   const build = (examples: readonly AIExampleInput[], signals?: readonly AISignal[], cautions?: BuildAIInputArgs['cautions']): AIReadInput =>
     buildAIInput({ policy, reason, chosen, examples, ...(signals === undefined ? {} : { signals }), ...(cautions === undefined ? {} : { cautions }), activity: report.activityCheck ?? null });
   const input = build([]);
-  let confirmInput: AIReadInput | undefined;
-  const confirmHashes = new Map<string, string>();
+  /** A second read's input, rendered on first use and kept, with its hash for each adapter. */
+  const secondRead = (purpose: 'confirm' | 'challenge'): Prepared['confirm'] => {
+    let made: AIReadInput | undefined;
+    const hashes = new Map<string, string>();
+    return (adapterId) => {
+      made ??= buildAIInput({ policy, reason, chosen, purpose });
+      let hash = hashes.get(adapterId);
+      if (hash === undefined) {
+        hash = inputHash(made, adapterId);
+        hashes.set(adapterId, hash);
+      }
+      return { input: made, hash };
+    };
+  };
 
   // The tripwire reads what the players typed (the raw text), whatever is sent.
   const rawOf = new Map(report.excerpt.map((l) => [l.lineId, l.raw]));
@@ -79,14 +93,7 @@ export function prepareCase(args: PrepareArgs): Prepared {
     idOf: new Map(chosen.lines.map((l) => [l.ref, l.lineId])),
     ownLineIds: new Set(chosen.lines.filter((l) => l.byReported).map((l) => l.lineId)),
     build,
-    confirm: (adapterId) => {
-      confirmInput ??= buildAIInput({ policy, reason, chosen, purpose: 'confirm' });
-      let hash = confirmHashes.get(adapterId);
-      if (hash === undefined) {
-        hash = inputHash(confirmInput, adapterId);
-        confirmHashes.set(adapterId, hash);
-      }
-      return { input: confirmInput, hash };
-    },
+    confirm: secondRead('confirm'),
+    challenge: secondRead('challenge'),
   };
 }

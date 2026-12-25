@@ -124,6 +124,10 @@ import type {
 } from './staffViews.js';
 import { listStaffReports, staffReport } from './staffReports.js';
 import type { ReportPage, ReportQuery, StaffReport } from './staffReports.js';
+import { resolveSettle } from './settle/options.js';
+import type { SettleOptions } from './settle/options.js';
+import { INERT_SETTLE } from './settle/inert.js';
+import type { SettleFacade } from './settle/service.js';
 import { SubjectIndex } from './subjects.js';
 import { CaseDesk, ReasonBook } from './team.js';
 import type { CaseClaim, ClaimOutcome, NextCase } from './team.js';
@@ -313,6 +317,11 @@ export interface ChatwardenOptions {
    * once at creation, as with any optional Store method; a bad option still throws. The adapter runs on the server only; see `ModerationAI`.
    */
   ai?: AiOptions;
+  /**
+   * Automatic settling (0.4.0, `cw.settle`): close or file the reports that need nobody, and keep a measured sample for people. It never does anything to a player. Each lane set up here is still off until an
+   * owner turns it on. Needs a store with the settling methods (both bundled stores have them); without them it is inert and logs `chatwarden.settle_store_unsupported` once.
+   */
+  settle?: SettleOptions;
   /**
    * Signals: what the game records about a player. The kinds, the guards and the feeds are in the profile (`profile.signals`); this
    * holds the one hook the profile cannot. Signals need a store with the three signal methods (SQLite has them; the in-memory store has them
@@ -933,6 +942,8 @@ export interface Chatwarden {
    * for players or moderators. Staff only: a read describes chat lines.
    */
   ai: AiFacade;
+  /** Automatic settling: the lanes, their numbers, what became of a report, and reopening one. Always present; without the `settle` option it answers as if there were none. Staff only. */
+  settle: SettleFacade;
   /**
    * Signals: what the game records about a player (muted by others, kicked, left mid-game), counted by distinct source. A signal never
    * acts: it is read only where a profile rule says so (the Person page record, the ladder suggestion, the AI read, the queue order).
@@ -1420,6 +1431,12 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   const aiModule = opts.ai === undefined ? undefined : await import('./ai/service.js');
   // The actor (design 6.1) is loaded only when the code asks for acting (`ai.act`): the only module that may ever write what the AI does to a person. In this release it only records.
   const actorModule = opts.ai?.act === undefined ? undefined : await import('./aiActor/service.js');
+  // Settling likewise: loaded only when the code sets up a lane and the store can keep it.
+  const settleOptions = opts.settle === undefined ? null : resolveSettle(opts.settle, opts.ai !== undefined);
+  const settleWanted = settleOptions !== null && (settleOptions.record !== null || settleOptions.ai);
+  const settleModule = settleWanted ? await import('./settle/service.js') : undefined;
+  const settleKept = settleModule?.storeSettles(store) === true;
+  if (settleWanted && !settleKept) safeWarn(logger, 'chatwarden.settle_store_unsupported');
   // A bad option throws here. A store without the AI methods (the in-memory store has them only through `withMemoryAi`) does not: the AI stays
   // inert and the kit says so once, like any optional Store method it cannot use.
   const aiMissing = opts.ai !== undefined && aiModule !== undefined ? aiModule.checkAiSetup(store, opts.ai) : [];
@@ -2122,6 +2139,24 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
         });
   aiRef.service = aiService;
   const ai: AiFacade = aiService ?? createInertAi();
+  const settle: SettleFacade =
+    settleModule === undefined || settleOptions === null || !settleKept
+      ? INERT_SETTLE
+      : new settleModule.SettleService({
+          store,
+          clock,
+          options: settleOptions,
+          subjects,
+          automation,
+          automationKept,
+          reasons: () => policy.profileNow().reporting.reasons,
+          enabled,
+          settleActivity: (report) => reports.settleActivity(report),
+          ai: () => (aiService === undefined ? null : { on: () => aiService.level() > 0, reads: (report) => aiService.readsReport(report), nothingFound: (id) => aiService.nothingFound(id) }),
+          hash: (input) => hmacSha256Hex(opts.secret, input),
+          emit: (event) => bus.emit(event),
+          logger,
+        });
   const appealService: AppealService = new AppealService({
     store,
     subjects,
@@ -2216,6 +2251,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
 
   return {
     ai,
+    settle,
     signals: {
       record: (input) => signals.record(input),
       counts: (subject, o) => signals.counts(subject, o),
@@ -2722,6 +2758,7 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     close: async () => {
       if (timer !== undefined) clearInterval(timer);
       timer = undefined;
+      settle.close();
       // Stop reading and abort calls in flight, and let them end before the store goes.
       ai.close();
       await ai.idle();

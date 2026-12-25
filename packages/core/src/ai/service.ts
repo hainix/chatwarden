@@ -23,6 +23,7 @@ import { AI_ACT_CAPS_DEFAULTS, checkActCaps } from './caps.js';
 import type { AiActCaps } from './caps.js';
 import type { ActStep, HoldbackHasher } from './actPlan.js';
 import { aiActorOf } from './actorId.js';
+import { challengeClears, readsClear } from './clear.js';
 import { assertWithinCeilings, AICeilingError } from './ceilings.js';
 import { actionsOnTarget, AI_EXAMPLES_MIN, pickExampleLines } from './casebook.js';
 import type { AiOutcomeArgs } from './casebook.js';
@@ -599,6 +600,12 @@ function stepOf(s: Suggestion): SuggestionStep | null {
   return { kind: o.kind, durationMs: o.durationMs, label: s.label };
 }
 
+/** What {@link AiService.nothingFound} answers. */
+export type NothingFound =
+  | { state: 'clear' | 'disagrees'; readId: string; secondReadId: string }
+  | { state: 'unsure'; readId: string }
+  | { state: 'none' | 'wait' };
+
 export class AiService implements AiFacade {
   protected readonly store: AiStore;
   protected readonly clock: Clock;
@@ -1123,6 +1130,37 @@ export class AiService implements AiFacade {
       this.warn('ai.confirm_failed', err);
       return { state: 'wait' };
     }
+  }
+
+  /**
+   * Whether two reads agree that a report shows nothing to act on (automatic settling, design 2026-12-25): the case's own read, then the challenge read, which is asked for the breach. `clear` carries both
+   * ids. `unsure` is a finished first read that is not sure of it, `disagrees` a second read that found something or could not say, `none` no usable read (the AI off, a reason it does not read, a read that
+   * ended without an answer), and `wait` a read still to come. It costs against the same daily caps. Never throws.
+   */
+  async nothingFound(reportId: string): Promise<NothingFound> {
+    try {
+      if (this.isClosed || this.level() === 0) return { state: 'none' };
+      const report = this.store.loadReport(reportId);
+      if (report === null || report.status !== 'open' || this.skips(report)) return { state: 'none' };
+      const prepared = this.prepare(report);
+      const own = this.store.loadAiReadFor(reportId, prepared.hash);
+      if (own === null || own.read === null) return own !== null && isFinalRow(own) ? { state: 'none' } : { state: 'wait' };
+      if (!readsClear(own.read, prepared.injection)) return { state: 'unsure', readId: own.id };
+      const end = await runRead(this.env(), reportId, { purpose: 'challenge' });
+      if (end.ended === 'none') return { state: 'none' };
+      if (end.ended !== 'ok' || end.readId === undefined) return { state: 'wait' };
+      const second = this.store.loadAiReadById(end.readId);
+      if (second === null || second.read === null) return { state: 'none' };
+      return { state: challengeClears(second.read, prepared.injection) ? 'clear' : 'disagrees', readId: own.id, secondReadId: second.id };
+    } catch (err) {
+      this.warn('ai.challenge_failed', err);
+      return { state: 'wait' };
+    }
+  }
+
+  /** Whether the AI reads this report at all: on, and not a report about play or a name. */
+  readsReport(report: ReportRecord): boolean {
+    return this.level() > 0 && !this.skips(report);
   }
 
   idle(): Promise<void> {
