@@ -39,7 +39,7 @@ const row = (reportId: string, over: Partial<SettleRow> = {}): SettleRow => ({ r
 const lane = (over: Partial<SettleLaneRow> = {}): SettleLaneRow => ({ lane: 'record', mode: 'on', pausedBy: null, since: NOW, setBy: 'owner_ann', countsSince: NOW, ...over });
 const CLOSE = { actor: 'auto:record', note: 'Filed automatically' };
 const sanction = (reportId: string, kind: SanctionRow['kind']): SanctionRow =>
-  ({ id: `x-${reportId}`, groupId: `g-${reportId}`, refCode: `M-${reportId}`, kind, targetType: 'subject', value: 's_tgt', startsAt: NOW, endsAt: null, reason: 'r', rule: 6, actor: 'mod_ann', source: 'moderator', automated: false, pending: false, reportId }) as unknown as SanctionRow;
+  ({ id: `x-${reportId}`, groupId: `g-${reportId}`, refCode: `M-${reportId}`, kind, targetType: 'subject', value: 's_tgt', startsAt: NOW, endsAt: null, reason: 'r', rule: 6, gapNote: null, gapStatus: null, roomId: null, actor: 'mod_ann', source: 'moderator', automated: false, pending: false, reportId }) as unknown as SanctionRow;
 
 export function settleContract(name: string, make: () => Store): void {
   describe(`settle contract: ${name}`, () => {
