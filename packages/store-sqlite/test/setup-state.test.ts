@@ -74,10 +74,10 @@ describe('the setup state in kit_meta', () => {
     expect(store.getSetupState?.()).toEqual({ dismissedAt: null });
   });
 
-  it('the setup state added no migration of its own: 31 is the notice explanation (release 0.4.0) and mentions neither kit_meta nor the setup', () => {
-    expect(MIGRATIONS.at(-1)?.version).toBe(31);
-    expect(MIGRATIONS).toHaveLength(31);
-    expect(MIGRATIONS.at(-1)?.sql ?? '').not.toMatch(/kit_meta|setup/i);
+  it('the setup state added no migration of its own: 31 is the notice explanation, 32 automatic settling (release 0.4.0), and neither mentions kit_meta or the setup', () => {
+    expect(MIGRATIONS.at(-1)?.version).toBe(32);
+    expect(MIGRATIONS).toHaveLength(32);
+    for (const m of MIGRATIONS.slice(-2)) expect(m.sql).not.toMatch(/kit_meta|setup/i);
   });
 
   it('the kit_meta rows other than schema_version are unchanged by a fresh store (control)', () => {

@@ -91,7 +91,8 @@ export type {
   InsightRow,
   ReportComment,
 } from './types.js';
-export { CLAIM_TTL_MS, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS } from './types.js';
+export { CLAIM_TTL_MS, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS, SETTLE_LANES, SETTLE_MODES } from './types.js';
+export type { SettleCounts, SettleLane, SettleLaneRow, SettleMode, SettleRow, SettleState } from './types.js';
 export {
   CaseDesk,
   CLAIM_BUSY_TRIES,

@@ -147,7 +147,7 @@ describe('migration 29, Block 2 (reports after the game): kit_reports.filed_afte
     expect(M29?.sql ?? '').toMatch(/-- Block 1 \(evidence snapshots\)/);
     expect(M29?.sql ?? '').toMatch(/-- Block 2 \(reports after the game\)/);
     expect(M29?.sql ?? '').toContain('ALTER TABLE kit_reports ADD COLUMN filed_after INTEGER;');
-    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
+    expect(MIGRATIONS.find((m) => m.version === 33)).toBeUndefined();
   });
 
   it('a fresh database has a nullable INTEGER column with no default and no CHECK', () => {

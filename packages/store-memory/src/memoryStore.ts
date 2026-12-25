@@ -50,6 +50,10 @@ import type {
   PrivacyCategory,
   ReportExcerptLine,
   SubjectExport,
+  SettleCounts,
+  SettleLane,
+  SettleLaneRow,
+  SettleRow,
 } from '@chatwarden/core';
 
 /** Local on purpose: core's randomId is internal, and this package must still link against core 0.1.0 (peer ^0.1.0).
@@ -72,6 +76,9 @@ export function newId(): string {
 
 /** The most entries one report's thread holds (core's `COMMENTS_PER_REPORT_MAX`; local because this package imports types only from core). */
 const COMMENTS_MAX = 50;
+/** The settling lanes and modes (the CHECKs of the SQLite store; local for the same reason). */
+const SETTLE_LANES: readonly string[] = ['record', 'ai'];
+const SETTLE_MODES: readonly string[] = ['off', 'trial', 'on'];
 const COMMENT_KINDS: readonly string[] = ['comment', 'ask', 'escalate', 'clear'];
 
 /** A report plus the moderation columns a decision fills. */
@@ -129,6 +136,9 @@ export class MemoryStore implements Store {
   protected games = new Map<string, GameRow>();
   /** The shared pacer's rows by (room, person). Operational state: kept out of the undo log, so a rolled-back decision does not roll a player's pacing back. */
   protected pace = new Map<string, PaceStateRow>();
+  /** Automatic settling: the lanes' switches and the one row a report has, by report id (a Map keeps the order of writing). */
+  protected settleLaneRows = new Map<string, SettleLaneRow>();
+  protected settleRows = new Map<string, SettleRow>();
   /** Recorded decisions by key. */
   protected decisions = new Map<string, DecisionRow>();
   /** Notices in insertion order (stands in for SQLite's rowid). */
@@ -866,7 +876,8 @@ export class MemoryStore implements Store {
     const tally: ReporterTally = { open: 0, actioned: 0, dismissed: 0, badFaith: 0 };
     const wanted = new Set(reporters);
     for (const r of this.reports) {
-      if (r.origin !== null || !wanted.has(r.reporterSubject)) continue;
+      // A report settled automatically was judged by nobody: it is not a dismissal.
+      if (r.origin !== null || !wanted.has(r.reporterSubject) || r.settled !== undefined) continue;
       // An actioned report whose sanction was overturned on appeal is not counted as actioned: it has its own count, left off while it is none (the 0.2.0 shape).
       if (r.status === 'actioned' && this.overturnedReports.has(r.id)) tally.overturned = (tally.overturned ?? 0) + 1;
       else tally[r.status] += 1;
@@ -879,7 +890,7 @@ export class MemoryStore implements Store {
     const wanted = new Set(reporters);
     const by = new Map<SubjectId, ReporterOutcomeRow>();
     for (const r of this.reports) {
-      if (r.origin !== null || !wanted.has(r.reporterSubject) || r.status === 'open' || r.createdAt < since) continue;
+      if (r.origin !== null || !wanted.has(r.reporterSubject) || r.status === 'open' || r.settled !== undefined || r.createdAt < since) continue;
       // A report about someone who may be at risk is never a reporter's false report: it is left out of the numbers.
       if (r.reportedReason === 'welfare') continue;
       const row = by.get(r.reporterSubject) ?? { reporter: r.reporterSubject, actioned: 0, noAction: 0, badFaith: 0, overturned: 0 };
@@ -902,6 +913,7 @@ export class MemoryStore implements Store {
         if (q.status !== undefined && r.status !== q.status) return false;
         if (q.reason !== undefined && r.reportedReason !== q.reason) return false;
         if (q.urgent === true && !r.urgent) return false;
+        if (q.settled !== undefined && q.settled !== (r.settled !== undefined)) return false;
         if (!inScope(r, q.scope)) return false;
         if (q.before === undefined) return true;
         if (r.createdAt !== q.before) return r.createdAt < q.before;
@@ -917,7 +929,7 @@ export class MemoryStore implements Store {
     const out: ReporterDecision[] = [];
     // The newest 200 decided reports with a reason, newest first.
     const decided = this.reports
-      .filter((r) => r.origin === null && wanted.has(r.reporterSubject) && r.status !== 'open' && (r.reportedReason ?? null) !== null)
+      .filter((r) => r.origin === null && wanted.has(r.reporterSubject) && r.status !== 'open' && r.settled === undefined && (r.reportedReason ?? null) !== null)
       .sort((a, b) => b.createdAt - a.createdAt || compare(b.id, a.id))
       .slice(0, 200);
     for (const r of decided) {
@@ -988,6 +1000,76 @@ export class MemoryStore implements Store {
     this.undoWith(() => Object.assign(r, before));
     this.bump();
     return true;
+  }
+
+  // Automatic settling (synchronous, see the Store interface).
+
+  settleLanes(): SettleLaneRow[] {
+    return [...this.settleLaneRows.values()].map((r) => ({ ...r }));
+  }
+
+  putSettleLane(row: SettleLaneRow): void {
+    if (!SETTLE_LANES.includes(row.lane) || !SETTLE_MODES.includes(row.mode)) throw new Error('putSettleLane: unknown lane or mode');
+    const before = this.settleLaneRows.get(row.lane);
+    this.settleLaneRows.set(row.lane, { ...row });
+    this.undoWith(() => (before === undefined ? this.settleLaneRows.delete(row.lane) : this.settleLaneRows.set(row.lane, before)));
+  }
+
+  insertSettle(row: SettleRow): boolean {
+    if (this.settleRows.has(row.reportId) || !this.reports.some((r) => r.id === row.reportId)) return false;
+    this.settleRows.set(row.reportId, { ...row });
+    this.undoWith(() => this.settleRows.delete(row.reportId));
+    return true;
+  }
+
+  settleReport(row: SettleRow, close: { actor: string; note: string }): boolean {
+    return this.transaction(() => {
+      const r = this.reports.find((x) => x.id === row.reportId);
+      if (r === undefined || r.status !== 'open' || !this.insertSettle({ ...row, state: 'settled' })) return false;
+      this.closeReport(row.reportId, 'dismissed', false, close.actor, row.at, close.note);
+      r.settled = row.lane;
+      this.undoWith(() => delete r.settled);
+      return true;
+    });
+  }
+
+  reopenReport(id: string, by: { by: string; at: number }): boolean {
+    const r = this.reports.find((x) => x.id === id);
+    const row = this.settleRows.get(id);
+    if (r === undefined || r.settled === undefined || row === undefined) return false;
+    const before = { status: r.status, actionedAt: r.actionedAt, actionedBy: r.actionedBy, modNote: r.modNote, settled: r.settled };
+    Object.assign(r, { status: 'open', actionedAt: null, actionedBy: null, modNote: null });
+    delete r.settled;
+    this.settleRows.set(id, { ...row, state: 'reopened', changedAt: by.at, changedBy: by.by });
+    this.undoWith(() => {
+      Object.assign(r, before);
+      this.settleRows.set(id, row);
+    });
+    this.bump();
+    return true;
+  }
+
+  loadSettles(reportIds: readonly string[]): SettleRow[] {
+    return [...new Set(reportIds)].flatMap((id) => {
+      const row = this.settleRows.get(id);
+      return row === undefined ? [] : [{ ...row }];
+    });
+  }
+
+  settleCounts(lane: SettleLane, since: number): SettleCounts {
+    const out: SettleCounts = { settled: 0, trial: 0, sampled: 0, reopened: 0, left: 0, checked: 0, missed: 0, firstCheckedAt: null, lastCheckedAt: null };
+    for (const row of this.settleRows.values()) {
+      if (row.lane !== lane || row.at < since) continue;
+      out[row.state] += 1;
+      if (row.state !== 'trial' && row.state !== 'sampled') continue;
+      const r = this.reports.find((x) => x.id === row.reportId);
+      if (r === undefined || r.status === 'open') continue;
+      out.checked += 1;
+      out.firstCheckedAt = Math.min(out.firstCheckedAt ?? row.at, row.at);
+      out.lastCheckedAt = Math.max(out.lastCheckedAt ?? row.at, row.at);
+      if (r.status === 'actioned' && this.sanctions.some((x) => x.reportId === r.id && x.kind !== 'note')) out.missed += 1;
+    }
+    return out;
   }
 
   insertDecision(key: string, reportId: string, at: number, resultJson: string): void {
@@ -1068,10 +1150,14 @@ export class MemoryStore implements Store {
       // So does the staff thread.
       const comments = this.comments;
       this.comments = comments.filter((c) => !gone.has(c.reportId));
+      // And its settling row.
+      const settles = this.settleRows;
+      this.settleRows = new Map([...settles].filter(([id]) => !gone.has(id)));
       this.undoWith(() => {
         this.reports = snapshot;
         this.aiReads = reads;
         this.comments = comments;
+        this.settleRows = settles;
         for (const d of dropped) this.decisions.set(d.key, d);
       });
     }
@@ -1600,6 +1686,7 @@ export class MemoryStore implements Store {
     if (about.size > 0) {
       const decisions = new Map(this.decisions);
       for (const d of decisions.values()) if (about.has(d.reportId)) this.decisions.delete(d.key);
+      if ([...about].some((id) => this.settleRows.has(id))) this.swap(this.settleRows, new Map([...this.settleRows].filter(([id]) => !about.has(id))), (v) => (this.settleRows = v));
       this.undoWith(() => {
         this.decisions = decisions;
       });

@@ -251,7 +251,7 @@ export const PRIVACY_REGISTRY: readonly PrivacyRule[] = [
   },
   {
     category: 'workflow',
-    tables: ['kit_claims', 'kit_discord_threads', 'kit_links', 'kit_report_comments'],
+    tables: ['kit_claims', 'kit_discord_threads', 'kit_links', 'kit_report_comments', 'kit_settle_lanes', 'kit_settles'],
     export: 'Only how many free-text staff comments sit on reports that name the person, never the text or the staff member. The other staff workflow rows are not exported.',
     eraseSafety: 'Deleted: a claim on the case, the Discord thread map entry, the staff comments on a deleted report, the links to deleted reports and the EOS link of a deleted sanction. The text of a staff comment on a report that stays, where the person is the reporter or wrote a line, is replaced by a marker. An EOS report link is only a hash of the report and stays until it ages out.',
     eraseNone: 'Deleted: a claim on the case, the Discord thread map entry, the staff comments on a deleted report, the links to deleted reports and the EOS link of a deleted sanction. The text of a staff comment on a report that stays, where the person is the reporter or wrote a line, is replaced by a marker. An EOS report link is only a hash of the report and stays until it ages out.',

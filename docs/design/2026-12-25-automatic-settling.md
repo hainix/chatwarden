@@ -79,9 +79,11 @@ cw.settle.sweep();             // the 60 second timer runs it
 ```
 
 Storage (migration 32): `kit_reports.settled` (the lane, null for every other report), `kit_settle_lanes` (one row a lane) and
-`kit_settles` (one row a report: lane, rule, state, times). States: `settled`, `trial`, `sampled`, `refused`, `reopened`.
+`kit_settles` (one row a report: lane, rule, state, times). States: `settled`, `trial`, `sampled`, `left`, `reopened`.
 
-Events: `report.settled` and `report.reopened`. `report.closed` is not sent: it announces a person's verdict.
+Events: `report.settled`, `report.reopened` and `report.needs_person`. `report.closed` is not sent: it announces a person's verdict.
+While a lane is on, the Discord feed waits with its post for a new report until `report.needs_person` says someone has to look, so a
+settled report pings nobody. An urgent report is posted at once, as always.
 
 ## 5. The hub
 

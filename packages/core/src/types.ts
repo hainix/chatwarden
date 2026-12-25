@@ -1206,6 +1206,66 @@ export interface ReportRecord extends Omit<StoredReport, 'status' | 'reportedRea
    * report. Staff only: it is never part of a notice or any other player-facing value.
    */
   badFaithEvidence: string | null;
+  /** The lane that settled the report automatically (0.4.0). Absent on every other report: nobody judged this one, so its `dismissed` says nothing about the reporter. */
+  settled?: SettleLane;
+}
+
+/** The two kinds of automatic settling (0.4.0): `record` rests on facts the server witnessed, `ai` on two reads that agree. */
+export type SettleLane = 'record' | 'ai';
+export const SETTLE_LANES: readonly SettleLane[] = Object.freeze(['record', 'ai'] as const);
+/** `off`; `trial` records what would be settled and leaves the report open; `on` settles. */
+export type SettleMode = 'off' | 'trial' | 'on';
+export const SETTLE_MODES: readonly SettleMode[] = Object.freeze(['off', 'trial', 'on'] as const);
+
+/** A lane's switch as it is stored. */
+export interface SettleLaneRow {
+  lane: SettleLane;
+  mode: SettleMode;
+  /** Who paused it: a staff ref, or `'auto'` when its own miss rate did. Null while it is not paused. */
+  pausedBy: string | null;
+  /** When `mode` was last set, epoch ms. */
+  since: number;
+  setBy: string;
+  /** The miss rate counts rows from here (a lane that starts again after a pause is measured afresh). */
+  countsSince: number;
+}
+
+/**
+ * What became of a report in automatic settling. `settled` closed it. The others left it open: `trial` (would have been settled), `sampled` (kept for a person, to measure the misses), `left` (a
+ * person is needed: the code says why) and `reopened` (settled, then opened again by a person).
+ */
+export type SettleState = 'settled' | 'trial' | 'sampled' | 'left' | 'reopened';
+
+/** One report's settling: at most one row a report, ever. Staff only; ids and codes, no text. */
+export interface SettleRow {
+  reportId: string;
+  lane: SettleLane;
+  rule: 'repeat' | 'silent' | 'ai';
+  state: SettleState;
+  /** Why a `left` report needs a person: a closed code (`SettleCode`). Null for the others. */
+  code: string | null;
+  /** Epoch ms. */
+  at: number;
+  /** The AI reads it rests on (the `ai` lane). */
+  readId: string | null;
+  secondReadId: string | null;
+  /** Who reopened it and when. */
+  changedAt: number | null;
+  changedBy: string | null;
+}
+
+/** One lane's rows since a time. `checked` is the trial and sampled reports a person has decided, `missed` those of them where the decision reached the player (a warning or more; a note does not). */
+export interface SettleCounts {
+  settled: number;
+  trial: number;
+  sampled: number;
+  reopened: number;
+  left: number;
+  checked: number;
+  missed: number;
+  /** The `at` of the first and the last checked row. */
+  firstCheckedAt: number | null;
+  lastCheckedAt: number | null;
 }
 
 /** What {@link Store.listReports} takes. */
@@ -1218,6 +1278,8 @@ export interface ReportListQuery {
   reason?: string | null;
   /** Only urgent reports when true; false or omitted keeps all. */
   urgent?: boolean;
+  /** True keeps only reports settled automatically (0.4.0), false leaves them out; omit for all. A store with the settling methods must apply it. */
+  settled?: boolean;
   /**
    * Only reports whose `scope` is one of these (a staff scope): applied in the query, so paging and the cursor are the unscoped ones. An empty list matches nothing and a report with no scope is
    * never matched. Absent: every report. A store MUST apply it (the contract suite fails one that does not).
@@ -1729,6 +1791,26 @@ export interface Store {
     note: string,
     evidence?: string | null,
   ): boolean;
+
+  // Automatic settling (0.4.0, `cw.settle`). OPTIONAL, all seven or none: a store without them never settles anything. SYNCHRONOUS on purpose (like claims).
+
+  /** OPTIONAL. The lanes that were ever set. */
+  settleLanes?(): SettleLaneRow[];
+  /** OPTIONAL. Write a lane's switch (one row a lane). Throws for an unknown lane or mode. */
+  putSettleLane?(row: SettleLaneRow): void;
+  /** OPTIONAL. Record a row that leaves the report as it is. False (nothing written) when the report is unknown or has a row. */
+  insertSettle?(row: SettleRow): boolean;
+  /**
+   * OPTIONAL. Settle an `open` report, atomically: `dismissed` with the `settled` mark (`actionedAt` is the row's `at`), and the row. False (nothing written) for a report that is unknown, closed or
+   * has a row. It moves the change token and records no decision, so a person can still make any decision once it is reopened.
+   */
+  settleReport?(row: SettleRow, close: { actor: string; note: string }): boolean;
+  /** OPTIONAL. Open a report that was settled, exactly as it was before, and mark its row `reopened`. False for any other report. Moves the change token. */
+  reopenReport?(id: string, by: { by: string; at: number }): boolean;
+  /** OPTIONAL. The rows of these reports, in the order the ids first appear. A row is deleted with its report. */
+  loadSettles?(reportIds: readonly string[]): SettleRow[];
+  /** OPTIONAL. A lane's rows made at or after `since`, counted (see {@link SettleCounts}). */
+  settleCounts?(lane: SettleLane, since: number): SettleCounts;
 
   /** Record a decision. A `key` that is already recorded throws (nothing is written). */
   insertDecision(key: string, reportId: string, at: number, resultJson: string): void;

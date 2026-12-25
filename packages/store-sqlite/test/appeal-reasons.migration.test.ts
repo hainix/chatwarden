@@ -60,7 +60,7 @@ describe('migration 27, block 2: kit_appeals.reason_code', () => {
     expect(M27?.sql ?? '').toMatch(/-- Block 1/);
     expect(M27?.sql ?? '').toMatch(/-- Block 2 \(appeals landing, fixed reasons\)/);
     expect(M27?.sql ?? '').toContain('ALTER TABLE kit_appeals ADD COLUMN reason_code TEXT;');
-    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
+    expect(MIGRATIONS.find((m) => m.version === 33)).toBeUndefined();
   });
 
   it('a version 26 database with decided and open appeals upgrades: every row is untouched and reads without a code', () => {

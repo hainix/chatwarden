@@ -72,7 +72,7 @@ describe('migration 31: kit_notices.explain', () => {
     old.close();
     const before = db.prepare('SELECT id, kind, rule, evidence, excerpt_json FROM kit_notices ORDER BY id').all();
     const store = openStore({ db });
-    expect(store.schemaVersion()).toBe(31);
+    expect(store.schemaVersion()).toBe(MIGRATIONS.length);
     expect(db.prepare('SELECT explain FROM kit_notices ORDER BY id').all().map((r) => r.explain)).toEqual([null, null]);
     expect(db.prepare('SELECT id, kind, rule, evidence, excerpt_json FROM kit_notices ORDER BY id').all()).toEqual(before);
     for (const r of store.loadNotices(['s_a'])) {

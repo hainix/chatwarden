@@ -53,7 +53,7 @@ const game = (id: string, over: Partial<GameRow> = {}): GameRow => ({
 describe('migration 30: kit_games and kit_game_seats', () => {
   it('is the release 0.4.0 migration (31, the notice explanation, follows it in the same release), and the versions run 1..N without a gap', () => {
     expect(M30).toBeDefined();
-    expect(MIGRATIONS.filter((m) => m.version > 29).map((m) => m.version)).toEqual([30, 31]);
+    expect(MIGRATIONS.filter((m) => m.version > 29).map((m) => m.version)).toEqual([30, 31, 32]);
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(M30?.sql ?? '').toMatch(/-- Block 1 \(game records\)/);
     expect(M30?.sql ?? '').toMatch(/-- Block 2 \(reports carry the game\)/);
