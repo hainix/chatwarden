@@ -24,6 +24,8 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
 export interface WorldOptions {
+  /** Automatic settling (`createChatwarden({ settle })`). */
+  settle?: import('@chatwarden/core').SettleOptions | undefined;
   role?: Role | null;
   actor?: string;
   /** Make the caller a scoped moderator (`Authz.scope`): they see only the reports of rooms tagged with one of these labels. */
@@ -124,6 +126,7 @@ export async function hubWorld(opts: WorldOptions = {}) {
     ...(adapter === undefined ? {} : { ai: { adapter, ...(opts.ai?.options ?? {}) } }),
     retention: opts.signalsMs === undefined ? false : { signalsMs: opts.signalsMs },
     ...(opts.limits === undefined ? {} : { limits: opts.limits }),
+    ...(opts.settle === undefined ? {} : { settle: opts.settle }),
     ...(opts.signals === undefined ? {} : { signals: opts.signals }),
   });
   const community = opts.community === undefined ? undefined : makeCommunity(live, opts.community);

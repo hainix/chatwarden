@@ -4,10 +4,12 @@ import { ActDialog } from '../ai/ActDialog.js';
 import { ActingStatus } from '../ai/ActingStatus.js';
 import { actOffered, actingOn, blockedKey } from '../ai/acting.js';
 import { GateTable } from '../ai/GateTable.js';
+import { SettlePanel } from '../ai/SettlePanel.js';
 import { ShadowList } from '../ai/ShadowList.js';
 import { useAiT } from '../ai/i18n.js';
 import type { AiT } from '../ai/i18n.js';
 import { useHub } from '../context.js';
+import { useFeatures } from '../features.js';
 import { useHubData } from '../hooks.js';
 import { ruleLabel } from '../labels.js';
 import { SaveBar } from '../policy/SaveBar.js';
@@ -302,6 +304,7 @@ export function AiSettingsScreen() {
   const t = useAiT();
   const { t: hubT } = useHub();
   const policy = usePolicy();
+  const { settle } = useFeatures();
   return (
     <div className="cw-screen">
       <div className="cw-bar">
@@ -313,6 +316,7 @@ export function AiSettingsScreen() {
       <Fetched state={{ data: policy.data, error: policy.error, loading: policy.loading, reload: policy.reload }} what={hubT('hub.state.what.settings')}>
         {(state) => <Editor state={state} policy={policy} />}
       </Fetched>
+      {settle && <SettlePanel />}
     </div>
   );
 }

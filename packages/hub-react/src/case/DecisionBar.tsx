@@ -290,7 +290,7 @@ export function DecisionBar() {
             </div>
           </Notice>
         )}
-        <Decided detail={detail.data as ReportDetail} />
+        <Decided detail={detail.data as ReportDetail} onReopened={detail.reload} />
       </>
     );
   } else if (!canDecide) {

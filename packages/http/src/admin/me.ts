@@ -27,6 +27,8 @@ export interface MeFeatures {
    * The same answer for every caller, a scoped one included: what a caller may see in the screens is still scoped by the routes.
    */
   games: boolean;
+  /** Automatic settling is set up (`createChatwarden({ settle })` with a store that can keep it, 0.4.0). Present, as `true`, only then. */
+  settle?: boolean;
 }
 
 
@@ -81,6 +83,7 @@ export function meRoutes(ctx: AdminContext, options: { community?: boolean } = {
         workflow: cw.desk.workflowEnabled(),
         insights: cw.insights.enabled(),
         games: cw.games.recorded(),
+        ...(scope === undefined && cw.settle.status().available ? { settle: true } : {}),
       };
       body.features = features;
       return { status: 200, body };

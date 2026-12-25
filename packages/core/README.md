@@ -1132,6 +1132,36 @@ New in 0.1.14. **Nothing in this release writes a sanction.** The AI still never
 - **Prompt version 5: every AI-enabled kit reads its open reports once more.** `AI_PROMPT_VERSION` is 5 and the input hash includes the read's purpose, so every stored read is stale once after the upgrade. The sweeper brings them up to date at 5 a sweep, inside your daily call and spend caps. The case read's prompt text is unchanged; the confirming read has its own prompt (`AI_CONFIRM_PROMPT_VERSION` 1).
 - **Names:** `cw.ai.acting`, `cw.ai.actions`, `cw.ai.effectiveLevel`, `AiActingFacade`, `AiActingState`, `AiActingMode`, `AiActingResult`, `AiActingError`, `AiActingRow`, `AiActionsFacade`, `AiActionView`, `AiActionRow`, `AiActionState`, `AiActionPatch`, `AiActOptions`, `AiActCaps`, `AI_ACT_CAPS_DEFAULTS`, `AI_ACT_CAPS_BANDS`, `checkActCaps`, `ACT_WORD`, `AI_SHADOW_DAYS_BAND`, `AI_SHADOW_DAYS_DEFAULT`, `retention.aiActionsMs`, `PurgeResult.aiActions`, `AiOptions.maxLevel`, `AiOptions.act`, `AiOptions.watch`, `AIReadInput.purpose`, the profile's `ai.actExcludeRules` and the optional `Store` methods above.
 
+## Automatic settling
+
+New in 0.4.0. Most reports end with nothing done to a player. `settle` lets the kit close or file those reports itself, so people see the ones that need them. **It never does anything to a player**: no
+sanction, no note, no strike and no notice.
+
+```ts
+import type { SettleOptions } from '@chatwarden/core';
+
+// Pass it as `createChatwarden({ settle, ... })`.
+export const settle: SettleOptions = {
+  record: { games: 2, windowDays: 30, silent: true }, // facts the server witnessed
+  ai: true, // two AI reads that agree; needs the `ai` option
+  sampleShare: 0.1,
+};
+```
+
+- **Two lanes, each off until an owner turns it on** (Settings > AI in the hub, or `cw.settle.set(lane, mode, actor)`): `off`, `trial` (records what would be settled and leaves the report open) and `on`.
+- **`record`** has two rules. *Repeat*: under a reason with the activity check, the first `games` distinct games in `windowDays` are filed and the next goes to a person. *Silent*: a chat report is closed
+  when its transcript has lines and none is by the reported person.
+- **`ai`** closes a report when the case's read finds nothing with high confidence and a second read, asked to look for the breach, finds nothing either. It may be turned on after a trial with 50 checked
+  reports over 7 days and at most 5% missed.
+- **A share is sampled.** `sampleShare` of what would be settled stays open for a person, who is not told until they have decided. A *miss* is one of those on which they did something that reaches the
+  player. A lane whose misses are clearly above 5% stops itself (`settle.paused`).
+- **Always a person:** an urgent report, one a filter filed, a claimed or escalated case, a report on hold, someone marked "do not automate", someone with an open appeal or a penalty in the last 90 days,
+  and, in the `record` lane, a report with a note.
+- **Nobody judged it.** A settled report is `dismissed` with `settled` set to its lane. It is not in the reporter's accuracy, it teaches the AI nothing, and `cw.settle.reopen(reportId, actor)` gives it back
+  to people, who may then decide anything.
+- **It waits** 10 minutes (`holdMs`), so the reporter's follow-up is in, and it fails towards people: any error leaves the report open.
+- **Events:** `report.settled`, `report.reopened`, and `report.needs_person` for a feed that held its post back while `cw.settle.defers(reportId)` was true (the Discord feed does).
+
 ## Typing indicators
 
 Do not show a "typing..." indicator for a player who cannot chat. `cw.chat.restricted(who, { roomId, seatId })` runs the
