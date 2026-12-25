@@ -136,7 +136,7 @@ describe('Detailed: the Activity check fact', () => {
     ['timedOut', 'Activity check: supports the report.', 'They timed out of the game.'],
     ['bot', 'Activity check: supports the report.', 'They left the game.'],
     ['contradicts', "Activity check: doesn't support the report.", 'Over 22 minutes of play they never kept the table waiting a minute and stayed connected.'],
-    ['pending', 'Activity check: still checking (ready in about a minute).', ''],
+    ['pending', 'Activity check: still checking (ready in about 3m).', ''],
     ['notTracked', 'Activity check: unclear.', "This game doesn't record activity, so it can't confirm either way."],
     ['tooShort', 'Activity check: unclear.', 'They played too briefly to judge.'],
     ['removed', 'Activity check: unclear.', 'They were removed from the game; see the game record.'],

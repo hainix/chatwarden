@@ -98,6 +98,10 @@ export function activityCheckText(t: HubT, locale: string, check: ActivityCheck,
           return { head, body: t('hub.activity.unclear.removed') };
         case 'no_game':
           return { head, body: t('hub.activity.unclear.noGame') };
+        case 'idle':
+          return { head, body: t('hub.activity.unclear.idle', { count: check.idleStretches, longest: preciseDuration(check.longestIdleMs, locale) }) };
+        case 'away':
+          return { head, body: t('hub.activity.unclear.away', { away }) };
         default:
           return { head, body: '' };
       }

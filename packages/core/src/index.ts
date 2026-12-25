@@ -327,6 +327,7 @@ export {
   GAME_REASONS_MAX,
   GAME_SEATS_MAX,
   GAME_SETTLE_EXTRA_MS,
+  GAME_SUPPORT_IDLE_MS_DEFAULT,
   gameKindOf,
   gameReasonLabel,
   isGameId,

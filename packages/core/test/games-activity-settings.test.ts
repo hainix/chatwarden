@@ -67,10 +67,47 @@ describe('through the profile', () => {
   });
 });
 
+describe('supportIdleMs', () => {
+  it('is 3 minutes by default, and never less than idleMs', () => {
+    expect(resolveGames(undefined).supportIdleMs).toBe(180_000);
+    expect(resolveGames({ idleMs: 30_000 }).supportIdleMs).toBe(180_000);
+    expect(resolveGames({ idleMs: 600_000 }).supportIdleMs).toBe(600_000);
+  });
+  it.each([60_000, 180_000, 3_600_000])('accepts %i', (n) => expect(resolveGames({ supportIdleMs: n }).supportIdleMs).toBe(n));
+  it.each([0, -1, 59_999, 3_600_001, 1.5, Number.NaN, '180000', null, true])('refuses %j (the default idleMs is 60 s)', (v) => throwsAt(() => resolveGames({ supportIdleMs: v as never }), 'games.supportIdleMs'));
+  it('may be shorter than the default idleMs when idleMs is', () => {
+    expect(resolveGames({ idleMs: 10_000, supportIdleMs: 10_000 }).supportIdleMs).toBe(10_000);
+  });
+});
+
+describe('an override moves the numbers that follow from it', () => {
+  it.each([
+    [{ idleMs: 120_000 }, { idleMs: 120_000, supportIdleMs: 180_000, settleMs: 210_000 }],
+    [{ idleMs: 600_000 }, { idleMs: 600_000, supportIdleMs: 600_000, settleMs: 630_000 }],
+    [{ supportIdleMs: 60_000 }, { idleMs: 60_000, supportIdleMs: 60_000, settleMs: 90_000 }],
+    [{ minPeople: 3 }, { idleMs: 60_000, supportIdleMs: 180_000, settleMs: 210_000 }],
+    [{ settleMs: 100_000 }, { supportIdleMs: 180_000, settleMs: 100_000 }],
+  ])('over a preset: %j', (games, want) => expect(resolveProfile('relaxed', { games }).games).toMatchObject(want));
+
+  it('over a profile of your own, a number you set yourself stays', () => {
+    const mine = resolveProfile('standard', { games: { settleMs: 400_000 } });
+    expect(resolveProfile(mine, { games: { supportIdleMs: 300_000 } }).games).toMatchObject({ supportIdleMs: 300_000, settleMs: 400_000 });
+    const derived = resolveProfile('standard', { games: { idleMs: 90_000 } });
+    expect(resolveProfile(derived, { games: { supportIdleMs: 300_000 } }).games).toMatchObject({ idleMs: 90_000, supportIdleMs: 300_000, settleMs: 330_000 });
+  });
+
+  it('does not change the profile it starts from', () => {
+    const mine = resolveProfile('standard');
+    resolveProfile(mine, { games: { idleMs: 600_000 } });
+    expect(mine.games.settleMs).toBe(210_000);
+  });
+});
+
 describe('settleMs (fix round 1)', () => {
-  it('defaults to idleMs plus 30 s, so a custom idleMs moves it', () => {
-    expect(resolveGames(undefined).settleMs).toBe(90_000);
-    expect(resolveGames({ idleMs: 20_000 }).settleMs).toBe(50_000);
+  it('defaults to supportIdleMs plus 30 s, so a wait still running at the filing can reach it', () => {
+    expect(resolveGames(undefined).settleMs).toBe(210_000);
+    expect(resolveGames({ idleMs: 20_000 }).settleMs).toBe(210_000);
+    expect(resolveGames({ idleMs: 20_000, supportIdleMs: 20_000 }).settleMs).toBe(50_000);
     expect(resolveGames({ idleMs: 600_000 }).settleMs).toBe(630_000);
   });
 
@@ -108,7 +145,7 @@ describe('settleMs (fix round 1)', () => {
     const once = resolveGames({ idleMs: 30_000, settleMs: 45_000 });
     expect(once.settleMs).toBe(45_000);
     expect(resolveGames(once as never)).toEqual(once);
-    expect(resolveGames(resolveGames({ idleMs: 20_000 }) as never).settleMs).toBe(50_000);
+    expect(resolveGames(resolveGames({ idleMs: 20_000 }) as never).settleMs).toBe(210_000);
     expect(resolveGames(resolveGames({ idleMs: 600_000 }) as never).settleMs).toBe(630_000);
   });
 
@@ -126,7 +163,8 @@ describe('the defaults are exported from the package root (final review minor 10
     const g = resolveGames(undefined);
     expect(g.idleMs).toBe(root.GAME_IDLE_MS_DEFAULT);
     expect(g.minCheckMs).toBe(root.GAME_MIN_CHECK_MS_DEFAULT);
-    expect(g.settleMs).toBe(root.GAME_IDLE_MS_DEFAULT + root.GAME_SETTLE_EXTRA_MS);
+    expect(g.supportIdleMs).toBe(root.GAME_SUPPORT_IDLE_MS_DEFAULT);
+    expect(g.settleMs).toBe(root.GAME_SUPPORT_IDLE_MS_DEFAULT + root.GAME_SETTLE_EXTRA_MS);
   });
 
   it('the older game constants are still exported alongside', async () => {

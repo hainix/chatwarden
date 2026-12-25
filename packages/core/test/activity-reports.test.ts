@@ -106,9 +106,9 @@ describe('a live report under afk', () => {
       expect(checkOf(w, idOf(await live(w, g.room)))).toMatchObject({ verdict: 'supports', why, playedMs: 2 * MIN });
     });
 
-    it('conceded supports it (conceding is leaving: why left); lost does not', async () => {
+    it('neither conceding nor losing supports it: they finished their game', async () => {
       for (const [reason, want] of [
-        ['conceded', { verdict: 'supports', why: 'left', playedMs: 6 * MIN }],
+        ['conceded', { verdict: 'contradicts', why: 'active', playedMs: 6 * MIN }],
         ['lost', { verdict: 'contradicts', why: 'active', playedMs: 6 * MIN }],
       ] as const) {
         const w = await kit();

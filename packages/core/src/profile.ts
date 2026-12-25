@@ -44,7 +44,7 @@ import type { NameSettings, ResolvedNames } from './names.js';
 import { checkSignalFeeds, resolveSignals } from './signals.js';
 import type { ResolvedSignals, SignalFeeds, SignalSettings } from './signals.js';
 import { resolveContexts } from './contexts.js';
-import { resolveGames } from './games.js';
+import { resolveGames, withoutDerived } from './games.js';
 import type { GameSettings, ResolvedGames } from './games.js';
 import type { ContextSettings, ResolvedContexts } from './contexts.js';
 import { ProfileError } from './profileError.js';
@@ -238,8 +238,8 @@ export interface ModerationProfile extends ModerationProfileBase {
   contexts?: Record<string, ContextSettings>;
   /**
    * Game records (0.4.0, `cw.games`): how many people make a game worth recording (`minPeople`), how short a disconnect folds into a blip (`blipMs`), whether the kit records the removal signals from the events
-   * (`signals`), the activity check's numbers (`idleMs`: how long the table waiting on a seat counts as idle, 60 s by default; `minCheckMs`: how much play it takes before a report can be called not
-   * supported, 5 minutes; `settleMs`: how long a check that could still change waits before it settles, `idleMs` plus 30 s, never less than `idleMs`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
+   * (`signals`), the activity check's numbers (`idleMs`: how long the table waiting on a seat counts as idle, 60 s by default; `supportIdleMs`: how much waiting and time away, in all, supports a report, 3 minutes; `minCheckMs`: how much play it takes before a report can be called not
+   * supported, 5 minutes; `settleMs`: how long a check that could still change waits before it settles, `supportIdleMs` plus 30 s, never less than `idleMs`), and the custom event `kinds` and the `reasons` labels a game declares. Code only, like `contexts`: a stored policy layer never changes it. A profile without `games` records games of two people or more.
    * See {@link GameSettings}.
    */
   games?: GameSettings;
@@ -1132,6 +1132,7 @@ export function resolveProfile(
   } else {
     base = preset;
   }
+  if (isPlain(overrides) && isPlain(overrides.games) && isPlain(base) && isPlain(base.games)) base = { ...base, games: withoutDerived(base.games) };
   return finalize(merge(base, overrides));
 }
 

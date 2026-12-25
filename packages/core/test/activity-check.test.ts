@@ -180,12 +180,12 @@ describe('supports: went out', () => {
     expect(check(rec({ events: [out('p1', T0 + 4 * MIN, reason)] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why });
   });
 
-  it('out by conceded supports with why left, like a bot that took the seat because they conceded (conceding is leaving)', () => {
-    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left', playedMs: 6 * MIN });
+  it('out by conceded does not support (conceding is not leaving: they finished their game)', () => {
+    expect(check(rec({ events: [out('p1', T0 + 6 * MIN, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 6 * MIN });
   });
 
-  it('conceded supports in an untracked record and before minCheckMs of play, as leaving does', () => {
-    expect(check(rec({ activity: undefined, events: [out('p1', T0 + 10 * SEC, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'supports', why: 'left' });
+  it('conceded clears nobody in an untracked record', () => {
+    expect(check(rec({ activity: undefined, events: [out('p1', T0 + 10 * SEC, 'conceded')] }), T0 + 10 * MIN)).toMatchObject({ verdict: 'unclear', why: 'not_tracked' });
   });
 
   it('a concede after the filing time is not in the window', () => {
@@ -439,7 +439,6 @@ describe('a bot that took the seat over (fix round 1: an end state guards contra
 
   it.each([
     ['left', 'left'],
-    ['conceded', 'left'],
     ['away', 'away'],
     ['host', 'away'],
   ] as const)('a bot there because of %s supports, why %s', (cause, why) => {
@@ -603,5 +602,52 @@ describe('the threshold the check was made with', () => {
 
   it('a check with no game has none (there is no threshold to speak of)', () => {
     expect(check(null, T0 + MIN)).not.toHaveProperty('idleMs');
+  });
+});
+
+describe('the check can disagree: supportIdleMs and conceding (automatic settling design, section 3)', () => {
+  const S = { ...SETTINGS, supportIdleMs: 180_000 };
+  const at = (events: StoredGameEvent[], over: Partial<GameRow> = {}) => computeActivityCheck(rec({ events, ...over }), 'sub-a', T0 + 20 * MIN, S, canon);
+  const down = (when: number): StoredGameEvent => ({ kind: 'disconnected', seat: 'p1', at: when });
+  const up = (when: number, awayMs: number): StoredGameEvent => ({ kind: 'reconnected', seat: 'p1', awayMs, at: when });
+
+  it.each([
+    ['one minute-long wait is some waiting, not enough to say', [60_000], 'unclear', 'idle'],
+    ['one millisecond under the threshold in all', [90_000, 89_999], 'unclear', 'idle'],
+    ['exactly the threshold in one stretch', [180_000], 'supports', 'idle'],
+    ['exactly the threshold over several stretches', [60_000, 60_000, 60_000], 'supports', 'idle'],
+    ['a stretch under idleMs never counts', [59_999, 59_999, 59_999, 59_999], 'contradicts', 'active'],
+  ] as const)('%s', (_name, stretches, verdict, why) => {
+    const events = stretches.map((ms, i) => idle('p1', T0 + (i + 1) * 4 * MIN, ms));
+    expect(at(events)).toMatchObject({ verdict, why });
+  });
+
+  it('time away uses the same threshold, and adds to the waiting', () => {
+    expect(at([down(T0 + MIN), up(T0 + 2.5 * MIN, 90_000)])).toMatchObject({ verdict: 'unclear', why: 'away', awayMs: 90_000 });
+    expect(at([down(T0 + MIN), up(T0 + 4 * MIN, 180_000)])).toMatchObject({ verdict: 'supports', why: 'away' });
+    expect(at([down(T0 + MIN), up(T0 + 2.5 * MIN, 90_000), idle('p1', T0 + 6 * MIN, 90_000)])).toMatchObject({ verdict: 'supports', why: 'idle' });
+  });
+
+  it('some waiting is unclear even in a record that is not tracked, and a removal still says so first', () => {
+    expect(at([idle('p1', T0 + 4 * MIN, 60_000)], { activity: undefined })).toMatchObject({ verdict: 'unclear', why: 'idle' });
+    expect(at([idle('p1', T0 + 4 * MIN, 60_000), { kind: 'removed', seat: 'p1', how: 'host', at: T0 + 6 * MIN }])).toMatchObject({ verdict: 'unclear', why: 'removed' });
+  });
+
+  it('conceding after playing is not leaving', () => {
+    expect(at([out('p1', T0 + 8 * MIN, 'conceded')])).toMatchObject({ verdict: 'contradicts', why: 'active', playedMs: 8 * MIN });
+    expect(at([{ kind: 'bot_took_over', seat: 'p1', cause: 'conceded', at: T0 + 8 * MIN }])).toMatchObject({ verdict: 'contradicts', why: 'active' });
+  });
+
+  it('conceding clears nobody: too little play is unclear, and waiting before it still counts', () => {
+    expect(at([out('p1', T0 + MIN, 'conceded')])).toMatchObject({ verdict: 'unclear', why: 'too_short' });
+    expect(at([idle('p1', T0 + 2 * MIN, 200_000), out('p1', T0 + 8 * MIN, 'conceded')])).toMatchObject({ verdict: 'supports', why: 'idle' });
+  });
+
+  it('leaving, timing out and forfeiting still support at once', () => {
+    for (const r of ['left', 'timed_out', 'forfeit'] as const) expect(at([out('p1', T0 + MIN, r)])).toMatchObject({ verdict: 'supports' });
+  });
+
+  it('without the setting the threshold is idleMs, as before', () => {
+    expect(computeActivityCheck(rec({ events: [idle('p1', T0 + 4 * MIN, 60_000)] }), 'sub-a', T0 + 20 * MIN, SETTINGS, canon)).toMatchObject({ verdict: 'supports', why: 'idle' });
   });
 });

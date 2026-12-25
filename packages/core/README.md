@@ -422,7 +422,7 @@ interface ActivityCheck {
 }
 ```
 
-- **`supports`:** the target kept the table waiting at least `games.idleMs`; or was away (disconnected past blips) that long in total; or went out by leaving, timing out, forfeiting or conceding (`out` with `lost` is not leaving and does not support); or a bot took their seat because they left, conceded or were away. This needs no tracking, because the events are the game's word.
+- **`supports`:** the table's waits on the target (stretches of at least `games.idleMs`) and their time away (disconnected past blips) come to `games.supportIdleMs` in all; or they went out by leaving, timing out or forfeiting (`out` with `lost` or `conceded` is not leaving and does not support); or a bot took their seat because they left or were away. Less waiting than that is `unclear`: most games hold one long think. This needs no tracking, because the events are the game's word.
 - **`contradicts`** needs complete data. The record must be tracked, not cut short and (in kit mode) fed: the kit must have heard at least one `waiting` call for the game. The target must have been played for at least `games.minCheckMs` (default 5 minutes), and none of the above happened. A false "does not support" would clear an idle player and dismiss a valid report in one click, so anything less is `unclear`.
 - **`unclear`:** no game, a game with no seat of the target, not tracked, too short, or the target was removed in the window (the moderator reads the record).
 - **Checking, then settled.** A check that cannot be sure yet is stored `pending` (`why: 'checking'`, with `settleAt`) when, at the filing, the target has an open wait or an open disconnect, or the record's mode is `'engine'`. A hub may therefore show "checking" for about `games.settleMs` (default `idleMs` + 30 seconds). It settles once, over the same window (idle stretches that began before the filing count, late ones included), when staff read it after `settleAt` or in the retention pass, and a settled check never changes. A report filed with the game form of `submitAfter` after the game has ended is final at once, with one exception: it is as unsettled as a live report while the game is still running, or when it is engine-measured and ended less than `games.settleMs` ago (the engine's last `idle` note may still be on its way), and takes the same pending path. A finished record is read whole: a disconnect open at the room time is followed to the end of the game. When a wait was lost (a restart, a room close) before it could settle, it settles `unclear`, never `contradicts`. A store without the settle methods never gets a pending check: it stores `unclear` instead.
@@ -441,9 +441,10 @@ interface ActivityCheck {
 | --- | --- | --- |
 | `games.minPeople` | 2 | 1 to 20. Fewer people seated at `start`: not recorded. |
 | `games.blipMs` | 15 000 | 0 to 120 000. A reconnect this soon is folded away. |
-| `games.idleMs` | 60 000 | 10 000 to 600 000. A wait, or time away, this long counts as idle. |
+| `games.idleMs` | 60 000 | 10 000 to 600 000. A wait this long counts as idle. |
+| `games.supportIdleMs` | 180 000 | `games.idleMs` to 3 600 000. Waits and time away must come to this, in all, to support a report. |
 | `games.minCheckMs` | 300 000 | 60 000 to 3 600 000. Play needed before a check may say `contradicts`. |
-| `games.settleMs` | `idleMs` + 30 000 | 10 000 to 900 000, and never less than `idleMs` (the profile fails to resolve otherwise: a wait still running when the check settles would otherwise clear the player). How long a check may stay pending. |
+| `games.settleMs` | `supportIdleMs` + 30 000 | 10 000 to 900 000, and never less than `idleMs` (the profile fails to resolve otherwise: a wait still running when the check settles would otherwise clear the player). How long a check may stay pending. |
 | `games.kinds`, `games.reasons` | none | Code only. Custom event kinds and the words for reason codes. |
 | `games.signals` | `true` | The kit records the removal signals from the events. |
 | `retention.gamesMs` | 7 days | From the game's last event. 0 or more. |
