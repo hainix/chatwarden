@@ -2397,7 +2397,7 @@ export const ptAi = {
   'hub.ai.shortcuts.accept': 'Aceitar a sugest\u00e3o da IA',
   'hub.ai.shortcuts.edit': 'Editar a sugest\u00e3o da IA',
   'hub.settings.ai.title': 'IA',
-  'hub.settings.ai.intro': 'A IA l\u00ea as den\u00fancias e, se voc\u00ea permitir, sugere uma decis\u00e3o. Ela nunca decide: quem decide \u00e9 uma pessoa.',
+  'hub.settings.ai.intro': 'A IA l\u00ea as den\u00fancias e, se voc\u00ea permitir, sugere uma decis\u00e3o. Ela nunca pune ningu\u00e9m: quem decide isso \u00e9 uma pessoa.',
   'hub.settings.ai.unsupported': 'Esta instala\u00e7\u00e3o n\u00e3o pode salvar configura\u00e7\u00f5es, ent\u00e3o a IA fica como est\u00e1.',
   'hub.settings.ai.saved': 'As configura\u00e7\u00f5es da IA foram salvas.',
   'hub.settings.ai.what': 'o status da IA',

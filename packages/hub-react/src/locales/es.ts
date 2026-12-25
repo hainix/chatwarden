@@ -2397,7 +2397,7 @@ export const esAi = {
   'hub.ai.shortcuts.accept': 'Aceptar la sugerencia de la IA',
   'hub.ai.shortcuts.edit': 'Editar la sugerencia de la IA',
   'hub.settings.ai.title': 'IA',
-  'hub.settings.ai.intro': 'La IA lee los reportes y, si la dejas, sugiere una decisi\u00f3n. Nunca decide: decide una persona.',
+  'hub.settings.ai.intro': 'La IA lee los reportes y, si la dejas, sugiere una decisi\u00f3n. Nunca sanciona a nadie: eso lo decide una persona.',
   'hub.settings.ai.unsupported': 'Esta configuraci\u00f3n no puede guardar ajustes, as\u00ed que la IA queda como est\u00e1.',
   'hub.settings.ai.saved': 'Se guardaron los ajustes de la IA.',
   'hub.settings.ai.what': 'el estado de la IA',
