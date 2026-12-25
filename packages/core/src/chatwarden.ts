@@ -1435,7 +1435,8 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   const settleOptions = opts.settle === undefined ? null : resolveSettle(opts.settle, opts.ai !== undefined);
   const settleWanted = settleOptions !== null && (settleOptions.record !== null || settleOptions.ai);
   const settleModule = settleWanted ? await import('./settle/service.js') : undefined;
-  const settleKept = settleModule?.storeSettles(store) === true;
+  // It also needs the "do not automate" mark: a store that cannot keep one cannot say who must go to a person.
+  const settleKept = settleModule?.storeSettles(store) === true && typeof store.loadNoAutomation === 'function' && typeof store.setNoAutomation === 'function';
   if (settleWanted && !settleKept) safeWarn(logger, 'chatwarden.settle_store_unsupported');
   // A bad option throws here. A store without the AI methods (the in-memory store has them only through `withMemoryAi`) does not: the AI stays
   // inert and the kit says so once, like any optional Store method it cannot use.

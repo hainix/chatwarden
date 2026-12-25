@@ -213,7 +213,7 @@ describe('construction', () => {
     expect(k.listeners.size).toBe(0);
   });
 
-  it('subscribes to the nine event types (the six staff ones, the two appeal ones and sanction.overturned), once each, and not to rename.required', () => {
+  it('subscribes to its event types (the six staff ones, the two appeal ones, sanction.overturned and the two of automatic settling), once each, and not to rename.required', () => {
     const k = fakeKit();
     start(k);
     expect([...k.listeners].map((l) => l.type).sort()).toEqual([
@@ -223,9 +223,11 @@ describe('construction', () => {
       'gap.created',
       'report.closed',
       'report.created',
+      'report.needs_person',
       'sanction.applied',
       'sanction.overturned',
       'sanction.revoked',
+      'settle.paused',
     ]);
   });
 });
@@ -1319,7 +1321,7 @@ describe('dispose', () => {
   it('unsubscribes every listener and is idempotent', () => {
     const k = fakeKit();
     const { feed } = start(k);
-    expect(k.listeners.size).toBe(9);
+    expect(k.listeners.size).toBe(11);
     feed.dispose();
     expect(k.listeners.size).toBe(0);
     expect(() => feed.dispose()).not.toThrow();

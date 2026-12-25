@@ -132,6 +132,7 @@ describe('adminRoutes: shape', () => {
       'POST /reports/:id/escalate',
       // The urgent lane (0.2.0): their own checks are in admin.urgent.test.ts.
       'POST /reports/:id/handoff',
+      'POST /reports/:id/reopen',
       'POST /reports/:id/suggest',
       'POST /reports/:id/urgent',
       'POST /reports/dismiss-open',
