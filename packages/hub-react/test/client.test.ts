@@ -123,7 +123,7 @@ describe('every staff route has a client method', () => {
   };
 
   /** The world every route is exercised in: appeals and renames are on, so their routes answer instead of 404. */
-  const world = () => appealsHub({ role: 'owner', ai: { level: 2, options: { maxLevel: 3, act: {} } }, names: { renames: true }, overrides: { desk: { workflow: true, insights: true } } });
+  const world = () => appealsHub({ role: 'owner', ai: { level: 2, options: { maxLevel: 3, act: {} } }, names: { renames: true }, settle: { record: true }, overrides: { desk: { workflow: true, insights: true } } });
 
   async function exercise(w: AppealsHub) {
     const { id, person } = await w.file({ target: 'Mallory', reporter: 'Rita' });
@@ -152,6 +152,10 @@ describe('every staff route has a client method', () => {
     const filed = await w.appeal({ target: 'Appellant' });
     const renamed = await w.file({ target: 'Mallory2', reporter: 'Rita2' });
 
+    // A report that closed by itself, to give back to people.
+    const auto = await w.file({ target: 'Mallory3', reporter: 'Rita3' });
+    w.store.settleReport!({ reportId: auto.id, lane: 'record', rule: 'repeat', state: 'settled', code: null, at: w.clock.now(), readId: null, secondReadId: null, changedAt: null, changedBy: null, owed: false }, { actor: 'auto:record', note: 'Filed automatically' });
+
     // A line in a room the kit knows, said when asked (the evidence buffer keeps a line 15 minutes, and a later call moves the clock by days).
     w.cw.rooms.seat('RX', 'p1', { clientKey: 'rooms-key-RX-p1-aaaaaaaa' }, 'Handle-p1');
     let lineId = 'missing';
@@ -179,6 +183,11 @@ describe('every staff route has a client method', () => {
       ['listReports no filter', () => c.listReports(), { method: 'GET', path: '/reports' }],
       ['listReports urgent', () => c.listReports({ status: 'open', urgent: true }), { method: 'GET', path: '/reports', query: { status: 'open', urgent: '1' } }],
       ['listReports urgent false sends none', () => c.listReports({ urgent: false }), { method: 'GET', path: '/reports' }],
+      ['reopenReport', () => c.reopenReport(auto.id), { method: 'POST', path: `/reports/${auto.id}/reopen` }],
+      ['settleStatus', () => c.settleStatus(), { method: 'GET', path: '/settle' }],
+      ['setSettleLane', () => c.setSettleLane('record', 'trial'), { method: 'POST', path: '/settle/record', body: { mode: 'trial' } }],
+      ['pauseSettleLane', () => c.pauseSettleLane('record'), { method: 'POST', path: '/settle/record/pause' }],
+      ['resumeSettleLane', () => c.resumeSettleLane('record'), { method: 'POST', path: '/settle/record/resume' }],
       ['setUrgent on', () => c.setUrgent(id, true), { method: 'POST', path: `/reports/${id}/urgent`, body: { on: true } }],
       ['setUrgent off', () => c.setUrgent(id, false), { method: 'POST', path: `/reports/${id}/urgent`, body: { on: false } }],
       ['handoff', () => c.handoff(id), { method: 'POST', path: `/reports/${id}/handoff` }],

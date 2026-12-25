@@ -20,6 +20,12 @@ export const AI_PROMPT_VERSION = 6;
 export const AI_CONFIRM_PROMPT_VERSION = 2;
 
 /**
+ * The version of the challenge read's prompt (`purpose: 'challenge'`, 0.4.0): the second read before a report is settled without a person. It asks for the breach, where the confirming read asks for the
+ * innocent reading.
+ */
+export const AI_CHALLENGE_PROMPT_VERSION = 1;
+
+/**
  * One signal count about the reported person (P1), as the model is shown it: the adopter's own short label, whether it counts for or
  * against, how many DIFFERENT players, and over how many days. Nothing else about a signal ever leaves the process.
  */
@@ -76,14 +82,17 @@ export interface AIActivity {
   playedMs: number;
 }
 
+/** Why a read is made: the case's own (`read`), the one before a penalty (`confirm`) or the one before a report is settled without a person (`challenge`). */
+export type AIPurpose = 'read' | 'confirm' | 'challenge';
+
 export interface AIReadInput {
   /** Bumped when the prompt or schema changes; part of the cache key and of the invalidation hash. */
   promptVersion: number;
   /**
    * `'confirm'` for the confirming read (design 3 ruling 8): the same lines asked a different way (look for the innocent reading), with no signal counts, no casebook examples and no
-   * cautions. Absent for the case's own read (`'read'`). Part of the input hash, so a confirming read is a row of its own and is never the case's read.
+   * cautions. `'challenge'` is the same clean input before a report is settled without a person, and looks for the breach instead. Absent for the case's own read (`'read'`). Part of the input hash, so a confirming read is a row of its own and is never the case's read.
    */
-  purpose?: 'read' | 'confirm';
+  purpose?: AIPurpose;
   /** The structured facts, for an adapter that wants to render its own prompt. */
   report: { reason: { id: string; label: string } | null; note: string | null };
   /** `P1` reported, `P2` reporter, `P3...` the rest. */

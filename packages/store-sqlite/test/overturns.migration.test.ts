@@ -88,10 +88,10 @@ function seeded26(db: DatabaseSync): void {
 }
 
 describe('migration 27 (release 0.2.1), block 1: overturn storage', () => {
-  it('versions run 1..N without a gap, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0, and 30 and 31 (release 0.4.0) are the last', () => {
+  it('versions run 1..N without a gap, 27 is release 0.2.1, 28 is release 0.2.2, 29 is release 0.3.0, and 30 to 32 (release 0.4.0) are the last', () => {
     expect(M27).toBeDefined();
-    expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
-    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
+    expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: 32 }, (_, i) => i + 1));
+    expect(MIGRATIONS.find((m) => m.version === 33)).toBeUndefined();
   });
 
   it('a fresh database has the columns, the table and its four indexes, and the new covering index replaces the old one', () => {
@@ -115,7 +115,7 @@ describe('migration 27 (release 0.2.1), block 1: overturn storage', () => {
     expect(ddl(db, 'kit_overturns_by_filter')).toMatch(/\(filter_key, at\)\s+WHERE filter_key IS NOT NULL/);
     expect(ddl(db, 'kit_overturns_by_subject')).toMatch(/\(subject_id\)/);
     expect(ddl(db, 'kit_overturns_by_at')).toMatch(/\(at\)/);
-    expect(ddl(db, 'kit_reports_by_reporter_outcome_overturned')).toMatch(/\(reporter_subject, created_at, status, bad_faith, reported_reason, overturned_at\)/);
+    expect(ddl(db, 'kit_reports_by_reporter_outcome_overturned')).toMatch(/\(reporter_subject, created_at, status, bad_faith, reported_reason, overturned_at, settled\)/);
   });
 
   it('the migration 19 reporter index stays: the open-reports-by-reporter read names it (INDEXED BY), so dropping it would break that read (m7 check)', () => {

@@ -22,7 +22,10 @@ const IDLE_MS_MAX = 600_000;
 export const GAME_MIN_CHECK_MS_DEFAULT = 300_000;
 const MIN_CHECK_MS_MIN = 60_000;
 const MIN_CHECK_MS_MAX = 3_600_000;
-/** How long a pending activity check waits for what could still change (the default is `idleMs` plus this). */
+/** Waiting and time away of a target come to at least this, in all, before the record supports an AFK report (never less than `idleMs`). */
+export const GAME_SUPPORT_IDLE_MS_DEFAULT = 180_000;
+const SUPPORT_IDLE_MS_MAX = 3_600_000;
+/** How long a pending activity check waits for what could still change (the default is `supportIdleMs` plus this). */
 export const GAME_SETTLE_EXTRA_MS = 30_000;
 const SETTLE_MS_MIN = 10_000;
 const SETTLE_MS_MAX = 900_000;
@@ -40,7 +43,7 @@ const GAME_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const GAME_REF = /^[A-Za-z0-9_.:-]{1,64}$/;
 const GAME_REASON = /^[a-z0-9_]{1,32}$/;
 const KIND_ID = /^[a-z][a-z0-9_]{0,39}$/;
-const SETTINGS_KEYS: readonly string[] = ['minPeople', 'blipMs', 'idleMs', 'minCheckMs', 'settleMs', 'kinds', 'reasons', 'signals'];
+const SETTINGS_KEYS: readonly string[] = ['minPeople', 'blipMs', 'idleMs', 'supportIdleMs', 'minCheckMs', 'settleMs', 'kinds', 'reasons', 'signals'];
 const KIND_KEYS: readonly string[] = ['label'];
 
 /** Is this a game id: 1 to 128 of A-Za-z0-9_.:- ? */
@@ -61,12 +64,17 @@ export interface GameSettings {
   minPeople?: number;
   /** 0 to 120 000 ms, default 15 000: a reconnect this soon after its disconnect is folded away and counted as a blip. */
   blipMs?: number;
-  /** 10 000 to 600 000 ms, default 60 000: the table waiting on a seat this long or longer is an `idle` stretch (activity tracking, `cw.games.waiting`), and an idle or away stretch this long supports an AFK report. */
+  /** 10 000 to 600 000 ms, default 60 000: the table waiting on a seat this long or longer is an `idle` stretch (activity tracking, `cw.games.waiting`). */
   idleMs?: number;
+  /**
+   * `idleMs` to 3 600 000 ms, default 180 000 (or `idleMs` when that is longer): the target's idle stretches and time away must come to this much, in all, before the record supports an AFK report. Less than
+   * this reads as unclear: most games hold one long think, and that is not going AFK.
+   */
+  supportIdleMs?: number;
   /** 60 000 to 3 600 000 ms, default 300 000: an activity check needs this much play of the target before it may say a report is not supported. */
   minCheckMs?: number;
   /**
-   * 10 000 to 900 000 ms, default `idleMs` + 30 000: how long a live activity check stays `pending` (an open wait or disconnect at the filing, or an engine that reports late) before a staff read settles it.
+   * 10 000 to 900 000 ms, default `supportIdleMs` + 30 000: how long a live activity check stays `pending` (an open wait or disconnect at the filing, or an engine that reports late) before a staff read settles it.
    */
   settleMs?: number;
   /** Code only. The custom event kinds the game may note (`{ kind: 'custom', id }`), at most 40, each id a lower-case slug. */
@@ -82,6 +90,7 @@ export interface ResolvedGames {
   minPeople: number;
   blipMs: number;
   idleMs: number;
+  supportIdleMs: number;
   minCheckMs: number;
   settleMs: number;
   kinds: Readonly<Record<string, GameKindSpec>>;
@@ -169,6 +178,17 @@ function resolveReasons(v: unknown, path: string): Record<string, string> {
 }
 
 /**
+ * A resolved section without the numbers that only follow from the others (`supportIdleMs` and `settleMs` at their defaults for its `idleMs`), so that an override of one moves the rest. A preset is
+ * stored resolved: without this, a longer `idleMs` over it met the preset's own `settleMs` and was refused.
+ */
+export function withoutDerived(games: GameSettings): GameSettings {
+  const { supportIdleMs, settleMs, ...rest } = games;
+  const support = supportIdleMs === Math.max(GAME_SUPPORT_IDLE_MS_DEFAULT, games.idleMs ?? GAME_IDLE_MS_DEFAULT) ? undefined : supportIdleMs;
+  const settle = settleMs === Math.min(SETTLE_MS_MAX, (supportIdleMs ?? GAME_SUPPORT_IDLE_MS_DEFAULT) + GAME_SETTLE_EXTRA_MS) ? undefined : settleMs;
+  return { ...rest, ...(support === undefined ? {} : { supportIdleMs: support }), ...(settle === undefined ? {} : { settleMs: settle }) };
+}
+
+/**
  * Validate the `games` section and fill it in. Throws {@link ProfileError} naming the field (`games.kinds.muted.label`), never echoing the value. The result shares
  * nothing with the input, is deep-frozen, and resolving it again gives the same value. `undefined` is every default.
  */
@@ -182,6 +202,12 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   if (blipMs !== undefined && !whole(blipMs, 0, BLIP_MS_MAX)) fail(`${path}.blipMs`, `must be a whole number of milliseconds from 0 to ${BLIP_MS_MAX}`);
   const idleMs = given(o, 'idleMs');
   if (idleMs !== undefined && !whole(idleMs, IDLE_MS_MIN, IDLE_MS_MAX)) fail(`${path}.idleMs`, `must be a whole number of milliseconds from ${IDLE_MS_MIN} to ${IDLE_MS_MAX}`);
+  const idleFloor = idleMs ?? GAME_IDLE_MS_DEFAULT;
+  const supportIdleMs = given(o, 'supportIdleMs');
+  if (supportIdleMs !== undefined && !whole(supportIdleMs, idleFloor, SUPPORT_IDLE_MS_MAX)) {
+    fail(`${path}.supportIdleMs`, `must be a whole number of milliseconds from games.idleMs to ${SUPPORT_IDLE_MS_MAX}`);
+  }
+  const support = supportIdleMs ?? Math.max(GAME_SUPPORT_IDLE_MS_DEFAULT, idleFloor);
   const minCheckMs = given(o, 'minCheckMs');
   if (minCheckMs !== undefined && !whole(minCheckMs, MIN_CHECK_MS_MIN, MIN_CHECK_MS_MAX)) {
     fail(`${path}.minCheckMs`, `must be a whole number of milliseconds from ${MIN_CHECK_MS_MIN} to ${MIN_CHECK_MS_MAX}`);
@@ -189,7 +215,7 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   const settleMs = given(o, 'settleMs');
   if (settleMs !== undefined && !whole(settleMs, SETTLE_MS_MIN, SETTLE_MS_MAX)) fail(`${path}.settleMs`, `must be a whole number of milliseconds from ${SETTLE_MS_MIN} to ${SETTLE_MS_MAX}`);
   // A check cannot settle before the wait it is waiting for can have reached `idleMs`: a settle window shorter than that would clear a player on a stretch that is still running.
-  if (settleMs !== undefined && settleMs < (idleMs ?? GAME_IDLE_MS_DEFAULT)) fail(`${path}.settleMs`, 'must not be less than games.idleMs');
+  if (settleMs !== undefined && settleMs < idleFloor) fail(`${path}.settleMs`, 'must not be less than games.idleMs');
   const signals = given(o, 'signals');
   if (signals !== undefined && typeof signals !== 'boolean') fail(`${path}.signals`, 'must be true or false');
   const kinds = resolveKinds(given(o, 'kinds'), `${path}.kinds`);
@@ -197,9 +223,10 @@ export function resolveGames(input: GameSettings | undefined, path = 'games'): R
   return deepFreeze({
     minPeople: minPeople ?? GAME_MIN_PEOPLE_DEFAULT,
     blipMs: blipMs ?? GAME_BLIP_MS_DEFAULT,
-    idleMs: idleMs ?? GAME_IDLE_MS_DEFAULT,
+    idleMs: idleFloor,
+    supportIdleMs: support,
     minCheckMs: minCheckMs ?? GAME_MIN_CHECK_MS_DEFAULT,
-    settleMs: settleMs ?? Math.min(SETTLE_MS_MAX, (idleMs ?? GAME_IDLE_MS_DEFAULT) + GAME_SETTLE_EXTRA_MS),
+    settleMs: settleMs ?? Math.min(SETTLE_MS_MAX, support + GAME_SETTLE_EXTRA_MS),
     kinds,
     reasons,
     signals: signals ?? true,

@@ -86,6 +86,10 @@ import type {
   HeldSet,
   HoldCode,
   HoldRow,
+  SettleCounts,
+  SettleLane,
+  SettleLaneRow,
+  SettleRow,
 } from '@chatwarden/core';
 import type {
   AuditEntry,
@@ -212,6 +216,23 @@ export const COMMENT_COUNT_SQL = 'SELECT COUNT(*) AS n FROM kit_report_comments 
 export const COMMENT_DELETE_SQL = 'DELETE FROM kit_report_comments WHERE id = ?';
 /** Delete the thread entries of reports that no longer exist. */
 export const COMMENTS_ORPHAN_DELETE_SQL = 'DELETE FROM kit_report_comments WHERE report_id NOT IN (SELECT id FROM kit_reports)';
+/** Delete the settling rows of reports that no longer exist. */
+export const SETTLES_ORPHAN_DELETE_SQL = 'DELETE FROM kit_settles WHERE report_id NOT IN (SELECT id FROM kit_reports)';
+/** A moderator's penalty this soon after a report counts as a miss of settling it, whichever way it was given. */
+const SETTLE_MISS_MS = 3 * 86_400_000;
+/** A lane's rows since a time, by state, with how many of them a person has decided and how many of those reached the player. Binds: the lane, the time. */
+export const SETTLE_COUNTS_SQL = `SELECT s.state AS state, COUNT(*) AS n,
+   SUM(r.status IS NOT NULL AND r.status <> 'open') AS checked,
+   SUM(r.status <> 'open' AND (
+     (r.status = 'actioned' AND EXISTS (SELECT 1 FROM kit_sanctions k WHERE k.report_id = r.id AND k.kind <> 'note'))
+     OR EXISTS (SELECT 1 FROM kit_sanctions k WHERE k.target_type = 'subject' AND k.target_value = r.target_subject AND k.kind <> 'note' AND k.source = 'moderator'
+                AND k.starts_at BETWEEN r.created_at AND r.created_at + ${SETTLE_MISS_MS}))) AS missed,
+   MIN(CASE WHEN r.status <> 'open' THEN s.at END) AS first_at, MAX(CASE WHEN r.status <> 'open' THEN s.at END) AS last_at
+ FROM kit_settles s LEFT JOIN kit_reports r ON r.id = s.report_id WHERE s.lane = ? AND s.at >= ? AND s.state <> 'waiting' GROUP BY s.state`;
+/** Open reports past their hold that nothing was decided about: an anti-join, so the ones left for a person never crowd them out. Binds: until, after, after, after id, the limit. */
+export const SETTLE_DUE_SQL = `SELECT r.* FROM kit_reports r LEFT JOIN kit_settles s ON s.report_id = r.id
+ WHERE r.status = 'open' AND r.created_at <= ? AND (s.report_id IS NULL OR s.state = 'waiting') AND (r.created_at > ? OR (r.created_at = ? AND r.id > ?))
+ ORDER BY r.created_at, r.id LIMIT ?`;
 /** The reports a reason purge deletes: the reason, older than the cutoff, not held. Binds: the reason, the cutoff. */
 export const REASON_PURGE_WHERE = `reported_reason = ? AND created_at < ? AND id NOT IN ${HELD_REPORT_IDS}`;
 /** Add to a day's line counts. Binds: the day, delivered, refused. */
@@ -237,7 +258,7 @@ export const PACE_SWEEP_SQL = 'DELETE FROM kit_pace WHERE touched_at < ?';
 export const PACE_DROP_ROOM_SQL = 'DELETE FROM kit_pace WHERE room_id = ?';
 /** The reports Insights reads: since a time, newest first. Binds: the time, the limit. */
 export const INSIGHT_ROWS_SQL =
-  'SELECT created_at, actioned_at, status, reported_reason, urgent, bad_faith FROM kit_reports WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?';
+  'SELECT created_at, actioned_at, status, reported_reason, urgent, bad_faith, settled FROM kit_reports WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?';
 /** How many reports with an origin were filed since a time (the daily cap): the origin, then the time. Served by `kit_reports_by_origin`. */
 export const ORIGIN_REPORTS_COUNT_SQL = 'SELECT COUNT(*) AS n FROM kit_reports WHERE origin = ? AND created_at >= ?';
 /** The hit counter upsert: the day, key, action and the hits to add. */
@@ -357,6 +378,7 @@ function reportFromRow(r: Record<string, unknown>): ReportRecord {
     actionedBy: r.actioned_by === null ? null : String(r.actioned_by),
     modNote: r.mod_note === null ? null : String(r.mod_note),
     badFaithEvidence: r.bad_faith_evidence === null ? null : String(r.bad_faith_evidence),
+    ...(r.settled === 'record' || r.settled === 'ai' ? { settled: r.settled } : {}),
   };
 }
 
@@ -2760,7 +2782,7 @@ export class SqliteStore implements Store, TermStore {
     const people = reporters.filter(isPersonReporter);
     if (people.length === 0) return tally;
     const marks = people.map(() => '?').join(', ');
-    const sql = `SELECT status, bad_faith, overturned_at IS NOT NULL AS ov, COUNT(*) AS n FROM kit_reports WHERE reporter_subject IN (${marks}) GROUP BY status, bad_faith, ov`;
+    const sql = `SELECT status, bad_faith, overturned_at IS NOT NULL AS ov, COUNT(*) AS n FROM kit_reports WHERE reporter_subject IN (${marks}) AND settled IS NULL GROUP BY status, bad_faith, ov`;
     for (const r of this.transaction(() => this.db.prepare(sql).all(...people))) {
       const n = Number(r.n);
       const status = String(r.status);
@@ -2790,7 +2812,7 @@ export class SqliteStore implements Store, TermStore {
                 SUM(status = 'dismissed' AND bad_faith = 0) AS no_action,
                 SUM(status = 'dismissed' AND bad_faith = 1) AS bad_faith
          FROM kit_reports
-         WHERE reporter_subject IN (${marks}) AND created_at >= ? AND status != 'open'
+         WHERE reporter_subject IN (${marks}) AND created_at >= ? AND status != 'open' AND settled IS NULL
            AND (reported_reason IS NULL OR reported_reason <> 'welfare')
          GROUP BY reporter_subject`;
         for (const r of this.db.prepare(sql).all(...part, since)) {
@@ -2818,6 +2840,8 @@ export class SqliteStore implements Store, TermStore {
       }
     }
     if (q.urgent === true) where.push('urgent = 1');
+    // Served by the partial index kit_reports_settled when it is the settled ones that are wanted.
+    if (q.settled !== undefined) where.push(q.settled ? 'settled IS NOT NULL' : 'settled IS NULL');
     if (q.scope !== undefined) {
       if (q.scope.length === 0) return [];
       where.push(`scope IN (${q.scope.map(() => '?').join(', ')})`);
@@ -2854,7 +2878,7 @@ export class SqliteStore implements Store, TermStore {
           ...this.db
             .prepare(
               `SELECT id, status, reported_reason, target_subject, created_at FROM kit_reports
-               WHERE reporter_subject IN (${marks}) AND status != 'open' AND reported_reason IS NOT NULL
+               WHERE reporter_subject IN (${marks}) AND status != 'open' AND settled IS NULL AND reported_reason IS NOT NULL
                ORDER BY created_at DESC, id DESC LIMIT 200`,
             )
             .all(...part),
@@ -2947,6 +2971,139 @@ export class SqliteStore implements Store, TermStore {
       this.bump();
       return true;
     });
+  }
+
+  // Automatic settling (migration 32). SYNCHRONOUS on purpose (like claims); they run inside `transaction`.
+
+  settleLanes(): SettleLaneRow[] {
+    return this.transaction(() =>
+      this.db
+        .prepare('SELECT lane, mode, paused_by, since, set_by, counts_since FROM kit_settle_lanes')
+        .all()
+        .map((r) => ({
+          lane: String(r.lane) as SettleLane,
+          mode: String(r.mode) as SettleLaneRow['mode'],
+          pausedBy: r.paused_by === null ? null : String(r.paused_by),
+          since: Number(r.since),
+          setBy: String(r.set_by),
+          countsSince: Number(r.counts_since),
+        })),
+    );
+  }
+
+  putSettleLane(row: SettleLaneRow): void {
+    this.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO kit_settle_lanes (lane, mode, paused_by, since, set_by, counts_since) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (lane) DO UPDATE SET mode = excluded.mode, paused_by = excluded.paused_by, since = excluded.since, set_by = excluded.set_by, counts_since = excluded.counts_since`,
+        )
+        .run(row.lane, row.mode, row.pausedBy, row.since, row.setBy, row.countsSince);
+    });
+  }
+
+  insertSettle(row: SettleRow): boolean {
+    return this.transaction(() => {
+      const res = this.db
+        .prepare(
+          `INSERT INTO kit_settles (report_id, lane, rule, state, code, at, read_id, second_read_id, changed_at, changed_by, owed)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM kit_reports WHERE id = ?)
+           ON CONFLICT (report_id) DO UPDATE SET lane = excluded.lane, rule = excluded.rule, state = excluded.state, code = excluded.code, at = excluded.at, read_id = excluded.read_id,
+             second_read_id = excluded.second_read_id, changed_at = excluded.changed_at, changed_by = excluded.changed_by, owed = CASE WHEN excluded.state = 'settled' THEN 0 ELSE kit_settles.owed END
+           WHERE kit_settles.state = 'waiting' AND excluded.state <> 'waiting'`,
+        )
+        .run(row.reportId, row.lane, row.rule, row.state, row.code, row.at, row.readId, row.secondReadId, row.changedAt, row.changedBy, row.owed && row.state !== 'settled' ? 1 : 0, row.reportId);
+      return Number(res.changes) > 0;
+    });
+  }
+
+  settleReport(row: SettleRow, close: { actor: string; note: string }): boolean {
+    return this.transaction(() => {
+      const open = this.db.prepare("SELECT 1 AS n FROM kit_reports WHERE id = ? AND status = 'open'").get(row.reportId);
+      if (open === undefined || !this.insertSettle({ ...row, state: 'settled' })) return false;
+      this.db
+        .prepare("UPDATE kit_reports SET status = 'dismissed', actioned_at = ?, actioned_by = ?, mod_note = ?, settled = ? WHERE id = ?")
+        .run(row.at, close.actor, close.note, row.lane, row.reportId);
+      this.bump();
+      return true;
+    });
+  }
+
+  reopenReport(id: string, by: { by: string; at: number }): boolean {
+    return this.transaction(() => {
+      const res = this.db
+        .prepare("UPDATE kit_reports SET status = 'open', actioned_at = NULL, actioned_by = NULL, mod_note = NULL, settled = NULL WHERE id = ? AND settled IS NOT NULL")
+        .run(id);
+      if (Number(res.changes) === 0) return false;
+      this.db.prepare("UPDATE kit_settles SET state = 'reopened', changed_at = ?, changed_by = ? WHERE report_id = ?").run(by.at, by.by, id);
+      this.bump();
+      return true;
+    });
+  }
+
+  loadSettles(reportIds: readonly string[]): SettleRow[] {
+    const wanted = [...new Set(reportIds)];
+    if (wanted.length === 0) return [];
+    const CHUNK = 500;
+    return this.transaction(() => {
+      const by = new Map<string, SettleRow>();
+      for (let i = 0; i < wanted.length; i += CHUNK) {
+        const part = wanted.slice(i, i + CHUNK);
+        for (const r of this.db.prepare(`SELECT * FROM kit_settles WHERE report_id IN (${part.map(() => '?').join(', ')})`).all(...part)) {
+          const text = (v: unknown): string | null => (v === null ? null : String(v));
+          by.set(String(r.report_id), {
+            reportId: String(r.report_id),
+            lane: String(r.lane) as SettleLane,
+            rule: String(r.rule) as SettleRow['rule'],
+            state: String(r.state) as SettleRow['state'],
+            code: text(r.code),
+            at: Number(r.at),
+            readId: text(r.read_id),
+            secondReadId: text(r.second_read_id),
+            changedAt: r.changed_at === null ? null : Number(r.changed_at),
+            changedBy: text(r.changed_by),
+            owed: Number(r.owed) === 1,
+          });
+        }
+      }
+      return wanted.flatMap((id) => by.get(id) ?? []);
+    });
+  }
+
+  dueSettles(q: { until: number; limit: number; after?: number; afterId?: string }): ReportRecord[] {
+    const after = q.after ?? -1;
+    return this.transaction(() => this.db.prepare(SETTLE_DUE_SQL).all(q.until, after, after, q.afterId ?? '', q.limit).map(reportFromRow));
+  }
+
+  owedSettles(q: { waiting: boolean; limit: number }): SettleRow[] {
+    return this.transaction(() => {
+      const ids = this.db
+        .prepare(
+          `SELECT s.report_id AS id FROM kit_settles s JOIN kit_reports r ON r.id = s.report_id
+           WHERE s.owed = 1 AND r.status = 'open'${q.waiting ? '' : " AND s.state <> 'waiting'"} ORDER BY s.at, s.report_id LIMIT ?`,
+        )
+        .all(q.limit)
+        .map((r) => String(r.id));
+      return this.loadSettles(ids);
+    });
+  }
+
+  clearSettleOwed(reportId: string): void {
+    this.transaction(() => void this.db.prepare('UPDATE kit_settles SET owed = 0 WHERE report_id = ? AND owed = 1').run(reportId));
+  }
+
+  settleCounts(lane: SettleLane, since: number): SettleCounts {
+    const out: SettleCounts = { settled: 0, trial: 0, sampled: 0, reopened: 0, left: 0, checked: 0, missed: 0, firstCheckedAt: null, lastCheckedAt: null };
+    for (const r of this.transaction(() => this.db.prepare(SETTLE_COUNTS_SQL).all(lane, since))) {
+      const state = String(r.state) as Exclude<SettleRow['state'], 'waiting'>;
+      out[state] += Number(r.n);
+      if (state !== 'trial' && state !== 'sampled') continue;
+      out.checked += Number(r.checked ?? 0);
+      out.missed += Number(r.missed ?? 0);
+      if (r.first_at !== null) out.firstCheckedAt = Math.min(out.firstCheckedAt ?? Number(r.first_at), Number(r.first_at));
+      if (r.last_at !== null) out.lastCheckedAt = Math.max(out.lastCheckedAt ?? Number(r.last_at), Number(r.last_at));
+    }
+    return out;
   }
 
   insertDecision(key: string, reportId: string, at: number, resultJson: string): void {
@@ -3044,6 +3201,7 @@ export class SqliteStore implements Store, TermStore {
         this.db.prepare('DELETE FROM kit_decisions WHERE report_id NOT IN (SELECT id FROM kit_reports)').run();
         // The staff thread of a deleted report goes with it.
         this.db.prepare(COMMENTS_ORPHAN_DELETE_SQL).run();
+        this.db.prepare(SETTLES_ORPHAN_DELETE_SQL).run();
       }
       return n;
     });
@@ -3055,7 +3213,10 @@ export class SqliteStore implements Store, TermStore {
       this.db.prepare(`DELETE FROM kit_ai_reads WHERE report_id IN (SELECT id FROM kit_reports WHERE ${REASON_PURGE_WHERE})`).run(reason, before);
       this.db.prepare(`DELETE FROM kit_report_comments WHERE report_id IN (SELECT id FROM kit_reports WHERE ${REASON_PURGE_WHERE})`).run(reason, before);
       const n = Number(this.db.prepare(`DELETE FROM kit_reports WHERE ${REASON_PURGE_WHERE}`).run(reason, before).changes);
-      if (n > 0) this.db.prepare('DELETE FROM kit_decisions WHERE report_id NOT IN (SELECT id FROM kit_reports)').run();
+      if (n > 0) {
+        this.db.prepare('DELETE FROM kit_decisions WHERE report_id NOT IN (SELECT id FROM kit_reports)').run();
+        this.db.prepare(SETTLES_ORPHAN_DELETE_SQL).run();
+      }
       return n;
     });
   }
@@ -3239,6 +3400,7 @@ export class SqliteStore implements Store, TermStore {
           reportedReason: r.reported_reason === null ? null : String(r.reported_reason),
           urgent: Number(r.urgent) === 1,
           badFaith: Number(r.bad_faith) === 1,
+          ...(r.settled === null ? {} : { settled: true }),
         })),
     );
   }

@@ -12,6 +12,8 @@ const SEAT_EVENT_TIME = (a: StoredGameEvent, b: StoredGameEvent): number => a.at
 export interface ActivitySettings {
   idleMs: number;
   minCheckMs: number;
+  /** How much waiting and time away, in all, supports a report. Default `idleMs`: one stretch is enough. */
+  supportIdleMs?: number;
 }
 
 interface Stint {
@@ -73,11 +75,13 @@ interface Measure {
   start: number;
   played: number;
   idle: number[];
+  /** Waiting and time away together, a stretch spent disconnected counted once. */
+  quietMs: number;
   awayMs: number;
   awayCount: number;
   /** A disconnect is still open at the filing (`to`), of any length. */
   openAway: boolean;
-  /** The first time the holder went out by leaving, timing out, forfeiting or conceding, or a bot took the seat because they left or conceded, with the check's word for it. */
+  /** The first time the holder went out by leaving, timing out or forfeiting, or a bot took the seat because they left, with the check's word for it. */
   out: { at: number; why: 'left' | 'timed_out' } | null;
   /** A bot took the seat over because they were away or the host did it: they were gone. */
   botAway: boolean;
@@ -108,6 +112,8 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
     cursor = t;
   };
   const idle: number[] = [];
+  // Waiting while connected: a stretch spent disconnected is time away already, and is not counted twice in `quietMs`.
+  let idleConnected = 0;
   let out: Measure['out'] = null;
   let botAway = false;
   let removed = false;
@@ -124,7 +130,7 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
         break;
       case 'out':
         playing = false;
-        if (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit' || e.reason === 'conceded') gone(e.at, e.reason === 'timed_out' ? 'timed_out' : 'left');
+        if (e.reason === 'left' || e.reason === 'timed_out' || e.reason === 'forfeit') gone(e.at, e.reason === 'timed_out' ? 'timed_out' : 'left');
         break;
       case 'removed':
         playing = false;
@@ -132,14 +138,17 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
         break;
       case 'bot_took_over':
         bot = true;
-        if (e.cause === 'left' || e.cause === 'conceded') gone(e.at, 'left');
+        if (e.cause === 'left') gone(e.at, 'left');
         else if (e.cause === 'away' || e.cause === 'host') botAway = true;
         break;
       case 'seat_reclaimed':
         bot = false;
         break;
       case 'idle':
-        if (e.ms >= idleMs) idle.push(e.ms);
+        if (e.ms >= idleMs) {
+          idle.push(e.ms);
+          if (e.connected) idleConnected += e.ms;
+        }
         break;
       default:
         break;
@@ -183,7 +192,7 @@ function measure(game: Pick<GameRow, 'events' | 'endedAt'>, stint: Stint, to: nu
   }
   openAway ??= awayOpen !== null;
   closeAway(awayLimit);
-  return { start: stint.start, played, idle, awayMs, awayCount, openAway, out, botAway, removed };
+  return { start: stint.start, played, idle, quietMs: Math.max(idle.reduce((a, b) => a + b, 0), idleConnected + awayMs), awayMs, awayCount, openAway, out, botAway, removed };
 }
 
 /**
@@ -233,11 +242,16 @@ export function analyseActivity(
   };
   const openAway = measures.some((m) => m.openAway);
   const outs = measures.flatMap((m) => (m.out === null ? [] : [m.out])).sort((a, b) => a.at - b.at);
+  const needed = settings.supportIdleMs ?? settings.idleMs;
+  const quiet = measures.reduce((a, m) => a + m.quietMs, 0);
   let check: ActivityCheck;
   if (outs.length > 0) check = { verdict: 'supports', why: outs[0]!.why, ...result };
-  else if (result.idleStretches > 0) check = { verdict: 'supports', why: 'idle', ...result };
-  else if (result.awayMs >= settings.idleMs || measures.some((m) => m.botAway)) check = { verdict: 'supports', why: 'away', ...result };
+  else if (quiet >= needed) check = { verdict: 'supports', why: result.idleStretches > 0 ? 'idle' : 'away', ...result };
+  else if (measures.some((m) => m.botAway)) check = { verdict: 'supports', why: result.idleStretches > 0 ? 'idle' : 'away', ...result };
   else if (measures.some((m) => m.removed)) check = { verdict: 'unclear', why: 'removed', ...result };
+  // Some waiting, or some time away, but not enough: the record neither supports the report nor clears the person.
+  else if (result.idleStretches > 0) check = { verdict: 'unclear', why: 'idle', ...result };
+  else if (result.awayMs >= settings.idleMs) check = { verdict: 'unclear', why: 'away', ...result };
   else if (!isTracked(game)) check = { verdict: 'unclear', why: 'not_tracked', ...result };
   else if (result.playedMs < settings.minCheckMs) check = { verdict: 'unclear', why: 'too_short', ...result };
   else check = { verdict: 'contradicts', why: 'active', ...result };
@@ -249,10 +263,11 @@ export function analyseActivity(
  * `to` is the filing time (a live report) or the room time of a report filed after the game; `canonical` maps a seat's stored subject to the person it is now. Never throws for a malformed record the
  * stores could hold: what it cannot read is not counted.
  *
- * - `supports`: the target went out by leaving, timing out, forfeiting or conceding, or a bot took the seat because they left or conceded (`why` `left`, a forfeit and a concede too, or `timed_out`; an `out` for `lost` is not leaving), else kept the table waiting at
- *   least `idleMs` (`idle`), else was away (disconnected past a blip) for `idleMs` in all, or a bot took the seat because they were away or the host did (`away`). Whether the record tracks activity
+ * - `supports`: the target went out by leaving, timing out or forfeiting, or a bot took the seat because they left (`why` `left`, a forfeit too, or `timed_out`; an `out` for `lost` or `conceded` is not leaving), else the table's waits
+ *   on them (stretches of at least `idleMs`) and their time away (disconnected past a blip) come to `supportIdleMs` in all (`idle`, or `away` with no such wait), or a bot took the seat because they were away or the host did (`away`). Whether the record tracks activity
  *   does not matter: these are events the game noted.
  * - `unclear` / `removed`: they were removed (a vote, the host, staff or the server) inside the window and nothing above supports the report; the moderator reads the record.
+ * - `unclear` / `idle` or `away`: there was some waiting or time away, but less than `supportIdleMs` in all.
  * - `unclear` / `not_tracked`: the record was not tracked, or it was cut at the event cap, or it is kit-measured and the kit never heard a `waiting` call (the game was not looking, or lost events).
  * - `contradicts` (`active`): tracked, the target played at least `minCheckMs`, and none of the above.
  * - `unclear`: `no_game` (no record, or the target has no seat in it before the filing time), or `too_short` (tracked, but less than `minCheckMs` of play).

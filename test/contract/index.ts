@@ -27,6 +27,7 @@ import { reportsContract } from './reports.contract.js';
 import { retentionContract } from './retention.contract.js';
 import { sanctionsContract } from './sanctions.contract.js';
 import { scopeContract } from './scope.contract.js';
+import { settleContract } from './settle.contract.js';
 import { setupContract } from './setup.contract.js';
 import { signalsContract } from './signals.contract.js';
 import { snapshotsContract } from './snapshots.contract.js';
@@ -62,6 +63,7 @@ export {
   retentionContract,
   sanctionsContract,
   scopeContract,
+  settleContract,
   setupContract,
   signalsContract,
   snapshotsContract,
@@ -108,6 +110,7 @@ export const CONTRACT_AREAS = [
   'identity age-out',
   'snapshots',
   'games',
+  'settle',
 ] as const;
 
 /**
@@ -148,4 +151,5 @@ export function storeContract(name: string, make: () => Store, dump?: (s: Store)
   idleContract(name, make);
   snapshotsContract(name, make, dump);
   gamesContract(name, make, dump);
+  settleContract(name, make);
 }

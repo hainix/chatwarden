@@ -97,7 +97,7 @@ describe('migration 26, the desk block, from a version-25 database', () => {
     // Migration 27 (0.2.1) replaced it with the same index plus `overturned_at`: it is the one the accuracy read uses now.
     expect(names(db, 'index')).toContain('kit_reports_by_reporter_outcome_overturned');
     expect(names(db, 'index')).not.toContain('kit_reports_by_reporter_outcome_reason');
-    expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_reports_by_reporter_outcome_overturned'").get()?.sql)).toMatch(/\(reporter_subject, created_at, status, bad_faith, reported_reason, overturned_at\)/);
+    expect(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'kit_reports_by_reporter_outcome_overturned'").get()?.sql)).toMatch(/\(reporter_subject, created_at, status, bad_faith, reported_reason, overturned_at, settled\)/);
     // The plan of the statement the store really prepares for the read, not a copy of it.
     const seen: string[] = [];
     const real = db.prepare.bind(db);

@@ -63,7 +63,7 @@ export const aiEn = {
   'hub.ai.shortcuts.edit': 'Edit the AI suggestion',
 
   'hub.settings.ai.title': 'AI',
-  'hub.settings.ai.intro': 'The AI reads reports and, if you let it, suggests a decision. It never decides: a moderator does.',
+  'hub.settings.ai.intro': 'The AI reads reports and, if you let it, suggests a decision. It never penalizes anyone: a moderator does.',
   'hub.settings.ai.unsupported': 'This setup cannot save settings, so the AI stays as it is.',
   'hub.settings.ai.saved': 'AI settings saved.',
   'hub.settings.ai.what': 'the AI status',

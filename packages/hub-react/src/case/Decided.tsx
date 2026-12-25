@@ -1,13 +1,16 @@
 import { isDefaultNoActionReason } from '@chatwarden/core';
 import { useHub } from '../context.js';
+import { useHubAction } from '../hooks.js';
+import { errorText } from '../labels.js';
 import { absoluteTime, relativeTime } from '../format.js';
 import type { ReportDetail } from '../types.js';
-import { Tag } from '../ui.js';
+import { Notice, Tag } from '../ui.js';
 
 /** What was decided, for a report that is closed. */
-export function Decided({ detail }: { detail: ReportDetail }) {
+export function Decided({ detail, onReopened }: { detail: ReportDetail; onReopened: () => void }) {
   const { t, locale, now } = useHub();
   const r = detail.report;
+  if (r.settled !== undefined) return <Settled detail={detail} onReopened={onReopened} />;
   return (
     <div className="cw-decided">
       <div className="cw-decided-head">
@@ -31,6 +34,33 @@ export function Decided({ detail }: { detail: ReportDetail }) {
           </>
         )}
       </dl>
+    </div>
+  );
+}
+
+/** A report that closed by itself: nobody judged it, and one click gives it back to people. */
+function Settled({ detail, onReopened }: { detail: ReportDetail; onReopened: () => void }) {
+  const { t, locale, now, client, can } = useHub();
+  const r = detail.report;
+  const reopen = useHubAction(async (): Promise<void> => {
+    await client.reopenReport(r.id);
+    onReopened();
+  });
+  const at = r.actionedAt ?? r.createdAt;
+  return (
+    <div className="cw-decided">
+      <p title={absoluteTime(at, locale)}>{t('hub.settle.closed', { time: relativeTime(at, now(), locale) })}</p>
+      <p className="cw-hint">{t(r.settled === 'ai' ? 'hub.settle.closed.ai' : 'hub.settle.closed.record')}</p>
+      {can('reports.decide') && (
+        <button type="button" className="cw-btn" disabled={reopen.busy} onClick={() => void reopen.run()}>
+          {t('hub.settle.reopen')}
+        </button>
+      )}
+      {reopen.error !== null && (
+        <Notice tone="bad" role="alert">
+          {errorText(t, reopen.error)}
+        </Notice>
+      )}
     </div>
   );
 }

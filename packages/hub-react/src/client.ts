@@ -1,6 +1,8 @@
 import type { FilterSettings } from '@chatwarden/core';
 import type { Transport, TransportRequest, TransportResponse } from './transport.js';
 import type {
+  SettleLaneView,
+  SettleStatusView,
   AiReadAgainResult,
   AppealDecided,
   AppealDecisionInput,
@@ -182,6 +184,16 @@ export interface HubClient {
    * `POST /reports/:id/urgent` (needs `reports.urgent`, a moderator's by default): mark an open report urgent or not urgent. Rejects with `not_found` (404) or `already_decided` (409).
    */
   setUrgent(id: string, on: boolean): Promise<ReportMarkResult>;
+  /** `POST /reports/:id/reopen` (needs `reports.decide`): open a report that was settled automatically. Rejects with `not_settled` (409) for any other. */
+  reopenReport(id: string): Promise<{ ok: true }>;
+  /** `GET /settle` (needs `policy.read`): where automatic settling stands. */
+  settleStatus(): Promise<SettleStatusView>;
+  /** `POST /settle/:lane` (the owner's): `off`, `trial` or `on`. Rejects with `settle_not_ready` (409) while the AI lane has not earned `on`. */
+  setSettleLane(lane: SettleLaneView['lane'], mode: SettleLaneView['mode']): Promise<SettleStatusView>;
+  /** `POST /settle/:lane/pause` (needs `ai.pause`). */
+  pauseSettleLane(lane: SettleLaneView['lane']): Promise<SettleStatusView>;
+  /** `POST /settle/:lane/resume` (the owner's). */
+  resumeSettleLane(lane: SettleLaneView['lane']): Promise<SettleStatusView>;
   /**
    * `POST /reports/:id/handoff` (needs `reports.handoff`): mark the case as passed to the game's safety team (who and when, the first mark only). It honours the claim like a decision:
    * `takeOver: true` (a senior's) moves another moderator's claim. Rejects with `claimed` (409), `not_found` (404) or `already_decided` (409). It contacts no one.
@@ -458,10 +470,15 @@ export function createHubClient(transport: Transport): HubClient {
     me: () => get<Me>('/me'),
 
     listReports: (query = {}) =>
-      get<Page<ReportSummary>>('/reports', q({ status: query.status, reason: query.reason === null ? 'none' : query.reason, urgent: query.urgent === true ? '1' : undefined, cursor: query.cursor, limit: query.limit })),
+      get<Page<ReportSummary>>('/reports', q({ status: query.status, reason: query.reason === null ? 'none' : query.reason, urgent: query.urgent === true ? '1' : undefined, settled: query.settled === true ? '1' : undefined, cursor: query.cursor, limit: query.limit })),
     getReport: (id, options = {}) => get<ReportDetail>(`/reports/${enc(id)}`, q({ level: options.level })),
     suggest: (id, input) => post<Suggestion>(`/reports/${enc(id)}/suggest`, input),
     decide: (id, input, options = {}) => post<DecideResult>(`/reports/${enc(id)}/decide`, input, options),
+    reopenReport: (id) => post<{ ok: true }>(`/reports/${enc(id)}/reopen`, undefined),
+    settleStatus: () => get<SettleStatusView>('/settle'),
+    setSettleLane: (lane, mode) => post<SettleStatusView>(`/settle/${lane}`, { mode }),
+    pauseSettleLane: (lane) => post<SettleStatusView>(`/settle/${lane}/pause`, undefined),
+    resumeSettleLane: (lane) => post<SettleStatusView>(`/settle/${lane}/resume`, undefined),
     setUrgent: (id, on) => post<ReportMarkResult>(`/reports/${enc(id)}/urgent`, { on }),
     handoff: (id, options = {}) => post<ReportMarkResult>(`/reports/${enc(id)}/handoff`, options.takeOver === true ? { takeOver: true } : undefined),
     addComment: (id, text) => post<{ comment: ReportComment }>(`/reports/${enc(id)}/comments`, { text }),

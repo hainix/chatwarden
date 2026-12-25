@@ -5,7 +5,7 @@ import type { Breaker } from './breaker.js';
 import type { Prepared } from './case.js';
 import { usedExampleIds } from './prompt.js';
 import { validateAIOutput } from './validate.js';
-import type { AbortSignalLike, AIExampleInput, AIRead, AIReadInput, AIReadResult, AISignal, AIUsage, ModerationAI } from './types.js';
+import type { AbortSignalLike, AIExampleInput, AIPurpose, AIRead, AIReadInput, AIReadResult, AISignal, AIUsage, ModerationAI } from './types.js';
 
 // One read, start to finish (design section 4). The job reserves the right to call (one atomic write on the store, so two processes
 // make one call), checks the budget, the breaker and the rate, calls the adapter under a deadline, validates the answer in core,
@@ -240,8 +240,9 @@ const NOTHING: ReadEnd = { park: null };
  * Read one report. `opts.retake` is a moderator's explicit ask: a FINAL row (see {@link isFinalRow}) that has not been retaken is taken over once
  * more (and the call is charged and audited like any other). Throws only on a store failure; the caller fences it.
  */
-export async function runRead(env: WorkerEnv, reportId: string, opts?: { retake?: boolean; purpose?: 'read' | 'confirm' }): Promise<ReadEnd> {
-  const confirm = opts?.purpose === 'confirm';
+export async function runRead(env: WorkerEnv, reportId: string, opts?: { retake?: boolean; purpose?: AIPurpose }): Promise<ReadEnd> {
+  // A second read: the confirming one, or the challenge before a report is settled. Both are rows apart from the case's read (stored with purpose `confirm`: "not the case's"), told apart by their hash.
+  const confirm = opts?.purpose === 'confirm' || opts?.purpose === 'challenge';
   const adapter = confirm ? env.confirmAdapter() : env.adapter;
   // A confirming read is its own row (its prompt, version, hash and adapter differ) and ends in the same ways. Only the case's read is audited and retried by the sweeper.
   const wait: ReadEnd = confirm ? { park: null } : NOTHING;
@@ -259,7 +260,7 @@ export async function runRead(env: WorkerEnv, reportId: string, opts?: { retake?
 
   const prepared = env.prepare(report);
   // The input and hash of this read: the case's own, or the confirming read's (a different prompt and no examples, signals or cautions).
-  const sent = confirm ? prepared.confirm(adapter.id) : { input: prepared.input, hash: prepared.hash };
+  const sent = opts?.purpose === 'challenge' ? prepared.challenge(adapter.id) : confirm ? prepared.confirm(adapter.id) : { input: prepared.input, hash: prepared.hash };
   const reserved = env.store.reserveAiRead(
     { reportId, inputHash: sent.hash, promptVersion: sent.input.promptVersion, adapter: adapter.id, ...(confirm ? { purpose: 'confirm' as const } : {}) },
     now + env.timeoutMs + LEASE_SLACK_MS,

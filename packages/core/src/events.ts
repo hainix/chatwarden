@@ -3,7 +3,7 @@ import type { AppealOutcome, AppealReasonCode } from './appeals.js';
 import type { HoldCode } from './legal.js';
 import type { RoomMode } from './roomSettings.js';
 import type { RuleRef } from './rules.js';
-import type { Logger, ReportCategory, SanctionKind, Source, SubjectId } from './types.js';
+import type { Logger, ReportCategory, SanctionKind, SettleLane, Source, SubjectId } from './types.js';
 
 // The kit's events: what a staff channel (a webhook, a Discord post, a dashboard) hears when moderation state
 // changes. They are announced from the facade AFTER the operation has committed, never for a refused or failed
@@ -38,6 +38,18 @@ export type KitEvent =
     }
   /** A decision closed a report. Emitted once per decision, never for a replay. */
   | { type: 'report.closed'; reportId: string; verdict: 'upheld' | 'noted' | 'no_action' | 'bad_faith'; at: number }
+  /**
+   * A report was settled without a person (`cw.settle`, 0.4.0): closed, with nothing done to anyone. It is not `report.closed`, which says what a person decided. Ids, the lane and a time only.
+   */
+  | { type: 'report.settled'; reportId: string; lane: SettleLane; at: number }
+  /** A person opened a settled report again (`cw.settle.reopen`). */
+  | { type: 'report.reopened'; reportId: string; at: number }
+  /**
+   * A report that might have been settled needs a person after all. Emitted once, and only for a report `cw.settle.defers` answered true for when it was filed: a feed that held its post back sends it now.
+   */
+  | { type: 'report.needs_person'; reportId: string; at: number }
+  /** A settling lane stopped itself: people acted on too many of the reports it would have settled. */
+  | { type: 'settle.paused'; lane: SettleLane; at: number }
   /**
    * A sanction group was written (by `decide` or `sanctions.apply`, a note included). `until` is when it ends, or
    * null for a permanent one and for a warning or note (read `kind`). The automatic slur timeout is
@@ -171,6 +183,10 @@ export const KIT_EVENT_TYPES: readonly KitEvent['type'][] = [
   'line.retracted',
   'insights.digest',
   'sanction.overturned',
+  'report.settled',
+  'report.reopened',
+  'report.needs_person',
+  'settle.paused',
 ];
 
 /** The event of a type. */

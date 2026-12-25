@@ -128,12 +128,12 @@ describe('events', () => {
     expect(() => cw.on('appeal.create' as never, () => undefined)).toThrow(TypeError);
   });
 
-  it('sanction.overturned (0.2.1) is appended at the end of KIT_EVENT_TYPES, once, and cw.on accepts it', async () => {
-    expect(KIT_EVENT_TYPES.at(-1)).toBe('sanction.overturned');
+  it('sanction.overturned (0.2.1) is in KIT_EVENT_TYPES once, before the settling events of 0.4.0, and cw.on accepts it', async () => {
+    expect(KIT_EVENT_TYPES.slice(-5)).toEqual(['sanction.overturned', 'report.settled', 'report.reopened', 'report.needs_person', 'settle.paused']);
     expect(KIT_EVENT_TYPES.filter((t) => t === 'sanction.overturned')).toHaveLength(1);
     // every earlier type is where it was
     expect(KIT_EVENT_TYPES.slice(0, 6)).toEqual(['report.created', 'report.closed', 'sanction.applied', 'sanction.revoked', 'gap.created', 'auto.restricted']);
-    expect(KIT_EVENT_TYPES.at(-2)).toBe('insights.digest');
+    expect(KIT_EVENT_TYPES.at(-6)).toBe('insights.digest');
     const cw = await kit();
     const off = cw.on('sanction.overturned', () => undefined);
     expect(typeof off).toBe('function');

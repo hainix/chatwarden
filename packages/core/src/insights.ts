@@ -129,7 +129,8 @@ export function computeInsights(
     if (r.urgent) urgentFiled += 1;
     const reason = r.reportedReason ?? 'none';
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-    if (r.status === 'open' || r.actionedAt === null) continue;
+    // A report settled automatically was filed, but no moderator decided it: it says nothing about their time or their verdicts.
+    if (r.status === 'open' || r.actionedAt === null || r.settled === true) continue;
     decided += 1;
     const took = Math.max(0, r.actionedAt - r.createdAt);
     decisionMs.push(took);

@@ -31,9 +31,14 @@ export type HoldbackHasher = (input: string) => string;
  * A `share` of 0 or less holds back none, 1 or more all (the band, 10% to 50%, is held by `ai.act.caps`, not here).
  */
 export function isHeldBack(reportId: string, hasher: HoldbackHasher, share: number): boolean {
+  return inShare(`ai-holdback:${reportId}`, hasher, share);
+}
+
+/** Whether `key` falls in a fixed `share` of all keys: the same answer for the same key and secret, for ever. */
+export function inShare(key: string, hasher: HoldbackHasher, share: number): boolean {
   if (!(share > 0)) return false;
   if (share >= 1) return true;
-  const hex = hasher(`ai-holdback:${reportId}`).slice(0, 8);
+  const hex = hasher(key).slice(0, 8);
   const n = Number.parseInt(hex, 16);
   if (!Number.isFinite(n)) return false;
   return n / 0x1_0000_0000 < share;

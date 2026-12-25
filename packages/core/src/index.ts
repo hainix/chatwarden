@@ -91,7 +91,13 @@ export type {
   InsightRow,
   ReportComment,
 } from './types.js';
-export { CLAIM_TTL_MS, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS } from './types.js';
+export { CLAIM_TTL_MS, COMMENTS_PER_REPORT_MAX, CONDUCT_LEVELS, SETTLE_LANES, SETTLE_MODES } from './types.js';
+export { SETTLE_CODES } from './settle/plan.js';
+export type { SettleCode } from './settle/plan.js';
+export type { SettleNeed } from './settle/numbers.js';
+export type { SettleOptions, SettleRecordOptions } from './settle/options.js';
+export type { SettleError, SettleFacade, SettleLaneStatus, SettleResult, SettleStatus } from './settle/service.js';
+export type { SettleCounts, SettleLane, SettleLaneRow, SettleMode, SettleRow, SettleState } from './types.js';
 export {
   CaseDesk,
   CLAIM_BUSY_TRIES,
@@ -327,6 +333,7 @@ export {
   GAME_REASONS_MAX,
   GAME_SEATS_MAX,
   GAME_SETTLE_EXTRA_MS,
+  GAME_SUPPORT_IDLE_MS_DEFAULT,
   gameKindOf,
   gameReasonLabel,
   isGameId,

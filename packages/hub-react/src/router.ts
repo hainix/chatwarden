@@ -1,7 +1,7 @@
 import type { ReportStatus } from './types.js';
 
 /** What the Reports screen filters on. `all` leaves the status filter out. */
-export type QueueStatus = ReportStatus | 'all';
+export type QueueStatus = ReportStatus | 'all' | 'settled';
 
 /** The screens the hub has. `notFound` is a path that matches none of them. */
 export type Route =
@@ -43,7 +43,7 @@ export interface HubRouter {
   subscribe?(listener: () => void): () => void;
 }
 
-const STATUSES: readonly QueueStatus[] = ['open', 'actioned', 'dismissed', 'all'];
+const STATUSES: readonly QueueStatus[] = ['open', 'actioned', 'dismissed', 'all', 'settled'];
 // What the server accepts for an id or a person ref in a path (RouteParams): letters, digits, underscore and hyphen, 1-64.
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // A game's own id (`cw.games.start`): 1 to 128 of letters, digits and `_ . : -`, never only dots (the server's `:id~game`).

@@ -60,7 +60,7 @@ const filterReport = (id: string, over: Partial<StoredReport> = {}): StoredRepor
 });
 
 describe('migration 26 (filters blocks)', () => {
-  it('migration 26 exists, versions run 1..N without a gap, 27 (release 0.2.1) and 28 (release 0.2.2) exist 29 (release 0.3.0), 30 and 31 (release 0.4.0) exist and no version 32 was added', () => {
+  it('migration 26 exists, versions run 1..N without a gap, 27 (release 0.2.1) and 28 (release 0.2.2) exist 29 (release 0.3.0), 30 to 32 (release 0.4.0) exist and no version 33 was added', () => {
     expect(MIGRATIONS.find((m) => m.version === 26)).toBeDefined();
     expect(MIGRATIONS.map((m) => m.version)).toEqual(Array.from({ length: MIGRATIONS.length }, (_, i) => i + 1));
     expect(MIGRATIONS.find((m) => m.version === 27)).toBeDefined();
@@ -68,7 +68,7 @@ describe('migration 26 (filters blocks)', () => {
     expect(MIGRATIONS.find((m) => m.version === 29)).toBeDefined();
     expect(MIGRATIONS.find((m) => m.version === 30)).toBeDefined();
     expect(MIGRATIONS.find((m) => m.version === 31)).toBeDefined();
-    expect(MIGRATIONS.find((m) => m.version === 32)).toBeUndefined();
+    expect(MIGRATIONS.find((m) => m.version === 33)).toBeUndefined();
   });
 
   it('from an empty database adds origin and origin_key to kit_reports, their two indexes, and kit_filter_hits', () => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useHub } from '../context.js';
 import { hasFocus } from '../dom.js';
+import { useFeatures } from '../features.js';
 import { usePagedList } from '../hooks.js';
 import { errorText } from '../labels.js';
 import { groupQueue } from '../queue.js';
@@ -19,9 +20,10 @@ const STATUSES = ['open', 'actioned', 'dismissed', 'all'] as const satisfies rea
  */
 export function Reports({ status }: { status: QueueStatus }) {
   const { client, t, go } = useHub();
+  const { settle } = useFeatures();
   const pager = usePagedList(`reports:${status}`, (cursor) =>
     client.listReports({
-      ...(status === 'all' ? {} : { status }),
+      ...(status === 'settled' ? { settled: true } : status === 'all' ? {} : { status }),
       limit: REPORTS_PAGE,
       ...(cursor === undefined ? {} : { cursor }),
     }),
@@ -95,7 +97,7 @@ export function Reports({ status }: { status: QueueStatus }) {
         <Segmented
           label={t('hub.reports.status.label')}
           value={status}
-          options={STATUSES.map((s) => ({ value: s, label: t(`hub.reports.status.${s}`) }))}
+          options={[...STATUSES, ...(settle ? (['settled'] as const) : [])].map((s) => ({ value: s, label: t(`hub.reports.status.${s}`) }))}
           onChange={(next) => go({ name: 'reports', status: next })}
         />
       </div>

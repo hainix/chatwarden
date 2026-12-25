@@ -93,7 +93,7 @@ const withoutServerOnlyAi: Plugin = {
     }));
     // The two places that load AI code on demand are left out: the import() resolves to an empty stub (a bundler that splits would make it a
     // chunk nobody asks for; a stub keeps this one a single script that runs in the vm, with no `require` shim).
-    b.onResolve({ filter: /^\.\/(?:ai\/(?:service|rank)|aiActor\/service|signalService|gameService)\.js$/ }, (args) => (args.kind === 'dynamic-import' ? { path: args.path, namespace: LEFT_OUT } : undefined));
+    b.onResolve({ filter: /^\.\/(?:ai\/(?:service|rank)|aiActor\/service|signalService|gameService|settle\/service)\.js$/ }, (args) => (args.kind === 'dynamic-import' ? { path: args.path, namespace: LEFT_OUT } : undefined));
     b.onLoad({ filter: /.*/, namespace: LEFT_OUT }, () => ({ contents: 'export const leftOut = true;', loader: 'js' }));
   },
 };

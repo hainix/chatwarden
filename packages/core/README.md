@@ -422,7 +422,7 @@ interface ActivityCheck {
 }
 ```
 
-- **`supports`:** the target kept the table waiting at least `games.idleMs`; or was away (disconnected past blips) that long in total; or went out by leaving, timing out, forfeiting or conceding (`out` with `lost` is not leaving and does not support); or a bot took their seat because they left, conceded or were away. This needs no tracking, because the events are the game's word.
+- **`supports`:** the table's waits on the target (stretches of at least `games.idleMs`) and their time away (disconnected past blips) come to `games.supportIdleMs` in all; or they went out by leaving, timing out or forfeiting (`out` with `lost` or `conceded` is not leaving and does not support); or a bot took their seat because they left or were away. Less waiting than that is `unclear`: most games hold one long think. This needs no tracking, because the events are the game's word.
 - **`contradicts`** needs complete data. The record must be tracked, not cut short and (in kit mode) fed: the kit must have heard at least one `waiting` call for the game. The target must have been played for at least `games.minCheckMs` (default 5 minutes), and none of the above happened. A false "does not support" would clear an idle player and dismiss a valid report in one click, so anything less is `unclear`.
 - **`unclear`:** no game, a game with no seat of the target, not tracked, too short, or the target was removed in the window (the moderator reads the record).
 - **Checking, then settled.** A check that cannot be sure yet is stored `pending` (`why: 'checking'`, with `settleAt`) when, at the filing, the target has an open wait or an open disconnect, or the record's mode is `'engine'`. A hub may therefore show "checking" for about `games.settleMs` (default `idleMs` + 30 seconds). It settles once, over the same window (idle stretches that began before the filing count, late ones included), when staff read it after `settleAt` or in the retention pass, and a settled check never changes. A report filed with the game form of `submitAfter` after the game has ended is final at once, with one exception: it is as unsettled as a live report while the game is still running, or when it is engine-measured and ended less than `games.settleMs` ago (the engine's last `idle` note may still be on its way), and takes the same pending path. A finished record is read whole: a disconnect open at the room time is followed to the end of the game. When a wait was lost (a restart, a room close) before it could settle, it settles `unclear`, never `contradicts`. A store without the settle methods never gets a pending check: it stores `unclear` instead.
@@ -441,9 +441,10 @@ interface ActivityCheck {
 | --- | --- | --- |
 | `games.minPeople` | 2 | 1 to 20. Fewer people seated at `start`: not recorded. |
 | `games.blipMs` | 15 000 | 0 to 120 000. A reconnect this soon is folded away. |
-| `games.idleMs` | 60 000 | 10 000 to 600 000. A wait, or time away, this long counts as idle. |
+| `games.idleMs` | 60 000 | 10 000 to 600 000. A wait this long counts as idle. |
+| `games.supportIdleMs` | 180 000 | `games.idleMs` to 3 600 000. Waits and time away must come to this, in all, to support a report. |
 | `games.minCheckMs` | 300 000 | 60 000 to 3 600 000. Play needed before a check may say `contradicts`. |
-| `games.settleMs` | `idleMs` + 30 000 | 10 000 to 900 000, and never less than `idleMs` (the profile fails to resolve otherwise: a wait still running when the check settles would otherwise clear the player). How long a check may stay pending. |
+| `games.settleMs` | `supportIdleMs` + 30 000 | 10 000 to 900 000, and never less than `idleMs` (the profile fails to resolve otherwise: a wait still running when the check settles would otherwise clear the player). How long a check may stay pending. |
 | `games.kinds`, `games.reasons` | none | Code only. Custom event kinds and the words for reason codes. |
 | `games.signals` | `true` | The kit records the removal signals from the events. |
 | `retention.gamesMs` | 7 days | From the game's last event. 0 or more. |
@@ -1131,6 +1132,35 @@ New in 0.1.14. **Nothing in this release writes a sanction.** The AI still never
 - **Prompt version 5: every AI-enabled kit reads its open reports once more.** `AI_PROMPT_VERSION` is 5 and the input hash includes the read's purpose, so every stored read is stale once after the upgrade. The sweeper brings them up to date at 5 a sweep, inside your daily call and spend caps. The case read's prompt text is unchanged; the confirming read has its own prompt (`AI_CONFIRM_PROMPT_VERSION` 1).
 - **Names:** `cw.ai.acting`, `cw.ai.actions`, `cw.ai.effectiveLevel`, `AiActingFacade`, `AiActingState`, `AiActingMode`, `AiActingResult`, `AiActingError`, `AiActingRow`, `AiActionsFacade`, `AiActionView`, `AiActionRow`, `AiActionState`, `AiActionPatch`, `AiActOptions`, `AiActCaps`, `AI_ACT_CAPS_DEFAULTS`, `AI_ACT_CAPS_BANDS`, `checkActCaps`, `ACT_WORD`, `AI_SHADOW_DAYS_BAND`, `AI_SHADOW_DAYS_DEFAULT`, `retention.aiActionsMs`, `PurgeResult.aiActions`, `AiOptions.maxLevel`, `AiOptions.act`, `AiOptions.watch`, `AIReadInput.purpose`, the profile's `ai.actExcludeRules` and the optional `Store` methods above.
 
+## Automatic settling
+
+New in 0.4.0. Most reports end with nothing done to a player. `settle` lets the kit close or file those reports itself, so people see the ones that need them. **It never does anything to a player**: no
+sanction, no note, no strike and no notice.
+
+```ts
+import type { SettleOptions } from '@chatwarden/core';
+
+// Pass it as `createChatwarden({ settle, ... })`.
+export const settle: SettleOptions = {
+  record: { games: 2, windowDays: 30 }, // facts the server witnessed
+  ai: true, // two AI reads that agree; needs the `ai` option
+  sampleShare: 0.1,
+};
+```
+
+- **Two lanes, each off until an owner turns it on** (Settings > AI in the hub, or `cw.settle.set(lane, mode, actor)`): `off`, `trial` (records what would be settled and leaves the report open) and `on`.
+- **`record`** files repeats: under a reason with the activity check, the first `games` distinct games in `windowDays` are filed and the next goes to a person.
+- **`ai`** closes a report when the case's read finds nothing with high confidence and a second read, asked to look for the breach, finds nothing either. It is asked only when the report holds lines by the
+  reported person, and it closes only when every one of them was read. It may be turned on after a trial with 50 checked reports over 7 days and at most 5% missed.
+- **A share is sampled.** `sampleShare` of what would be settled stays open for a person, and nothing about settling is shown on an open report. A *miss* is one of those on which they did something that reaches the
+  player, or gave them a warning or more another way within three days. A lane whose misses are clearly above 5% stops itself (`settle.paused`).
+- **Always a person:** an urgent report, one a filter filed, a claimed or escalated case, a report on hold, someone marked "do not automate", someone with an open appeal or a penalty in the last 90 days,
+  and, in the `record` lane, a report with a note.
+- **Nobody judged it.** A settled report is `dismissed` with `settled` set to its lane. It is not in the reporter's accuracy, it teaches the AI nothing, and `cw.settle.reopen(reportId, actor)` gives it back
+  to people, who may then decide anything.
+- **It waits** 10 minutes (`holdMs`), so the reporter's follow-up is in, and it fails towards people: any error leaves the report open.
+- **Events:** `report.settled`, `report.reopened`, and `report.needs_person` for a feed that held its post back while `cw.settle.defers(reportId)` was true (the Discord feed does).
+
 ## Typing indicators
 
 Do not show a "typing..." indicator for a player who cannot chat. `cw.chat.restricted(who, { roomId, seatId })` runs the
@@ -1207,6 +1237,7 @@ in a browser.
 | `rules` | The numbered Community Rules, from `defineRules`. Defaults to the preset's starter set. |
 | `autoRestrictRule` | The rule number the automatic slur filter cites (default 1). Must be an active rule. |
 | `ai` | `{ adapter, maxLevel?, dailyBudgetMicros?, ... }`: turns on AI reads (levels 1 and 2). Off without it. See "The AI (levels 1 and 2)" below. |
+| `settle` | `{ record?, ai?, sampleShare?, holdMs? }`: lets the kit close or file reports that need nobody. Off without it, and each lane stays off until an owner turns it on. See "Automatic settling" below. |
 | `signals` | `{ accountAgeDays? }`: the one hook the profile cannot hold (how old a player's account is, for the new-account guard). The kinds, guards and feeds are in `profile.signals`. Needs a store with the signal methods (SQLite; `withMemorySignals(store)` for the in-memory store). |
 | `bundleSecret` | At least 32 characters: signs the evidence bundle of a held report (`cw.legal.bundle`) with an HMAC. Never logged, never echoed. Without one the bundle is produced unsigned (`hmacSha256: null`). A shorter one throws at creation. |
 

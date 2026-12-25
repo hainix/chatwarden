@@ -62,6 +62,11 @@ export interface FeedKit {
    * holds an appeal's statement (a real `Chatwarden` answers more and still satisfies it; the feed copies the two times out and drops the rest).
    */
   appeals?: { get(appealId: string): FeedAppealRead | null };
+  /**
+   * Automatic settling (`cw.settle` is one). Optional. A new report that may still be settled without a person is not posted until the kit says it needs one (`report.needs_person`), so a settled report
+   * pings nobody.
+   */
+  settle?: { defers(reportId: string): boolean };
   /** The Insights digest, for `postDigest` (`cw.insights` is one). Optional: without it `postDigest` posts nothing. */
   insights?: { digest(days: 7 | 30 | 90): InsightsDigest | null };
 }
@@ -560,7 +565,42 @@ export function discordFeed(cw: FeedKit, options: DiscordFeedOptions): DiscordFe
     toPerson(e.type, person, UNATTRIBUTED, rows === undefined ? message : { ...message, components: rows }, rows === undefined ? undefined : e.reportId);
   };
 
+  /** Whether the post for a new report waits for `report.needs_person`. A kit that cannot say is one that does not wait: a post too many, never one too few. */
+  const waits = (reportId: string): boolean => {
+    try {
+      return cw.settle?.defers(reportId) === true;
+    } catch (err) {
+      fail('report.created', err);
+      return false;
+    }
+  };
+
+  /** The post that waited: a report that might have been settled needs a person after all. */
+  const onNeedsPerson = (e: KitEventOf<'report.needs_person'>): void => {
+    const report = isString(e.reportId) ? cw.reports.get(e.reportId) : null;
+    if (report === null || report.status !== 'open') return;
+    postCreated({
+      type: 'report.created',
+      reportId: report.id,
+      createdAt: report.createdAt,
+      category: report.category,
+      reportedReason: report.reportedReason,
+      urgent: report.urgent,
+      roomTags: { ...report.tags },
+    });
+  };
+
+  const onSettlePaused = (e: KitEventOf<'settle.paused'>): void => {
+    const what = e.lane === 'ai' ? 'The AI has stopped closing reports' : 'Reports are no longer filed automatically';
+    toPerson(e.type, null, UNATTRIBUTED, compose(`**${what}**`, ['Moderators acted on too many of the reports it would have closed. Every report now goes to the queue. An owner can start it again in Settings.'], [], false));
+  };
+
   const onCreated = (e: KitEventOf<'report.created'>): void => {
+    if (e.urgent !== true && waits(e.reportId)) return;
+    postCreated(e);
+  };
+
+  const postCreated = (e: KitEventOf<'report.created'>): void => {
     // Urgent first and whatever `severeOnly` says: a threat or a report of someone at risk is never left out of the feed.
     if (e.urgent === true) return onUrgentCreated(e);
     const severe = isSevereCategory(e.category);
@@ -766,6 +806,8 @@ export function discordFeed(cw: FeedKit, options: DiscordFeedOptions): DiscordFe
 
   unsubscribes.push(
     cw.on('report.created', fenced(onCreated)),
+    cw.on('report.needs_person', fenced(onNeedsPerson)),
+    cw.on('settle.paused', fenced(onSettlePaused)),
     cw.on('report.closed', fenced(onClosed)),
     cw.on('sanction.applied', fenced(onApplied)),
     cw.on('sanction.revoked', fenced(onRevoked)),

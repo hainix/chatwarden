@@ -19,6 +19,8 @@ export interface Features {
   games: boolean;
   /** `games`, and the role may also read a person's history: the Person page's "Recent games" (a list of one person's games is a read of their history). */
   personGames: boolean;
+  /** Automatic settling is set up on the server: its switches in Settings > AI, and the reports list's "Automatic". */
+  settle: boolean;
 }
 
 /** What a scoped caller may apply when the server did not say (an older server): what a kit's default is. */
@@ -45,5 +47,6 @@ export function useFeatures(): Features {
     insights: me.features?.insights === true && can('insights.read'),
     games,
     personGames: games && can('history.read'),
+    settle: me.features?.settle === true,
   };
 }

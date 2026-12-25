@@ -3772,6 +3772,15 @@
   flex-wrap: wrap;
   gap: var(--cw-space-2, var(--cwd-space-2));
 }
+.cw-hub .cw-settle-lane {
+  display: grid;
+  gap: var(--cw-space-2, var(--cwd-space-2));
+  justify-items: start;
+  padding-top: var(--cw-space-3, var(--cwd-space-3));
+}
+.cw-hub .cw-settle-lane p {
+  margin: 0;
+}
 .cw-hub .cw-act-dialog {
   display: grid;
   gap: var(--cw-space-3, var(--cwd-space-3));

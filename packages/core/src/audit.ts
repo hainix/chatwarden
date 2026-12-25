@@ -45,6 +45,8 @@ export type Role = (typeof ROLES)[number];
  * None of them carries a detail: a comment, a note, a line or a room mode's reason never reaches the trail.
  *
  * `game.view` (0.4.0, appended last) is a staff read of one game record or of a chat it kept; it points at the `game` and needs it (see {@link gameAuditRef}), and carries no detail.
+ * `settle.set` (0.4.0) is an owner or a senior changing an automatic settling lane; its detail holds the sections `['reporting']` and what was set (`record: on`), and no target. `report.reopen` is a person opening a
+ * settled report again; it points at the `report` and needs it.
  */
 export const AUDIT_ACTIONS = [
   'report.view',
@@ -98,6 +100,8 @@ export const AUDIT_ACTIONS = [
   'room.retract',
   'insights.view',
   'game.view',
+  'settle.set',
+  'report.reopen',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -142,10 +146,11 @@ const TARGET_REQUIRED: readonly string[] = [
   'room.mode',
   'room.retract',
   'game.view',
+  'report.reopen',
 ];
 
 /** The desk actions that point at a report (and only at one), and the room actions that point at a room (and only at one). `insights.view` points at nothing. */
-const DESK_REPORT_ACTIONS: readonly string[] = ['report.urgent', 'report.handoff', 'report.comment', 'report.comment_remove', 'report.escalate'];
+const DESK_REPORT_ACTIONS: readonly string[] = ['report.urgent', 'report.handoff', 'report.comment', 'report.comment_remove', 'report.escalate', 'report.reopen'];
 const ROOM_ACTIONS: readonly string[] = ['room.mode', 'room.retract'];
 /** The one action that points at a game (and only at one). */
 const GAME_ACTIONS: readonly string[] = ['game.view'];
@@ -158,7 +163,7 @@ const LEGAL_REPORT_ACTIONS: readonly string[] = ['legal.hold', 'legal.release', 
 const AI_ACTOR_PREFIX = 'ai:';
 
 /** The actions whose row carries an {@link AuditDetail}, and the only ones that may. */
-const DETAIL_ACTIONS: readonly string[] = ['policy.update', 'policy.reset', 'ai.acting', 'ai.undo_all'];
+const DETAIL_ACTIONS: readonly string[] = ['policy.update', 'policy.reset', 'ai.acting', 'ai.undo_all', 'settle.set'];
 
 /** What an entry points at: a report id, a sanction group id, a person (a staff ref), a term id, an exception id, a saved reason id, an appeal id, a release version, a room (see {@link roomAuditRef}) or a game (see {@link gameAuditRef}). */
 export const AUDIT_TARGET_TYPES = ['report', 'sanction', 'person', 'term', 'exception', 'reason', 'appeal', 'release', 'room', 'game'] as const;

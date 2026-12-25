@@ -1,6 +1,6 @@
 // The staff API's request and response shapes, as the hub uses them. Type-only imports: nothing here runs, and the shapes
 // come from the kit itself so a change in `@chatwarden/http` or core shows up as a compile error here.
-import type {
+import type { SettleLaneStatus, SettleStatus,
   ActionRecord,
   AiBrief,
   AppealDetail as KitAppealDetail,
@@ -255,7 +255,13 @@ export interface ListReportsQuery {
    * another). Absent or false: every report.
    */
   urgent?: boolean;
+  /** Only the reports settled automatically (`GET /reports?settled=1`), newest first. Not with `urgent`, nor a `status` but `dismissed`. */
+  settled?: boolean;
 }
+
+/** `GET /settle` (automatic settling): the lanes the server set up, each with its mode, its numbers and what it still lacks. */
+export type SettleStatusView = SettleStatus;
+export type SettleLaneView = SettleLaneStatus;
 
 /**
  * Who holds a case, since when, and until when (a claim lapses at `until` unless its holder keeps working: a heartbeat).

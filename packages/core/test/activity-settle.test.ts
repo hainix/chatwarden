@@ -871,7 +871,6 @@ describe('the end state and data guards on a live report', () => {
   it('a bot that came because they were gone: supports at once', async () => {
     for (const [cause, why] of [
       ['left', 'left'],
-      ['conceded', 'left'],
       ['away', 'away'],
       ['host', 'away'],
     ] as const) {

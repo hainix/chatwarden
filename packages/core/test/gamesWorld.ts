@@ -16,7 +16,10 @@ export interface GamesWorldOptions extends Partial<ChatwardenOptions> {
 
 export async function gworld(opts: GamesWorldOptions = {}, store: Store = new MemoryStore()) {
   const { games, overrides, ...rest } = opts;
-  const w = await world({ ...rest, overrides: { ...(overrides ?? {}), ...(games === undefined ? {} : { games }) } as never }, store);
+  // These worlds time single waits against `idleMs`, so one such wait supports a report unless a test says otherwise (the kit's own default is 3 minutes in all: see activity-support.test.ts).
+  const given = { ...((overrides as { games?: object } | undefined)?.games ?? {}), ...(games ?? {}) } as { idleMs?: number };
+  const section = { supportIdleMs: given.idleMs ?? 60_000, ...given };
+  const w = await world({ ...rest, overrides: { ...(overrides ?? {}), games: section } as never }, store);
   let rooms = 0;
   /** Seat `n` people (p1..pn, handles from NAMES, fresh keys) in a room; returns the room id and the canonical subject of each seat. */
   const table = (n = 3, o: { room?: string; tags?: Record<string, string>; prefix?: string } = {}) => {
