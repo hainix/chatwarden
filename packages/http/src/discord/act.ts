@@ -187,6 +187,7 @@ export class ActFlow {
     const hide = !roleAtLeast(who.role, this.o.permissions['history.read']);
     const suggestion = this.cw.suggest(report.targetPerson, null, rule, {
       roomId: report.roomId === '' ? null : report.roomId,
+      reportId: report.id,
       ...(hide ? { hideSignalText: true as const } : {}),
     });
     if (audit) auditRequired(this.cw, who, 'suggest', { type: 'report', ref: report.id });

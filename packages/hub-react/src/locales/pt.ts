@@ -385,7 +385,7 @@ export const pt = {
   'hub.settle.title': 'Den\u00fancias fechadas automaticamente',
   'hub.settle.intro': 'As den\u00fancias que n\u00e3o precisam de ningu\u00e9m podem se fechar sozinhas. Nada \u00e9 feito a um jogador, uma em cada dez ainda chega a uma pessoa e qualquer uma pode ser reaberta.',
   'hub.settle.lane.record': 'Pelo registro da partida',
-  'hub.settle.lane.record.hint': 'Arquiva as primeiras den\u00fancias de aus\u00eancia sobre um jogador. Uma pessoa as v\u00ea se continuar acontecendo.',
+  'hub.settle.lane.record.hint': 'Arquiva as primeiras den\u00fancias sobre como algu\u00e9m joga, como se ausentar. Uma pessoa as v\u00ea se continuar acontecendo.',
   'hub.settle.lane.ai': 'Por duas leituras da IA',
   'hub.settle.lane.ai.hint': 'Fecha uma den\u00fancia de chat quando duas leituras da IA n\u00e3o encontram nada de errado.',
   'hub.settle.mode.off': 'Desativado',

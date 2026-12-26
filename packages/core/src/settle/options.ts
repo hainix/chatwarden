@@ -8,6 +8,11 @@ export interface SettleRecordOptions {
   games?: number;
   /** 7 to 90, default 30: the window, in days. */
   windowDays?: number;
+  /**
+   * More report reasons to file the same way, by id (at most 40), on one count with the activity-check reasons: for reports that seldom lead to anything and that no record can answer, such as
+   * throwing (`griefing`). Default none. Urgent reasons go to a person all the same.
+   */
+  reasons?: readonly string[];
 }
 
 /** Automatic settling (0.4.0, `cw.settle`). A lane that is not here does not exist; one that is here is still off until an owner turns it on. */
@@ -22,14 +27,14 @@ export interface SettleOptions {
 }
 
 export interface ResolvedSettle {
-  record: { games: number; windowMs: number } | null;
+  record: { games: number; windowMs: number; reasons: readonly string[] } | null;
   ai: boolean;
   sampleShare: number;
   holdMs: number;
 }
 
 const KEYS = ['record', 'ai', 'sampleShare', 'holdMs'];
-const RECORD_KEYS = ['games', 'windowDays'];
+const RECORD_KEYS = ['games', 'windowDays', 'reasons'];
 
 function isPlain(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -47,6 +52,12 @@ function known(o: Record<string, unknown>, keys: readonly string[], path: string
   for (const k of Object.keys(o)) if (!keys.includes(k)) throw new RangeError(`${path}.${k} is not a setting`);
 }
 
+function reasonIds(value: unknown): readonly string[] {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > 40 || !value.every((v) => typeof v === 'string' && v !== '')) throw new TypeError('settle.record.reasons must be a list of at most 40 reason ids');
+  return Object.freeze([...new Set(value as string[])]);
+}
+
 /** Check the options and fill in the defaults. Throws a `TypeError` or `RangeError` naming the field, never the value. */
 export function resolveSettle(input: SettleOptions, hasAi: boolean): ResolvedSettle {
   if (!isPlain(input)) throw new TypeError('settle must be an object');
@@ -60,6 +71,7 @@ export function resolveSettle(input: SettleOptions, hasAi: boolean): ResolvedSet
     record = {
       games: number(r['games'], 'settle.record.games', 1, 10, 2, true),
       windowMs: number(r['windowDays'], 'settle.record.windowDays', 7, 90, 30, true) * 86_400_000,
+      reasons: reasonIds(r['reasons']),
     };
   }
   if (o['ai'] !== undefined && typeof o['ai'] !== 'boolean') throw new TypeError('settle.ai must be true or false');

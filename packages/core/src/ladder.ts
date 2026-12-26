@@ -1,3 +1,4 @@
+import type { FiledGames } from './filedGames.js';
 import { evidenceOfRule, isEvidenceKind } from './evidenceKind.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import type { ModerationProfile, Outcome } from './profile.js';
@@ -191,6 +192,13 @@ export interface SuggestContext {
    * players did would reach past the scope). Set by a staff route for a scoped moderator; `cw.suggest` applies it. An empty list reads an empty record.
    */
   scope?: readonly string[];
+  /**
+   * The report the suggestion is for. With automatic settling set up, a report whose person has used up the filings (`settle.record.games`) says so and suggests the repeat step, because filed
+   * reports leave no note. Only for a report about play, and never for a scoped reader.
+   */
+  reportId?: string;
+  /** What `cw.suggest` worked out from `reportId`. Set by the facade: a value passed to it is dropped. */
+  filed?: FiledGames | null;
 }
 
 /**
@@ -344,6 +352,7 @@ function repeatMet(profile: ModerationProfile, live: readonly ActionRecord[], no
  *   as one more note, meets the profile's `repeat` rule over the non-revoked notes inside `windowDays`. Then the
  *   outcome is the stronger of `repeat.outcome` and the first-offense outcome (an escalation never goes below the
  *   first offense).
+ * - The same step for a report about play whose person used up the automatic filings (`context.filed`), when the game record backs at least one of those games: a filed report leaves no note.
  * - With a warning or restriction on the record (step 1 or more): `rude` reads the ladder's low/medium column for the
  *   step and `hostile` reads the high column, each never below the first-offense outcome for the level. Notes no
  *   longer matter.
@@ -402,14 +411,20 @@ export function suggest(
   } else {
     const live = records.filter((r) => !r.revoked);
     const roomId = context.roomId === undefined || context.roomId === '' ? null : context.roomId;
-    if (repeatMet(profile, live, now, roomId)) {
+    const filed = kind === 'play' ? (context.filed ?? null) : null;
+    if (filed !== null && filed.backed > 0) {
+      pick = stronger(first, plainPick(profile.repeat.outcome));
+      reason = `reported in ${filed.games} earlier ${filed.games === 1 ? 'game' : 'games'} in ${plural(filed.windowDays, 'day')}, ${filed.backed} of them backed by the game record, counts as repeated: ${lowerFirst(outcomeLabel(pick.outcome))}`;
+    } else if (repeatMet(profile, live, now, roomId)) {
       pick = stronger(first, plainPick(profile.repeat.outcome));
       const games = profile.repeat.distinctGames ? ' from different games' : '';
       reason = `${plural(profile.repeat.notes, 'note')} in ${plural(profile.repeat.windowDays, 'day')}${games} counts as repeated: ${lowerFirst(outcomeLabel(pick.outcome))}`;
     } else {
       pick = first;
       const verb = verbPhrase(pick.outcome, outcomeLabel(pick.outcome));
-      reason = live.some((r) => r.kind === 'note')
+      reason = filed !== null
+        ? `reported in ${filed.games} earlier ${filed.games === 1 ? 'game' : 'games'} in ${plural(filed.windowDays, 'day')}, none of them backed by the game record, so the ${nouns[effective]} ${verb}`
+        : live.some((r) => r.kind === 'note')
         ? `the earlier notes do not yet add up to a repeat, so the ${nouns[effective]} ${verb}`
         : `first ${nouns[effective]} with a clean record ${verb}`;
       if (offKind === 'name' && !severe && profile.names?.renames === true) reason += '; ask for a new name first';

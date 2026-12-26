@@ -38,8 +38,8 @@ describe('losing it', () => {
 
 describe('the options', () => {
   it('fills in the defaults', () => {
-    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY }, ai: false, sampleShare: 0.1, holdMs: 600_000 });
-    expect(resolveSettle({ record: { games: 1, windowDays: 7 }, ai: true, sampleShare: 0.2, holdMs: 900_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY }, ai: true, sampleShare: 0.2, holdMs: 900_000 });
+    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY, reasons: [] }, ai: false, sampleShare: 0.1, holdMs: 600_000 });
+    expect(resolveSettle({ record: { games: 1, windowDays: 7 }, ai: true, sampleShare: 0.2, holdMs: 900_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY, reasons: [] }, ai: true, sampleShare: 0.2, holdMs: 900_000 });
     expect(resolveSettle({}, false)).toMatchObject({ record: null, ai: false });
     expect(resolveSettle({ record: false }, false).record).toBeNull();
   });

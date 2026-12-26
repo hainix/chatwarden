@@ -370,7 +370,7 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
       // A scoped caller reads the record as it stands in their scope: the history is the actions made from their reports, the suggestion is built from it and no signal is read.
       const history = Object.fromEntries(peopleOf(report).map((p) => [p, scope === undefined ? cw.history(p) : cw.scopedHistory(p, scope).history]));
       const evidence = evidenceOf(cw, report, rule);
-      const suggest = cw.suggest(report.targetPerson, level, rule, { roomId: roomOf(report), ...(evidence === undefined ? {} : { evidence }), ...hideSignalsFor(c), ...(scope === undefined ? {} : { scope }) });
+      const suggest = cw.suggest(report.targetPerson, level, rule, { roomId: roomOf(report), reportId: report.id, ...(evidence === undefined ? {} : { evidence }), ...hideSignalsFor(c), ...(scope === undefined ? {} : { scope }) });
       const claim = claimView(claimOf(report));
       // Opening a case is when a missing or stale read is asked for; the answer is whatever is stored now. The AI's read was made from the whole record, so a scoped caller is not shown it.
       const ai = scope === undefined ? cw.ai.read(id, { open: true }) : null;
@@ -500,6 +500,7 @@ export function reportRoutes(ctx: AdminContext): RouteTable {
       const evidence = evidenceOf(cw, report, suggestRule);
       const suggestion = cw.suggest(person ?? report.targetPerson, level, suggestRule, {
         roomId: roomOf(report),
+        reportId: report.id,
         ...(evidence === undefined ? {} : { evidence }),
         ...hideSignalsFor(c),
         ...(scope === undefined ? {} : { scope }),

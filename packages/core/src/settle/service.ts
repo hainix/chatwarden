@@ -3,6 +3,7 @@ import type { HoldbackHasher } from '../ai/actPlan.js';
 import type { NothingFound } from '../ai/service.js';
 import type { AutomationFacade } from '../automation.js';
 import type { KitEvent, Subscribe } from '../events.js';
+import { earlierGames, filedReason } from '../filedGames.js';
 import { safeWarn } from '../log.js';
 import { checkOfReason } from '../reporting.js';
 import type { ReportReason } from '../reporting.js';
@@ -28,8 +29,6 @@ const AI_PER_SWEEP = 20;
 const PENALTY_MS = 90 * DAY_MS;
 /** How long a report waits for its AI reads before it is left for a person. */
 const AI_WAIT_MS = 3_600_000;
-/** Two reports about someone in one room this close together, with no game record to tell, are about one game. */
-const SAME_GAME_MS = 2 * 3_600_000;
 /** Reasons under the chat heading that are about who someone claims to be: the AI is never shown a name, so it cannot answer them. */
 const NOT_IN_CHAT: readonly string[] = ['impersonation'];
 
@@ -376,6 +375,7 @@ export class SettleService implements SettleFacade {
     const aliases = subjects.aliasesOf(person);
     const reasons = this.deps.reasons();
     const reason = report.reportedReason ?? null;
+    const record = this.deps.options.record;
     const activity = checkOfReason(reasons, reason) === 'activity';
     // A check still pending is settled now when it is due (a staff read would do the same).
     const check = activity && report.activityCheck?.verdict === 'pending' ? (this.deps.settleActivity(report) ?? report.activityCheck) : report.activityCheck;
@@ -393,8 +393,8 @@ export class SettleService implements SettleFacade {
       openAppeal: (store.listAppealsBy?.(aliases, 200) ?? []).some((a) => a.status === 'open'),
       penalty: this.hasPenalty(aliases, now),
       note: (report.note ?? '').trim() !== '',
-      activity: !activity ? 'none' : check?.verdict === 'pending' ? 'pending' : 'settled',
-      earlierGames: activity ? this.earlierGames(report, aliases, reasons) : 0,
+      activity: !filedReason(reasons, reason, record) ? 'none' : check?.verdict === 'pending' ? 'pending' : 'settled',
+      earlierGames: record === null ? 0 : earlierGames(store, report, aliases, reasons, record).games,
       // A line whose writer nobody can name may be theirs.
       transcript: writers.includes(person) && !writers.includes(null),
       aiReads: (reason === null || !NOT_IN_CHAT.includes(reason)) && this.deps.ai()?.reads(report) === true,
@@ -406,24 +406,6 @@ export class SettleService implements SettleFacade {
       if (s.kind === 'note' || (s.revokedAt ?? null) !== null) return false;
       return s.startsAt >= now - PENALTY_MS || (s.kind !== 'warning' && (s.endsAt === null || s.endsAt > now));
     });
-  }
-
-  /**
-   * How many OTHER distinct games the person was reported for, under a reason with the activity check, in the window up to this report. A report a person dismissed does not count, nor one whose record says
-   * they were playing: neither says anything against them. A report with no game record counts as a game of its own, unless it is about the same room at about the same time: a room can be used for weeks.
-   */
-  private earlierGames(report: ReportRecord, aliases: SubjectId[], reasons: readonly ReportReason[]): number {
-    const seen: ReportRecord[] = [report];
-    const sameGame = (a: ReportRecord, b: ReportRecord): boolean =>
-      a.gameId !== null && b.gameId !== null ? a.gameId === b.gameId : a.roomId === b.roomId && Math.abs(a.createdAt - b.createdAt) < SAME_GAME_MS;
-    const from = report.createdAt - (this.deps.options.record?.windowMs ?? 0);
-    for (const r of this.deps.store.listReportsByPerson(aliases, 200)) {
-      if (r.id === report.id || r.createdAt > report.createdAt || r.createdAt < from) continue;
-      if (checkOfReason(reasons, r.reportedReason ?? null) !== 'activity' || r.activityCheck?.verdict === 'contradicts') continue;
-      if (r.status === 'dismissed' && r.settled === undefined) continue;
-      if (!seen.some((s) => sameGame(s, r))) seen.push(r);
-    }
-    return seen.length - 1;
   }
 
   // --- the lanes -----------------------------------------------------------------------------------------------------------------
