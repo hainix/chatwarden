@@ -385,7 +385,7 @@ export const es = {
   'hub.settle.title': 'Reportes cerrados autom\u00e1ticamente',
   'hub.settle.intro': 'Los reportes que no necesitan a nadie pueden cerrarse solos. Nunca se hace nada a un jugador, uno de cada diez sigue llegando a una persona y cualquiera se puede reabrir.',
   'hub.settle.lane.record': 'Seg\u00fan el registro de la partida',
-  'hub.settle.lane.record.hint': 'Archiva los primeros reportes de ausencia sobre un jugador. Una persona los ve si sigue pasando.',
+  'hub.settle.lane.record.hint': 'Archiva los primeros reportes sobre c\u00f3mo juega alguien, como ausentarse. Una persona los ve si sigue pasando.',
   'hub.settle.lane.ai': 'Seg\u00fan dos lecturas de la IA',
   'hub.settle.lane.ai.hint': 'Cierra un reporte de chat cuando dos lecturas de la IA no encuentran nada malo.',
   'hub.settle.mode.off': 'Desactivado',

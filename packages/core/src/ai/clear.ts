@@ -5,10 +5,10 @@ import type { AIRead } from './types.js';
 
 const MILD: readonly string[] = ['banter', 'rude'];
 
-/** The case's own read says, with high confidence, that nothing breaks a rule. */
+/** The case's own read says, and not with low confidence, that nothing breaks a rule. A model that is right is often only "medium" sure of a negative; the second read is what looks for the breach. */
 export function readsClear(read: AIRead, injection: boolean): boolean {
   const rec = read.recommendation;
-  return !injection && !read.injectionSuspected && read.confidence === 'high' && rec !== null && rec.verdict === 'no_action' && MILD.includes(rec.severity) && MILD.includes(read.severity);
+  return !injection && !read.injectionSuspected && read.confidence !== 'low' && rec !== null && rec.verdict === 'no_action' && MILD.includes(rec.severity) && MILD.includes(read.severity);
 }
 
 /** The second reader, asked to look for the breach, found none either. */

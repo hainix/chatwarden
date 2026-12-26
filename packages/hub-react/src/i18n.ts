@@ -406,7 +406,7 @@ export const en = {
   'hub.settle.title': 'Reports closed automatically',
   'hub.settle.intro': 'Reports that need nobody can close by themselves. Nothing is ever done to a player, one in ten still comes to a person, and any of them can be reopened.',
   'hub.settle.lane.record': 'From the game record',
-  'hub.settle.lane.record.hint': 'Files the first AFK reports about a player. A person sees them once it keeps happening.',
+  'hub.settle.lane.record.hint': 'Files the first reports about how someone plays, such as going AFK. A person sees them once it keeps happening.',
   'hub.settle.lane.ai': 'From two AI reads',
   'hub.settle.lane.ai.hint': 'Closes a chat report when two AI reads both find nothing wrong.',
   'hub.settle.mode.off': 'Off',

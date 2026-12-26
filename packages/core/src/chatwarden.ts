@@ -27,6 +27,7 @@ import { EventBus } from './events.js';
 import type { InsightsDigest, Subscribe } from './events.js';
 import { hashWho, makeHasher } from './hasher.js';
 import { safeWarn, ThrottledWarn } from './log.js';
+import type { FiledGames } from './settle/filedGames.js';
 import { historyOf, suggest } from './ladder.js';
 import type { ActionRecord, Suggestion, SuggestContext } from './ladder.js';
 import { resolveLimits } from './limits.js';
@@ -1435,6 +1436,14 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   const settleOptions = opts.settle === undefined ? null : resolveSettle(opts.settle, opts.ai !== undefined);
   const settleWanted = settleOptions !== null && (settleOptions.record !== null || settleOptions.ai);
   const settleModule = settleWanted ? await import('./settle/service.js') : undefined;
+  // What automatic filing leaves out of the record: how many games a person was reported for before the report at hand (see `SuggestContext.reportId`).
+  const filedFor = (subject: SubjectId, context: SuggestContext): FiledGames | null => {
+    const rule = settleOptions?.record ?? null;
+    if (settleModule === undefined || rule === null || context.scope !== undefined || typeof context.reportId !== 'string') return null;
+    const report = store.loadReport(context.reportId);
+    if (report === null || subjects.canonical(report.targetSubject) !== subjects.canonical(subject)) return null;
+    return settleModule.filedGames(store, report, subjects.aliasesOf(subjects.canonical(subject)), policy.profileNow().reporting.reasons, rule);
+  };
   // It also needs the "do not automate" mark: a store that cannot keep one cannot say who must go to a person.
   const settleKept = settleModule?.storeSettles(store) === true && typeof store.loadNoAutomation === 'function' && typeof store.setNoAutomation === 'function';
   if (settleWanted && !settleKept) safeWarn(logger, 'chatwarden.settle_store_unsupported');
@@ -2680,8 +2689,10 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
     suggest: (subject, level, rule, context) => {
       const now = clock.now();
       // The signal hits are the kit's to compute: a list the caller passes is dropped, the real one set when a ladder rule is met.
-      const { signals: _ignored, ...given } = (context ?? {}) as SuggestContext;
+      const { signals: _ignored, filed: _dropped, ...rest } = (context ?? {}) as SuggestContext;
       void _ignored;
+      void _dropped;
+      const given: SuggestContext = { ...rest, filed: filedFor(subject, rest) };
       // A scoped suggestion reads only the actions made from reports in that scope and no signal rule: both would carry what happened in other rooms.
       const scope = given.scope === undefined ? undefined : checkScope(given.scope, 'suggest: scope');
       if (scope !== undefined) return suggest(policy.profileNow(), historyOf(store, subjects, subject, now, scope), level, rule, now, { ...given, scope, hideSignalText: true });

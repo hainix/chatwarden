@@ -18,6 +18,20 @@ describe('earning the ai lane', () => {
     [counts({ checked: 0, firstCheckedAt: null, lastCheckedAt: null }), ['more_checked', 'more_days']],
   ])('%j needs %j', (c, needs) => expect(settleNeeds('ai', c, true)).toEqual(needs));
   it('needs the AI to be on', () => expect(settleNeeds('ai', counts(), false)).toEqual(['ai_off']));
+  it('needs no trial where the server measured it on its own past reports, but still the AI', () => {
+    expect(settleNeeds('ai', counts({ checked: 0, missed: 0, firstCheckedAt: null, lastCheckedAt: null }), true, false)).toEqual([]);
+    expect(settleNeeds('ai', counts({ checked: 0, missed: 0 }), false, false)).toEqual(['ai_off']);
+    // What the lane has shown since still counts against it.
+    expect(settleNeeds('ai', counts({ checked: 40, missed: 10 }), true, false)).toEqual(['too_many_missed']);
+  });
+  it('the `trial: false` option is read', () => {
+    expect(resolveSettle({ ai: { trial: false } }, true)).toMatchObject({ ai: true, aiTrial: false });
+    expect(resolveSettle({ ai: {} }, true)).toMatchObject({ ai: true, aiTrial: true });
+    expect(resolveSettle({ ai: false }, true)).toMatchObject({ ai: false });
+    expect(() => resolveSettle({ ai: { trial: 'no' } as never }, true)).toThrow('settle.ai.trial');
+    expect(() => resolveSettle({ ai: { zorbak: 1 } as never }, true)).toThrow('settle.ai.zorbak');
+    expect(() => resolveSettle({ ai: { trial: false } }, false)).toThrow('settle.ai needs');
+  });
   it('the record lane needs nothing', () => expect(settleNeeds('record', counts({ checked: 0, missed: 0 }), false)).toEqual([]));
 });
 
@@ -38,8 +52,8 @@ describe('losing it', () => {
 
 describe('the options', () => {
   it('fills in the defaults', () => {
-    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY }, ai: false, sampleShare: 0.1, holdMs: 600_000 });
-    expect(resolveSettle({ record: { games: 1, windowDays: 7 }, ai: true, sampleShare: 0.2, holdMs: 900_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY }, ai: true, sampleShare: 0.2, holdMs: 900_000 });
+    expect(resolveSettle({ record: true }, false)).toEqual({ record: { games: 2, windowMs: 30 * DAY, reasons: [], silent: false }, ai: false, aiTrial: true, sampleShare: 0.1, holdMs: 600_000 });
+    expect(resolveSettle({ record: { games: 1, windowDays: 7 }, ai: true, sampleShare: 0.2, holdMs: 900_000 }, true)).toEqual({ record: { games: 1, windowMs: 7 * DAY, reasons: [], silent: false }, ai: true, aiTrial: true, sampleShare: 0.2, holdMs: 900_000 });
     expect(resolveSettle({}, false)).toMatchObject({ record: null, ai: false });
     expect(resolveSettle({ record: false }, false).record).toBeNull();
   });
@@ -47,7 +61,7 @@ describe('the options', () => {
     [{ record: { games: 0 } }, 'settle.record.games'],
     [{ record: { games: 1.5 } }, 'settle.record.games'],
     [{ record: { windowDays: 91 } }, 'settle.record.windowDays'],
-    [{ record: { silent: true } }, 'settle.record.silent'],
+    [{ record: { zorbak: true } }, 'settle.record.zorbak'],
     [{ record: { other: 1 } }, 'settle.record.other'],
     [{ record: 3 }, 'settle.record'],
     [{ sampleShare: 0 }, 'settle.sampleShare'],
@@ -72,10 +86,11 @@ describe('two reads that find nothing', () => {
     recommendation: { verdict, severity, rule: null, evidence: [] },
     ...over,
   });
-  it('the first must be sure', () => {
+  it('the first must be fairly sure', () => {
     expect(readsClear(read(), false)).toBe(true);
     expect(readsClear(read({}, 'no_action', 'rude'), false)).toBe(true);
-    expect(readsClear(read({ confidence: 'medium' }), false)).toBe(false);
+    expect(readsClear(read({ confidence: 'medium' }), false)).toBe(true);
+    expect(readsClear(read({ confidence: 'low' }), false)).toBe(false);
     expect(readsClear(read({ recommendation: null }), false)).toBe(false);
     for (const v of ['upheld', 'noted', 'unclear'] as const) expect(readsClear(read({}, v), false)).toBe(false);
     for (const s of ['hostile', 'severe'] as const) expect(readsClear(read({}, 'no_action', s), false)).toBe(false);

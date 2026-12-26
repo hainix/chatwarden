@@ -18,11 +18,18 @@ export type SettleNeed = 'ai_off' | 'more_checked' | 'more_days' | 'too_many_mis
 /** The share of checked reports that were missed, or null with none checked. */
 export const missRate = (c: Pick<SettleCounts, 'checked' | 'missed'>): number | null => (c.checked > 0 ? c.missed / c.checked : null);
 
-/** What the lane lacks. The `record` lane rests on facts and touches nobody, so it needs nothing. */
-export function settleNeeds(lane: SettleLane, c: SettleCounts, aiOn: boolean): SettleNeed[] {
+/**
+ * What the lane lacks. The `record` lane rests on facts and touches nobody, so it needs nothing. `trial` false is a server that measured the `ai` lane on its own past reports (`settle.ai.trial`): it needs the
+ * AI, and enough misses here still say no.
+ */
+export function settleNeeds(lane: SettleLane, c: SettleCounts, aiOn: boolean, trial = true): SettleNeed[] {
   if (lane === 'record') return [];
   const out: SettleNeed[] = [];
   if (!aiOn) out.push('ai_off');
+  if (!trial) {
+    if (c.checked >= SETTLE_LOSE.checked && c.missed / c.checked > SETTLE_EARN.missRate) out.push('too_many_missed');
+    return out;
+  }
   if (c.checked < SETTLE_EARN.checked) out.push('more_checked');
   if (c.firstCheckedAt === null || c.lastCheckedAt === null || c.lastCheckedAt - c.firstCheckedAt < SETTLE_EARN.days * DAY_MS) out.push('more_days');
   if (c.checked > 0 && c.missed / c.checked > SETTLE_EARN.missRate) out.push('too_many_missed');

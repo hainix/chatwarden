@@ -3,8 +3,9 @@ import type { HoldbackHasher } from '../ai/actPlan.js';
 import type { NothingFound } from '../ai/service.js';
 import type { AutomationFacade } from '../automation.js';
 import type { KitEvent, Subscribe } from '../events.js';
+import { earlierGames, filedReason } from './filedGames.js';
 import { safeWarn } from '../log.js';
-import { checkOfReason } from '../reporting.js';
+import { checkOfReason, evidenceOfReason } from '../reporting.js';
 import type { ReportReason } from '../reporting.js';
 import type { SubjectIndex } from '../subjects.js';
 import { isOriginReport, SETTLE_LANES, SETTLE_MODES } from '../types.js';
@@ -14,6 +15,8 @@ import type { SettleNeed } from './numbers.js';
 import type { ResolvedSettle } from './options.js';
 import { planSettle } from './plan.js';
 import type { SettleCode, SettleFacts, SettlePlan, SettleRules } from './plan.js';
+
+export { filedGames } from './filedGames.js';
 
 // Automatic settling (design 2026-12-25): the one place that closes a report without a person. It writes a report's close and its own row, and nothing else: no sanction, no note, no strike, no notice and no
 // decision, and it imports nothing that could. Every failure leaves the report open for a person.
@@ -28,10 +31,10 @@ const AI_PER_SWEEP = 20;
 const PENALTY_MS = 90 * DAY_MS;
 /** How long a report waits for its AI reads before it is left for a person. */
 const AI_WAIT_MS = 3_600_000;
-/** Two reports about someone in one room this close together, with no game record to tell, are about one game. */
-const SAME_GAME_MS = 2 * 3_600_000;
-/** Reasons under the chat heading that are about who someone claims to be: the AI is never shown a name, so it cannot answer them. */
-const NOT_IN_CHAT: readonly string[] = ['impersonation'];
+/** Chat reasons the AI never closes: who someone claims to be (it is never shown a name), and a threat, where one miss costs more than every report it could save. */
+const NEVER_AI: readonly string[] = ['impersonation', 'threat'];
+/** Chat reasons that are never filed for want of a line. */
+const NEVER_SILENT: readonly string[] = [...NEVER_AI, 'sexual', 'welfare', 'personal_info'];
 
 /** What a settled report keeps as its private note. */
 export const SETTLE_NOTES: Readonly<Record<SettleRow['rule'], string>> = Object.freeze({
@@ -150,7 +153,7 @@ export class SettleService implements SettleFacade {
           since: row?.since ?? null,
           counts,
           missRate: missRate(counts),
-          needs: settleNeeds(lane, counts, this.aiOn()),
+          needs: settleNeeds(lane, counts, this.aiOn(), this.deps.options.aiTrial),
         };
       }),
     };
@@ -163,7 +166,7 @@ export class SettleService implements SettleFacade {
     return this.change((rows) => {
       const row = rows.get(lane);
       const from = row?.mode ?? 'off';
-      if (mode === 'on' && from !== 'on' && settleNeeds(lane, this.counts(lane, row, now), this.aiOn()).length > 0) return { ok: false, error: 'not_ready' };
+      if (mode === 'on' && from !== 'on' && settleNeeds(lane, this.counts(lane, row, now), this.aiOn(), this.deps.options.aiTrial).length > 0) return { ok: false, error: 'not_ready' };
       // A lane that starts from nothing is measured from now; a trial that is turned on keeps what it has shown.
       this.store.putSettleLane({ lane, mode, pausedBy: row?.pausedBy ?? null, since: now, setBy: actor, countsSince: row === undefined || from === 'off' ? now : row.countsSince });
       return { ok: true };
@@ -376,6 +379,7 @@ export class SettleService implements SettleFacade {
     const aliases = subjects.aliasesOf(person);
     const reasons = this.deps.reasons();
     const reason = report.reportedReason ?? null;
+    const record = this.deps.options.record;
     const activity = checkOfReason(reasons, reason) === 'activity';
     // A check still pending is settled now when it is due (a staff read would do the same).
     const check = activity && report.activityCheck?.verdict === 'pending' ? (this.deps.settleActivity(report) ?? report.activityCheck) : report.activityCheck;
@@ -393,11 +397,12 @@ export class SettleService implements SettleFacade {
       openAppeal: (store.listAppealsBy?.(aliases, 200) ?? []).some((a) => a.status === 'open'),
       penalty: this.hasPenalty(aliases, now),
       note: (report.note ?? '').trim() !== '',
-      activity: !activity ? 'none' : check?.verdict === 'pending' ? 'pending' : 'settled',
-      earlierGames: activity ? this.earlierGames(report, aliases, reasons) : 0,
+      activity: !filedReason(reasons, reason, record) ? 'none' : check?.verdict === 'pending' ? 'pending' : 'settled',
+      earlierGames: record === null ? 0 : earlierGames(store, report, aliases, reasons, record).games,
       // A line whose writer nobody can name may be theirs.
       transcript: writers.includes(person) && !writers.includes(null),
-      aiReads: (reason === null || !NOT_IN_CHAT.includes(reason)) && this.deps.ai()?.reads(report) === true,
+      silent: !writers.includes(person) && !writers.includes(null) && (reason === null || (evidenceOfReason(reasons, reason) === 'chat' && !NEVER_SILENT.includes(reason))),
+      aiReads: (reason === null || !NEVER_AI.includes(reason)) && this.deps.ai()?.reads(report) === true,
     };
   }
 
@@ -406,24 +411,6 @@ export class SettleService implements SettleFacade {
       if (s.kind === 'note' || (s.revokedAt ?? null) !== null) return false;
       return s.startsAt >= now - PENALTY_MS || (s.kind !== 'warning' && (s.endsAt === null || s.endsAt > now));
     });
-  }
-
-  /**
-   * How many OTHER distinct games the person was reported for, under a reason with the activity check, in the window up to this report. A report a person dismissed does not count, nor one whose record says
-   * they were playing: neither says anything against them. A report with no game record counts as a game of its own, unless it is about the same room at about the same time: a room can be used for weeks.
-   */
-  private earlierGames(report: ReportRecord, aliases: SubjectId[], reasons: readonly ReportReason[]): number {
-    const seen: ReportRecord[] = [report];
-    const sameGame = (a: ReportRecord, b: ReportRecord): boolean =>
-      a.gameId !== null && b.gameId !== null ? a.gameId === b.gameId : a.roomId === b.roomId && Math.abs(a.createdAt - b.createdAt) < SAME_GAME_MS;
-    const from = report.createdAt - (this.deps.options.record?.windowMs ?? 0);
-    for (const r of this.deps.store.listReportsByPerson(aliases, 200)) {
-      if (r.id === report.id || r.createdAt > report.createdAt || r.createdAt < from) continue;
-      if (checkOfReason(reasons, r.reportedReason ?? null) !== 'activity' || r.activityCheck?.verdict === 'contradicts') continue;
-      if (r.status === 'dismissed' && r.settled === undefined) continue;
-      if (!seen.some((s) => sameGame(s, r))) seen.push(r);
-    }
-    return seen.length - 1;
   }
 
   // --- the lanes -----------------------------------------------------------------------------------------------------------------
@@ -444,7 +431,7 @@ export class SettleService implements SettleFacade {
   private rules(lanes: ReadonlyMap<SettleLane, SettleLaneRow>): SettleRules {
     const running = new Set(this.running(lanes).map((r) => r.lane));
     const record = this.deps.options.record;
-    return { record: record !== null && running.has('record') ? { games: record.games } : null, ai: running.has('ai') };
+    return { record: record !== null && running.has('record') ? { games: record.games, silent: record.silent } : null, ai: running.has('ai') };
   }
 
   /** Change the lanes, then tell staff of what was waiting when nothing settles any more. */

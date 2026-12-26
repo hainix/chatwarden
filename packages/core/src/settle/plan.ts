@@ -39,12 +39,14 @@ export interface SettleFacts {
   penalty: boolean;
   /** The reporter wrote a note. */
   note: boolean;
-  /** The reason asks for the activity check; `pending` while the check has not settled. */
+  /** The reason is filed by count (it asks for the activity check, or the lane names it); `pending` while a check has not settled. */
   activity: 'none' | 'pending' | 'settled';
-  /** For an activity reason: how many OTHER distinct games the person was reported for in the window. */
+  /** For a reason filed by count: how many OTHER distinct games the person was reported for in the window. */
   earlierGames: number;
   /** The report holds chat lines by the reported person, and every line in it has a known writer. */
   transcript: boolean;
+  /** A chat report that holds no line by the reported person, under a reason that may be filed for it. */
+  silent: boolean;
   /** The AI reads reports with this reason, and chat can answer it. */
   aiReads: boolean;
 }
@@ -52,7 +54,7 @@ export interface SettleFacts {
 /** Which rules may run now. */
 export interface SettleRules {
   /** The `record` lane is running: how many distinct games are filed before a person looks. */
-  record: { games: number } | null;
+  record: { games: number; silent: boolean } | null;
   /** The `ai` lane is running. */
   ai: boolean;
 }
@@ -78,7 +80,7 @@ export function protectedBy(f: SettleFacts): SettleCode | null {
 export function planSettle(f: SettleFacts, rules: SettleRules): SettlePlan {
   const code = protectedBy(f);
   if (code !== null) return person(code);
-  if (f.activity !== 'none') {
+  if (f.activity !== 'none' || (f.silent && rules.record?.silent === true)) {
     if (rules.record === null) return person('no_rule');
     // Filing is not a finding: what counts is how many different games someone is reported for, so any settled verdict is filed.
     if (f.note) return person('note');

@@ -25,6 +25,8 @@ export type AIValidation =
   | { ok: false; code: string };
 
 const SUMMARY_MAX = 160;
+/** A summary longer than this is not a summary. Between the two it is cut: a model that writes a few words too many still answered the question. */
+const SUMMARY_READ_MAX = 640;
 const EVIDENCE_MAX = 5;
 const READ_KEYS = ['severity', 'rule', 'summary', 'evidence', 'confidence', 'injectionSuspected', 'recommendation'] as const;
 const REC_KEYS = ['verdict', 'severity', 'rule', 'evidence'] as const;
@@ -104,7 +106,7 @@ function checkSummary(v: unknown): string | { summary: string } {
   if (typeof v !== 'string') return 'bad_summary';
   const summary = v.normalize('NFKC').trim();
   if (summary === '') return 'summary_empty';
-  if ([...summary].length > SUMMARY_MAX) return 'summary_too_long';
+  if ([...summary].length > SUMMARY_READ_MAX) return 'summary_too_long';
   if (hasControl(summary)) return 'summary_markdown';
   if (hasInvisible(summary)) return 'summary_invisible';
   if (MENTION.test(summary)) return 'summary_mention';
@@ -113,7 +115,17 @@ function checkSummary(v: unknown): string | { summary: string } {
   if (ALIAS.test(summary)) return 'summary_alias';
   if (MARKDOWN.some((re) => re.test(summary))) return 'summary_markdown';
   if (/[<>]/.test(summary)) return 'summary_markup';
-  return { summary };
+  // Cut last, so everything above looked at all of it.
+  return { summary: cutSummary(summary) };
+}
+
+/** At most {@link SUMMARY_MAX} characters, ended at a word where there is one, with an ellipsis for what was left out. */
+function cutSummary(summary: string): string {
+  const chars = [...summary];
+  if (chars.length <= SUMMARY_MAX) return summary;
+  const kept = chars.slice(0, SUMMARY_MAX - 1).join('');
+  const word = chars[SUMMARY_MAX - 1] === ' ' ? kept.length : kept.lastIndexOf(' ');
+  return `${(word > 0 ? kept.slice(0, word) : kept).replace(/[\s,;:.]+$/u, '')}\u2026`;
 }
 
 
