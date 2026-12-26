@@ -80,7 +80,8 @@ describe('validateAIOutput: accepts', () => {
   it('counts a summary in characters, not UTF-16 units', () => {
     // 100 astral characters is 200 UTF-16 units but 100 characters.
     expect(validateAIOutput(edited((x) => (x.summary = '\u{1F600}'.repeat(100))), ctx()).ok).toBe(true);
-    expect(fail(edited((x) => (x.summary = '\u{1F600}'.repeat(161))))).toBe('summary_too_long');
+    const cut = validateAIOutput(edited((x) => (x.summary = '\u{1F600}'.repeat(161))), ctx());
+    expect(cut.ok && [...cut.read.summary]).toHaveLength(160);
   });
 
   it('keeps quoted synthetic terms in a summary (plain text is fine)', () => {
@@ -141,8 +142,24 @@ describe('validateAIOutput: rejects', () => {
     expect(validateAIOutput(edited((x) => (x.evidence = ['L1', 'L1', 'L1', 'L1', 'L1', 'L1'])), ctx()).ok).toBe(true);
   });
 
-  it('rejects a summary over 160 characters', () => {
-    expect(fail(edited((x) => (x.summary = 'a'.repeat(161))))).toBe('summary_too_long');
+  it('cuts a summary over 160 characters at a word, and keeps the rest of the answer', () => {
+    const long = `${'The reported player argues about the last turn '.repeat(4)}and leaves`;
+    const got = validateAIOutput(edited((x) => (x.summary = long)), ctx());
+    expect(got.ok).toBe(true);
+    const summary = got.ok ? got.read.summary : '';
+    expect([...summary].length).toBeLessThanOrEqual(160);
+    expect(summary).toMatch(/\p{L}\u2026$/u);
+    expect(long.startsWith(`${summary.slice(0, -1)} `)).toBe(true);
+    // One word with nowhere to cut is cut all the same.
+    const word = validateAIOutput(edited((x) => (x.summary = 'a'.repeat(161))), ctx());
+    expect(word.ok && word.read.summary).toBe(`${'a'.repeat(159)}\u2026`);
+  });
+
+  it('checks the whole of a long summary, not only what is kept of it, and refuses one that is far too long', () => {
+    const tail = 'word '.repeat(40);
+    expect(fail(edited((x) => (x.summary = `${tail}see https://example.test`)))).toBe('summary_link');
+    expect(fail(edited((x) => (x.summary = `${tail}says P1`)))).toBe('summary_alias');
+    expect(fail(edited((x) => (x.summary = 'word '.repeat(200))))).toBe('summary_too_long');
   });
 
   it('rejects an empty or non-string summary', () => {

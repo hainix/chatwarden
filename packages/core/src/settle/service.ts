@@ -5,7 +5,7 @@ import type { AutomationFacade } from '../automation.js';
 import type { KitEvent, Subscribe } from '../events.js';
 import { earlierGames, filedReason } from '../filedGames.js';
 import { safeWarn } from '../log.js';
-import { checkOfReason } from '../reporting.js';
+import { checkOfReason, evidenceOfReason } from '../reporting.js';
 import type { ReportReason } from '../reporting.js';
 import type { SubjectIndex } from '../subjects.js';
 import { isOriginReport, SETTLE_LANES, SETTLE_MODES } from '../types.js';
@@ -29,8 +29,10 @@ const AI_PER_SWEEP = 20;
 const PENALTY_MS = 90 * DAY_MS;
 /** How long a report waits for its AI reads before it is left for a person. */
 const AI_WAIT_MS = 3_600_000;
-/** Reasons under the chat heading that are about who someone claims to be: the AI is never shown a name, so it cannot answer them. */
-const NOT_IN_CHAT: readonly string[] = ['impersonation'];
+/** Chat reasons the AI never closes: who someone claims to be (it is never shown a name), and a threat, where one miss costs more than every report it could save. */
+const NEVER_AI: readonly string[] = ['impersonation', 'threat'];
+/** Chat reasons that are never filed for want of a line. */
+const NEVER_SILENT: readonly string[] = [...NEVER_AI, 'sexual', 'welfare', 'personal_info'];
 
 /** What a settled report keeps as its private note. */
 export const SETTLE_NOTES: Readonly<Record<SettleRow['rule'], string>> = Object.freeze({
@@ -149,7 +151,7 @@ export class SettleService implements SettleFacade {
           since: row?.since ?? null,
           counts,
           missRate: missRate(counts),
-          needs: settleNeeds(lane, counts, this.aiOn()),
+          needs: settleNeeds(lane, counts, this.aiOn(), this.deps.options.aiTrial),
         };
       }),
     };
@@ -162,7 +164,7 @@ export class SettleService implements SettleFacade {
     return this.change((rows) => {
       const row = rows.get(lane);
       const from = row?.mode ?? 'off';
-      if (mode === 'on' && from !== 'on' && settleNeeds(lane, this.counts(lane, row, now), this.aiOn()).length > 0) return { ok: false, error: 'not_ready' };
+      if (mode === 'on' && from !== 'on' && settleNeeds(lane, this.counts(lane, row, now), this.aiOn(), this.deps.options.aiTrial).length > 0) return { ok: false, error: 'not_ready' };
       // A lane that starts from nothing is measured from now; a trial that is turned on keeps what it has shown.
       this.store.putSettleLane({ lane, mode, pausedBy: row?.pausedBy ?? null, since: now, setBy: actor, countsSince: row === undefined || from === 'off' ? now : row.countsSince });
       return { ok: true };
@@ -397,7 +399,8 @@ export class SettleService implements SettleFacade {
       earlierGames: record === null ? 0 : earlierGames(store, report, aliases, reasons, record).games,
       // A line whose writer nobody can name may be theirs.
       transcript: writers.includes(person) && !writers.includes(null),
-      aiReads: (reason === null || !NOT_IN_CHAT.includes(reason)) && this.deps.ai()?.reads(report) === true,
+      silent: !writers.includes(person) && !writers.includes(null) && (reason === null || (evidenceOfReason(reasons, reason) === 'chat' && !NEVER_SILENT.includes(reason))),
+      aiReads: (reason === null || !NEVER_AI.includes(reason)) && this.deps.ai()?.reads(report) === true,
     };
   }
 
@@ -426,7 +429,7 @@ export class SettleService implements SettleFacade {
   private rules(lanes: ReadonlyMap<SettleLane, SettleLaneRow>): SettleRules {
     const running = new Set(this.running(lanes).map((r) => r.lane));
     const record = this.deps.options.record;
-    return { record: record !== null && running.has('record') ? { games: record.games } : null, ai: running.has('ai') };
+    return { record: record !== null && running.has('record') ? { games: record.games, silent: record.silent } : null, ai: running.has('ai') };
   }
 
   /** Change the lanes, then tell staff of what was waiting when nothing settles any more. */

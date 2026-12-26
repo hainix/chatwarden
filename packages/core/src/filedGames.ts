@@ -34,7 +34,8 @@ export function earlierGames(store: Pick<Store, 'listReportsByPerson'>, report: 
   for (const r of store.listReportsByPerson(aliases, 200)) {
     if (r.id === report.id || r.createdAt > report.createdAt || r.createdAt < from) continue;
     const reason = r.reportedReason ?? null;
-    if (!filedReason(reasons, reason, rule)) continue;
+    // What was filed counts, under whatever reason.
+    if (r.settled !== 'record' && !filedReason(reasons, reason, rule)) continue;
     const verdict = checkOfReason(reasons, reason) === 'activity' ? r.activityCheck?.verdict : undefined;
     if (verdict === 'contradicts' || (r.status === 'dismissed' && r.settled === undefined) || sameGame(report, r)) continue;
     const same = seen.find((s) => sameGame(s.report, r));

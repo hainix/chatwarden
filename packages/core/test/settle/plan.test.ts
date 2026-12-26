@@ -15,11 +15,12 @@ const facts = (over: Partial<SettleFacts> = {}): SettleFacts => ({
   activity: 'none',
   earlierGames: 0,
   transcript: false,
+  silent: false,
   aiReads: false,
   ...over,
 });
-const BOTH: SettleRules = { record: { games: 2 }, ai: true };
-const RECORD: SettleRules = { record: { games: 2 }, ai: false };
+const BOTH: SettleRules = { record: { games: 2, silent: false }, ai: true };
+const RECORD: SettleRules = { record: { games: 2, silent: false }, ai: false };
 const AI: SettleRules = { record: null, ai: true };
 const afk = (over: Partial<SettleFacts> = {}) => facts({ activity: 'settled', ...over });
 const chat = (over: Partial<SettleFacts> = {}) => facts({ aiReads: true, transcript: true, ...over });
@@ -59,6 +60,19 @@ describe('the repeat rule', () => {
 
   it('a written note goes to a person', () => expect(planSettle(afk({ note: true }), RECORD)).toEqual({ do: 'person', code: 'note' }));
   it('does not run without the lane', () => expect(planSettle(afk(), AI)).toEqual({ do: 'person', code: 'no_rule' }));
+});
+
+describe('a chat report about someone who wrote nothing', () => {
+  const SILENT: SettleRules = { record: { games: 2, silent: true }, ai: true };
+  const quiet = (over: Partial<SettleFacts> = {}) => facts({ aiReads: true, silent: true, ...over });
+  it('is filed by count where the lane says so, and only there', () => {
+    expect(planSettle(quiet(), SILENT)).toEqual({ do: 'settle', rule: 'repeat' });
+    expect(planSettle(quiet({ earlierGames: 2 }), SILENT)).toEqual({ do: 'person', code: 'repeat_limit' });
+    expect(planSettle(quiet({ note: true }), SILENT)).toEqual({ do: 'person', code: 'note' });
+    expect(planSettle(quiet({ penalty: true }), SILENT)).toEqual({ do: 'person', code: 'penalty' });
+    for (const rules of [BOTH, AI]) expect(planSettle(quiet(), rules)).toEqual({ do: 'person', code: 'no_transcript' });
+  });
+  it('a line whose writer nobody can name is not silence', () => expect(planSettle(facts({ aiReads: true }), SILENT)).toEqual({ do: 'person', code: 'no_transcript' }));
 });
 
 describe('the AI', () => {

@@ -90,3 +90,19 @@ restart, a crash or a change of the lanes can repeat one but never lose one.
 
 Nothing new on the queue: there are simply fewer cases. The switch and the numbers live in Settings, Automation. Settled reports are in
 the reports list behind a filter, each with Reopen.
+
+## 6. Closing more (2026-12-26)
+
+The aim: close as much as possible without a person and leave them the edge cases. What changed, and what it rests on:
+
+1. **`record.reasons`** files more reasons on the same count. Meant for reports no record can answer and that seldom lead to anything (throwing). A record of play clears nobody of those, so `contradicts`
+   is not looked at there.
+2. **`record.silent`** files a chat report that holds no line by the reported person. This takes back part of ruling 3: silence is still not proof, but there is nothing in such a report for a person to
+   judge either, and the count hands someone who keeps being reported to a person. Never for a threat, sexual conduct, personal details, someone in trouble or "something else".
+3. **A person is told.** A filed report leaves no note, so a repeat looked like a first offence. `suggest` takes a `reportId`; once the filings are used up it says in how many earlier games the person was
+   reported and how many of them the game record backs, and suggests the repeat step if it backs any. Before that it says nothing: a sampled report must not stand out (ruling 5).
+4. **The first AI read may be "medium" sure.** The second read, which looks for the breach, is what protects the reporter. Both must still find nothing. A threat is never closed by the AI.
+5. **A long summary is cut, not refused.** A model that wrote a few words over 160 characters had its whole answer thrown away. The checks for links, names and markup still read all of it.
+6. **`ai: { trial: false }`** lets an owner turn the AI lane on without the 50 report trial, for a server that replayed its own past decisions through the kit. The sample and the automatic stop stay.
+
+Unchanged: nothing is ever done to a player, a written note under a counted reason goes to a person, and so do all the protections of ruling 8.

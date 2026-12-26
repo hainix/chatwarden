@@ -46,7 +46,9 @@ async function kit(record: SettleOptions['record'], on = true) {
 
 describe('settle.record.reasons', () => {
   it('is checked at the start', () => {
-    expect(resolveSettle({ record: true }, false).record).toMatchObject({ games: 2, reasons: [] });
+    expect(resolveSettle({ record: true }, false).record).toMatchObject({ games: 2, reasons: [], silent: false });
+    expect(resolveSettle({ record: { silent: true } }, false).record).toMatchObject({ silent: true });
+    expect(() => resolveSettle({ record: { silent: 1 as never } }, false)).toThrow('settle.record.silent');
     expect(resolveSettle({ record: { reasons: ['griefing', 'griefing'] } }, false).record).toMatchObject({ reasons: ['griefing'] });
     for (const bad of ['griefing', [1], [''], Array.from({ length: 41 }, (_, i) => `r${i}`)]) {
       expect(() => resolveSettle({ record: { reasons: bad as never } }, false), JSON.stringify(bad)).toThrow('settle.record.reasons');
@@ -81,6 +83,31 @@ describe('settle.record.reasons', () => {
   it('a reason that must reach a person is never filed, named or not', async () => {
     const w = await kit({ games: 3, reasons: ['threat', 'welfare'] });
     expect((await w.report('key-a', 'threat')).code).toBe('urgent');
+  });
+});
+
+describe('settle.record.silent', () => {
+  it('files a chat report about someone who wrote nothing, and hands over the next once they are used up', async () => {
+    const w = await kit({ games: 2, silent: true });
+    const seen: string[] = [];
+    for (const reason of ['harassment', 'hate', 'spam']) seen.push((await w.report('key-quiet', reason)).code);
+    expect(seen).toEqual(['filed', 'filed', 'repeat_limit']);
+  });
+  it('is off unless asked for', async () => expect((await (await kit({ games: 2 })).report('key-quiet', 'harassment')).code).toBe('no_rule'));
+  it('never files a threat, sexual conduct, someone in trouble or "something else", nor one with a note', async () => {
+    const w = await kit({ games: 5, silent: true });
+    expect((await w.report('key-a', 'threat')).code).toBe('urgent');
+    for (const reason of ['sexual', 'other']) expect((await w.report(`key-${reason}`, reason, reason === 'other' ? { note: 'odd things' } : {})).code, reason).not.toBe('filed');
+    expect((await w.report('key-b', 'harassment', { note: 'said it out loud' })).code).toBe('note');
+  });
+  it('is not about someone who did write, or a line nobody can be named for', async () => {
+    const w = await kit({ games: 5, silent: true });
+    const t = w.table({ reporter: 'key-r-w', target: 'key-writer' });
+    w.cw.chat.accept(t.room, 'p2', 'hello there');
+    const res = await w.submit(t.room, { reason: 'harassment' });
+    w.clock.t += HOLD;
+    await w.cw.settle.sweep();
+    expect(w.store.loadSettles!([(res as { reportId: string }).reportId])[0]).toMatchObject({ state: 'left', code: 'no_rule' });
   });
 });
 

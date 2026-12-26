@@ -275,7 +275,7 @@ describe('the ai lane', () => {
   });
 
   it.each([
-    ['the first is not sure', (i: AIReadInput) => clean({ confidence: 'medium' })(i), 'ai_unsure', false],
+    ['the first is not sure', (i: AIReadInput) => clean({ confidence: 'low' })(i), 'ai_unsure', false],
     ['the first finds a breach', breach, 'ai_unsure', false],
     ['the second finds a breach', (i: AIReadInput) => (i.purpose === 'challenge' ? breach(i) : clean()(i)), 'ai_disagrees', true],
     ['the second cannot say', (i: AIReadInput) => (i.purpose === 'challenge' ? clean({ recommendation: { verdict: 'unclear', severity: 'banter', rule: null, evidence: [] } })(i) : clean()(i)), 'ai_disagrees', true],
