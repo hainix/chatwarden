@@ -27,8 +27,7 @@ import { EventBus } from './events.js';
 import type { InsightsDigest, Subscribe } from './events.js';
 import { hashWho, makeHasher } from './hasher.js';
 import { safeWarn, ThrottledWarn } from './log.js';
-import { filedGames } from './filedGames.js';
-import type { FiledGames } from './filedGames.js';
+import type { FiledGames } from './settle/filedGames.js';
 import { historyOf, suggest } from './ladder.js';
 import type { ActionRecord, Suggestion, SuggestContext } from './ladder.js';
 import { resolveLimits } from './limits.js';
@@ -1436,15 +1435,15 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
   // Settling likewise: loaded only when the code sets up a lane and the store can keep it.
   const settleOptions = opts.settle === undefined ? null : resolveSettle(opts.settle, opts.ai !== undefined);
   const settleWanted = settleOptions !== null && (settleOptions.record !== null || settleOptions.ai);
+  const settleModule = settleWanted ? await import('./settle/service.js') : undefined;
   // What automatic filing leaves out of the record: how many games a person was reported for before the report at hand (see `SuggestContext.reportId`).
   const filedFor = (subject: SubjectId, context: SuggestContext): FiledGames | null => {
     const rule = settleOptions?.record ?? null;
-    if (rule === null || context.scope !== undefined || typeof context.reportId !== 'string') return null;
+    if (settleModule === undefined || rule === null || context.scope !== undefined || typeof context.reportId !== 'string') return null;
     const report = store.loadReport(context.reportId);
     if (report === null || subjects.canonical(report.targetSubject) !== subjects.canonical(subject)) return null;
-    return filedGames(store, report, subjects.aliasesOf(subjects.canonical(subject)), policy.profileNow().reporting.reasons, rule);
+    return settleModule.filedGames(store, report, subjects.aliasesOf(subjects.canonical(subject)), policy.profileNow().reporting.reasons, rule);
   };
-  const settleModule = settleWanted ? await import('./settle/service.js') : undefined;
   // It also needs the "do not automate" mark: a store that cannot keep one cannot say who must go to a person.
   const settleKept = settleModule?.storeSettles(store) === true && typeof store.loadNoAutomation === 'function' && typeof store.setNoAutomation === 'function';
   if (settleWanted && !settleKept) safeWarn(logger, 'chatwarden.settle_store_unsupported');

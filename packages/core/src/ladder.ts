@@ -1,4 +1,4 @@
-import type { FiledGames } from './filedGames.js';
+import type { FiledGames } from './settle/filedGames.js';
 import { evidenceOfRule, isEvidenceKind } from './evidenceKind.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import type { ModerationProfile, Outcome } from './profile.js';

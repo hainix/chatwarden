@@ -1,6 +1,6 @@
-import { checkOfReason } from './reporting.js';
-import type { ReportReason } from './reporting.js';
-import type { ReportRecord, Store, SubjectId } from './types.js';
+import { checkOfReason } from '../reporting.js';
+import type { ReportReason } from '../reporting.js';
+import type { ReportRecord, Store, SubjectId } from '../types.js';
 
 // How many different games a person was reported for under the reasons that are filed by count (design 2026-12-25, section 6). One count for two readers: automatic settling, which hands the next
 // report to a person once it is reached, and the suggestion that person then sees. Reads only.

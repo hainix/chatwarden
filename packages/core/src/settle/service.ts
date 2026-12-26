@@ -3,7 +3,7 @@ import type { HoldbackHasher } from '../ai/actPlan.js';
 import type { NothingFound } from '../ai/service.js';
 import type { AutomationFacade } from '../automation.js';
 import type { KitEvent, Subscribe } from '../events.js';
-import { earlierGames, filedReason } from '../filedGames.js';
+import { earlierGames, filedReason } from './filedGames.js';
 import { safeWarn } from '../log.js';
 import { checkOfReason, evidenceOfReason } from '../reporting.js';
 import type { ReportReason } from '../reporting.js';
@@ -15,6 +15,8 @@ import type { SettleNeed } from './numbers.js';
 import type { ResolvedSettle } from './options.js';
 import { planSettle } from './plan.js';
 import type { SettleCode, SettleFacts, SettlePlan, SettleRules } from './plan.js';
+
+export { filedGames } from './filedGames.js';
 
 // Automatic settling (design 2026-12-25): the one place that closes a report without a person. It writes a report's close and its own row, and nothing else: no sanction, no note, no strike, no notice and no
 // decision, and it imports nothing that could. Every failure leaves the report open for a person.
