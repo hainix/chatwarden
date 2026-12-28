@@ -584,6 +584,9 @@ export interface Chatwarden {
      * is not a person, `self`, `suspended`, `rate`, `duplicate`) plus `too_late` (`roomAt` older than `reporting.afterWindowMs`, 7 days by default, or more than a minute ahead). Budget, duplicate check
      * (per reporter, target and room), `onReport` and `report.created` are as for `submit`. Staff see the report with `filedAfter` set. There is no player route for it. See {@link AfterReportInput}.
      *
+     * With `lines` (0.4.0) the game supplies the chat from its own store, for messages it keeps itself: they are the excerpt, `lineIndex` is the one reported, `tags` say what kind of room it was, and `roomAt` may be up to
+     * 31 days old.
+     *
      * With a `gameId` (0.4.0) the same call files from a game record: `{ gameId, reporter, targetSeat, reason?, note? }`. The kit reads the record instead of the game's word: the reporter must be a person who sat in the
      * game (a person who left and was replaced still counts), the reported person is who held `targetSeat` at the room time, `roomId` and the room time come from the record (the reporter's own removal or out,
      * else the game's last event), and the excerpt is the record's chat snapshot nearest before it. Refusals in order: `off` (an unknown game too), the reason, `too_late`, `not_player` (a reporter who never sat, a bot

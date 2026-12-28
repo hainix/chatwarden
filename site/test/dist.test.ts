@@ -195,7 +195,8 @@ describe('built dist', () => {
   // legal holds, rooms and insights routes, the shared pacer). Nothing the demo cannot reach was found; cutting the catalogue would need a lazy English in hub-react (a later change).
   // Raised to 240 KB at 0.2.2 (raised generously, never trimmed): measured 224.9 KB gzip (230,249 bytes). The demo runs the real kit and the real hub, and 0.2.2 added to both: the principles, team notes and AI standard
   // editors, the first-run panel and the case disclosure with their English words (eager, as above), and the kit's evidence kind, recommendations, principles block and identity age-out.
-  const DEMO_JS_GZ = 240 * 1024;
+  // Raised to 260 KB at 0.4.0 (2026-12-27), by the same rule: measured 240.1 KB gzip (245,891 bytes). Reports on lines the game stored itself (`submitAfter` with `lines`) crossed the old line by 131 bytes; the 0.4.0 code before it had used the rest.
+  const DEMO_JS_GZ = 260 * 1024;
   // Raised to 18 KB at 0.1.13 (same rule: raised generously, never trimmed): measured 16,495 bytes, the gate table and the do-not-automate line, and the global `.cw-scroll` rule.
   // Raised to 24 KB at 0.4.0 (game records, 2026-12-03), by the owner's rule (2026-11-12: "size doesn't really matter. just up the limit generously"): measured 18,514 bytes gzip. The hub's
   // stylesheet gained the game screens' styles (the seat list, the timeline, the chips); the screens' code stays lazy (Game and Games are chunks of their own, loaded on demand).
