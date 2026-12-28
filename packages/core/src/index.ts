@@ -158,6 +158,8 @@ export type { Phrase, PhraseBook, PhraseBooks } from './phrases.js';
 export {
   REPORT_CATEGORIES,
   REPORT_NOTE_MAX,
+  AFTER_LINES_MAX,
+  AFTER_LINES_WINDOW_MS,
   REPORTS_PER_DAY,
   ReportService,
   SUSPEND_AFTER,
@@ -168,6 +170,7 @@ export type {
   AfterGameReportInput,
   AfterGameWho,
   AfterReportInput,
+  AfterReportLine,
   AfterWho,
   ReportCounts,
   ReportDetailInput,

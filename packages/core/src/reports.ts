@@ -1,5 +1,5 @@
 import { analyseActivity, computeActivityCheck, publicActivityCheck } from './activityCheck.js';
-import { scopeOfTags } from './contexts.js';
+import { checkRoomTags, scopeOfTags } from './contexts.js';
 import { randomId } from './crypto.js';
 import type { EvidenceBuffer, RoomRoster } from './evidence.js';
 import { FILTER_LIMITS } from './filters.js';
@@ -40,6 +40,10 @@ const CITED_GAMES_DEFAULT_MS = 90 * DAY_MS;
 
 /** How far in the future a report filed after the game may put the room time: one minute of clock skew between the game's server and the kit. */
 const AFTER_SKEW_MS = 60_000;
+/** The most lines `submitAfter` takes from the game (`AfterReportInput.lines`): as many as the live evidence buffer holds. */
+export const AFTER_LINES_MAX = 100;
+/** How old a report made from the game's own lines may be: a game that keeps messages for a month can take a report on any of them. */
+export const AFTER_LINES_WINDOW_MS = 31 * DAY_MS;
 
 // REPORTS_PER_DAY, SUSPEND_AFTER and SUSPEND_WINDOW_MS are the DEFAULTS of `limits.reports`.
 
@@ -180,6 +184,40 @@ export interface AfterGameReportInput {
   evidenceRef?: string | null;
 }
 
+const lineIdAt = (index: number): string => String(index + 1);
+
+const tagsAreValid = (tags: unknown): boolean => {
+  try {
+    checkRoomTags(tags);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The game's own lines as a report excerpt: numbered, delivered, seen by the whole (two person) room, and the people who wrote them in first-seen order. */
+function givenExcerpt(
+  lines: readonly AfterReportLine[],
+  sides: Pick<AfterReportInput, 'reporter' | 'target'>,
+  reporter: SubjectId,
+  target: SubjectId,
+): { excerpt: ReportExcerptLine[]; people: SubjectId[] } {
+  const people: SubjectId[] = [];
+  const excerpt = lines.map((l, i): ReportExcerptLine => {
+    const person = l.by === 'target' ? target : reporter;
+    if (!people.includes(person)) people.push(person);
+    return { lineId: lineIdAt(i), ts: l.at, seatId: '', handle: sides[l.by].handle, raw: l.text, delivered: l.text, blocked: false, audience: null, p: people.indexOf(person) };
+  });
+  return { excerpt, people };
+}
+
+/** One line of a chat the game keeps itself ({@link AfterReportInput.lines}): who wrote it, the text as it was delivered, and when (epoch ms). */
+export interface AfterReportLine {
+  by: 'reporter' | 'target';
+  text: string;
+  at: number;
+}
+
 /** A report filed after the room is gone, by the game's server (`cw.reports.submitAfter`). */
 export interface AfterReportInput {
   /** The room the conduct happened in. */
@@ -201,6 +239,16 @@ export interface AfterReportInput {
    * cannot read is ignored, and the room's live buffer is used if it still has one, else the excerpt is empty.
    */
   snapshotId?: string | null;
+  /**
+   * The lines themselves, for a chat the game stores (messages between friends), where the kit's own buffer is long gone when somebody reports: 1 to {@link AFTER_LINES_MAX}, oldest first, only
+   * what these two people wrote, given by the game's SERVER from its own store and never read from a player's request. They become the excerpt as delivered lines and win over `snapshotId` and the
+   * live buffer. With them `roomAt` may be up to {@link AFTER_LINES_WINDOW_MS} old whatever `reporting.afterWindowMs` says, and the report carries no `filedAfter` (there was no game). Anything malformed is refused `off`.
+   */
+  lines?: readonly AfterReportLine[];
+  /** The index in `lines` of the line the report is about. It must be one the target wrote. Omitted: none in particular. Ignored without `lines`. */
+  lineIndex?: number;
+  /** The room's tags (so the staff scope, and a word on the case), when no room or snapshot can supply them. Checked as `cw.rooms.seat` checks them; malformed is refused `off`. Omitted: the snapshot's or the live room's. */
+  tags?: Record<string, string>;
 }
 
 /** The kinds, refs and labels `ReportInput.entity` may hold. */
@@ -918,6 +966,8 @@ export class ReportService {
    * The excerpt is the stored snapshot named by `snapshotId` when it is a snapshot of this `roomId`; else the room's live buffer if it still has one; else none. The report carries `filedAfter`
    * (`roomAt`) and the snapshot's room tags (so its staff scope), has no seat, and has no follow-up window (`detailUntil` is absent). It is announced and handed to `onReport` like any report.
    *
+   * With `lines` the excerpt is what the game stored, for a chat it keeps itself: no snapshot, no buffer, no `filedAfter`, and a longer time limit ({@link AfterReportInput.lines}).
+   *
    * A second form, told apart by a `gameId`, reads the people, the room, the time and the chat from a game record ({@link AfterGameReportInput}).
    */
   async submitAfter(input: AfterReportInput | AfterGameReportInput): Promise<ReportResult> {
@@ -939,13 +989,15 @@ export class ReportService {
     if (typeof roomId !== 'string' || roomId === '' || typeof roomAt !== 'number' || !Number.isFinite(roomAt)) return refuse('off');
     const sides = [input.reporter, input.target];
     if (!sides.every((w) => typeof w === 'object' && w !== null && !Array.isArray(w) && typeof (w as { handle?: unknown }).handle === 'string')) return refuse('off');
+    const lines = this.readLines(input);
+    if (lines === 'invalid' || !tagsAreValid(input.tags)) return refuse('off');
 
     const given = this.readReason(input);
     if (given === 'required') return refuse('reason_required');
     if (given === 'unknown') return refuse('reason_unknown');
 
     const now = this.clock.now();
-    if (roomAt < now - this.reporting().afterWindowMs || roomAt > now + AFTER_SKEW_MS) return refuse('too_late');
+    if (roomAt < now - (lines === null ? this.reporting().afterWindowMs : AFTER_LINES_WINDOW_MS) || roomAt > now + AFTER_SKEW_MS) return refuse('too_late');
 
     const reporter = this.personOf(input.reporter);
     if (reporter === null) return refuse('not_player');
@@ -966,13 +1018,35 @@ export class ReportService {
       reporterHandle: input.reporter.handle,
       targetSeat: '',
       targetHandle: input.target.handle,
-      lineId: null,
-      filedAfter: roomAt,
-      evidence: () => this.afterEvidence(roomId, input.snapshotId),
+      lineId: lines === null || input.lineIndex === undefined ? null : lineIdAt(input.lineIndex),
+      filedAfter: lines === null ? roomAt : null,
+      evidence: () => {
+        const found = lines === null ? this.afterEvidence(roomId, input.snapshotId) : { ...givenExcerpt(lines, input, reporter, targetPerson), tags: this.roster.tags(roomId) };
+        return input.tags === undefined ? found : { ...found, tags: { ...input.tags } };
+      },
       // No game record to read: a check reason says so (unclear, no game) rather than saying nothing.
       activity: this.wantsActivity(given.id) ? () => computeActivityCheck(null, targetPerson, roomAt, this.activitySettings(), (s) => this.subjects.canonical(s)) : undefined,
       withDetailWindow: false,
     });
+  }
+
+  /** The game's own lines, copied and checked; null for none given, `'invalid'` for anything malformed. */
+  private readLines(input: AfterReportInput): AfterReportLine[] | null | 'invalid' {
+    const given: unknown = input.lines;
+    if (given === undefined) return null;
+    if (!Array.isArray(given) || given.length === 0 || given.length > AFTER_LINES_MAX) return 'invalid';
+    const latest = this.clock.now() + AFTER_SKEW_MS;
+    const out: AfterReportLine[] = [];
+    for (const raw of given as unknown[]) {
+      if (typeof raw !== 'object' || raw === null) return 'invalid';
+      const { by, text, at } = raw as { by?: unknown; text?: unknown; at?: unknown };
+      if ((by !== 'reporter' && by !== 'target') || typeof text !== 'string' || text === '') return 'invalid';
+      if (typeof at !== 'number' || !Number.isFinite(at) || at > latest) return 'invalid';
+      out.push({ by, text, at });
+    }
+    const pick: unknown = input.lineIndex;
+    if (pick !== undefined && (!Number.isInteger(pick) || out[pick as number]?.by !== 'target')) return 'invalid';
+    return out;
   }
 
   /**
