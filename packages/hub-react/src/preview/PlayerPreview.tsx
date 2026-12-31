@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { NOTICE_WORDS, noticeView, restrictedChatText } from '@chatwarden/core/notice-copy';
+import { NOTICE_WORDS, noticeView } from '@chatwarden/core/notice-copy';
 import type { EffectCode, NoticeOp, NoticePlan, NoticeView } from '@chatwarden/core/notice-copy';
 import type { PlayerNotice } from '@chatwarden/core';
 import { useOptionalCase } from '../case/CaseContext.js';
@@ -29,9 +29,6 @@ export interface PlayerPreviewProps {
   /** Where the polite sentence goes. Without it the panel keeps a polite region of its own. */
   announce?: (sentence: string) => void;
 }
-
-/** A template with its `{name}` values filled in. */
-const fill = (template: string, values: Record<string, string>): string => template.replace(/\{([a-zA-Z]+)\}/g, (whole, name: string) => (Object.hasOwn(values, name) ? (values[name] as string) : whole));
 
 /** A sanction kind a card is drawn for; any other kind of notice has no card. */
 const CARDED: readonly string[] = ['warning', 'chat', 'area', 'ban'];
@@ -124,18 +121,13 @@ export function PlayerPreview({ op, nameOf, reporter, extraEffects = [], prompt 
   if (!ready) return <p className="cw-hint cw-pv-hold" aria-hidden="true">{'\u00a0'}</p>;
   if (plan === null) body = <p className="cw-hint cw-pv-line">{t(prompt === 'chooseRule' ? 'hub.preview.chooseRule' : 'hub.preview.choose')}</p>;
   else {
-    const direct = plan.nothing === 'direct';
     const revoking = plan.notices.length === 0 && plan.effects.some((e) => e.code === 'lifts');
-    // A direct chat restriction shows its end in the drawn chat line, so that effect is not said twice; a direct public-rooms restriction or ban has no drawn
-    // line, so its end-time effect is the one place the end is said (design 4.3 C).
-    const listed = effects.filter((x) => !(direct && x.e.code === 'chat_off'));
     const none = plan.notices.length === 0 && plan.nothing === null && plan.effects.length === 0;
     body = (
       <>
         {none && <p className="cw-hint cw-pv-line">{t('hub.preview.choose')}</p>}
         {plan.nothing === 'note' && <p className="cw-pv-line">{t(op?.op === 'revoke' ? 'hub.preview.nothing.noteRevoke' : 'hub.preview.nothing.note')}</p>}
         {plan.nothing === 'dismissal' && <p className="cw-pv-line">{t('hub.preview.nothing.dismissal')}</p>}
-        {direct && <p className="cw-pv-line">{t('hub.preview.nothing.direct')}</p>}
         {revoking && <p className="cw-pv-line">{t('hub.preview.revoke.intro')}</p>}
         {people.map((to) => {
           const mine = views.filter((v) => v.to === to);
@@ -153,29 +145,9 @@ export function PlayerPreview({ op, nameOf, reporter, extraEffects = [], prompt 
             </div>
           );
         })}
-        {direct && plan.effects.length > 0 && (
-          <div className="cw-pv-direct">
-            {plan.effects.map((e, i) => {
-              if (e.code === 'chat_off') {
-                // What the chat box shows them when they next try to type: the kit's own line (the words player-react's RestrictedChatLine draws), with the referee card.
-                const line = restrictedChatText((key, values) => fill(NOTICE_WORDS[key], values), { until: e.until, byModerator: true, now: now(), locale: 'en' });
-                return (
-                  <div key={i}>
-                    <p className="cw-pv-line">{t('hub.preview.direct.chat')}</p>
-                    <p className="cw-pv-chatline" lang="en">
-                      <Card kind="chat" /> <span>{line}</span>
-                    </p>
-                  </div>
-                );
-              }
-              if (e.code === 'area_off' || e.code === 'banned') return <p key={i} className="cw-pv-line">{t('hub.preview.direct.game')}</p>;
-              return null;
-            })}
-          </div>
-        )}
-        {(listed.length > 0 || extraEffects.length > 0) && (
+        {(effects.length > 0 || extraEffects.length > 0) && (
           <ul className="cw-pv-effects">
-            {listed.map((x, i) => {
+            {effects.map((x, i) => {
               const person = effectPerson(x.e);
               return <li key={i}>{several && person !== null ? t('hub.preview.effect.for', { name: nameOf(person), text: x.text }) : x.text}</li>;
             })}

@@ -4053,11 +4053,6 @@
   font-size: var(--cw-text-s, var(--cwd-text-s));
   color: var(--cw-ink-muted, var(--cwd-ink-muted));
 }
-.cw-hub .cw-pv-chatline {
-  display: flex;
-  align-items: center;
-  gap: var(--cw-space-2, var(--cwd-space-2));
-}
 .cw-hub .cw-pv-effects {
   display: grid;
   gap: var(--cw-space-1, var(--cwd-space-1));

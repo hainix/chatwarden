@@ -186,15 +186,23 @@ describe('plan: a decision', () => {
 });
 
 describe('plan: a direct sanction, a note, a rename, a revoke, a dismissal', () => {
-  it('a direct restriction sends no notice and says what the player does see: chat off until the end', () => {
-    expect(planNotices({ op: 'sanction', kind: 'chat', durationMs: DAY }, ctx())).toEqual({ notices: [], effects: [{ code: 'chat_off', to: 'player', until: NOW + DAY }], nothing: 'direct' });
-    expect(planNotices({ op: 'sanction', kind: 'chat', durationMs: null }, ctx()).effects).toEqual([{ code: 'chat_off', to: 'player', until: null }]);
+  it.each([
+    ['chat', DAY, NOW + DAY, { code: 'chat_off', to: 'player', until: NOW + DAY }],
+    ['chat', null, null, { code: 'chat_off', to: 'player', until: null }],
+    ['area', HOUR, NOW + HOUR, { code: 'area_off', to: 'player', until: NOW + HOUR }],
+    ['ban', null, null, { code: 'banned', to: 'player', until: null }],
+    ['warning', null, null, { code: 'warning_on_record', to: 'player' }],
+  ] as const)('a direct %s (%s): the player gets the notice a decision would send, and the effect', (kind, durationMs, until, effect) => {
+    const plan = planNotices({ op: 'sanction', kind, durationMs, rule: 6 }, ctx());
+    expect(plan.notices).toHaveLength(1);
+    expect(plan.notices[0]).toMatchObject({ to: 'player', notice: { kind, rule: 6, until, evidence: 'play', excerpt: [], mustAcknowledge: kind === 'warning' } });
+    expect(plan.effects).toEqual([effect]);
+    expect(plan.nothing).toBeNull();
   });
 
-  it('area and ban are direct too; a warning is on the record for staff only', () => {
-    expect(planNotices({ op: 'sanction', kind: 'area', durationMs: HOUR }, ctx())).toMatchObject({ nothing: 'direct', effects: [{ code: 'area_off', until: NOW + HOUR }] });
-    expect(planNotices({ op: 'sanction', kind: 'ban', durationMs: null }, ctx())).toMatchObject({ nothing: 'direct', effects: [{ code: 'banned', until: null }] });
-    expect(planNotices({ op: 'sanction', kind: 'warning', durationMs: null }, ctx())).toMatchObject({ nothing: 'direct', effects: [{ code: 'warning_staff_only' }] });
+  it('a direct sanction with no rule chosen yet still previews, with no rule line; a malformed rule plans none', () => {
+    expect(planNotices({ op: 'sanction', kind: 'area', durationMs: HOUR }, ctx()).notices[0]?.notice).toMatchObject({ rule: null, ruleLabel: null });
+    expect(planNotices({ op: 'sanction', kind: 'area', durationMs: HOUR, rule: 'six' as never }, ctx())).toMatchObject({ notices: [], effects: [] });
   });
 
   it('a note (as a sanction or as the note form) sends nothing and says it is for the team', () => {

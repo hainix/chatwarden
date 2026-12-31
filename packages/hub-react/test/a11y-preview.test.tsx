@@ -39,13 +39,13 @@ describe.each(['light', 'dark'] as const)('axe on the panel, %s theme', (theme) 
     expect(await violations(container)).toEqual([]);
   });
 
-  it('the direct chat restriction (the chat-box line) and the note form have no violations', async () => {
+  it('the direct chat restriction (its notice) and the note form have no violations', async () => {
     const { container, user } = await open();
     await user.click(screen.getByRole('button', { name: 'Sanction' }));
     const form = await screen.findByRole('region', { name: 'Sanction Mallory' });
     await within(form).findByRole('region', { name: 'What the player sees' });
     await user.selectOptions(screen.getByLabelText('What happens'), 'chat');
-    await waitFor(() => expect(form).toHaveTextContent('This is what the chat box shows them'));
+    await waitFor(() => expect(form).toHaveTextContent(/They cannot chat until/));
     expect(await violations(container)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Add a note' }));

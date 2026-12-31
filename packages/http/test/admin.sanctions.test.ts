@@ -49,6 +49,30 @@ describe('POST /sanctions', () => {
     expect((await call('POST', '/sanctions', { body: apply(person(), { kind, durationMs: DAY }) })).status).toBe(200);
   });
 
+  it.each([
+    ['warning', null],
+    ['chat', HOUR],
+    ['area', DAY],
+    ['ban', DAY],
+  ] as const)('a direct %s tells the player: one pending notice with the answer\'s reference, and nothing private', async (kind, durationMs) => {
+    const { call, person, store, cw } = await world();
+    const subject = person();
+    const res = await call('POST', '/sanctions', { body: apply(subject, { kind, durationMs, rule: 6, reason: 'private staff words' }) });
+    const { groupId, refCode } = res.body as { groupId: string; refCode: string };
+    const rows = store.loadNotices([subject]).filter((n) => n.groupId === groupId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind, rule: '6', refCode, ackedAt: null });
+    expect(JSON.stringify(rows)).not.toContain('private staff words');
+    expect(cw.sanctions.forPerson(subject)).toHaveLength(1);
+  });
+
+  it('a note tells the player nothing', async () => {
+    const { call, person, store } = await world();
+    const subject = person();
+    await call('POST', '/sanctions', { body: apply(subject, { kind: 'note', durationMs: null }) });
+    expect(store.loadNotices([subject])).toEqual([]);
+  });
+
   it.each(['warning', 'note'] as const)('applies a %s (permanent record, null duration)', async (kind) => {
     const { call, person } = await world();
     expect((await call('POST', '/sanctions', { body: apply(person(), { kind, durationMs: null }) })).status).toBe(200);

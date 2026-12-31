@@ -26,7 +26,8 @@ import type { Phrase, PhraseBook } from './phrases.js';
 import { EventBus } from './events.js';
 import type { InsightsDigest, Subscribe } from './events.js';
 import { hashWho, makeHasher } from './hasher.js';
-import { safeWarn, ThrottledWarn } from './log.js';
+import { errorClass, safeWarn, ThrottledWarn } from './log.js';
+import { evidenceOfRule } from './evidenceKind.js';
 import type { FiledGames } from './settle/filedGames.js';
 import { historyOf, suggest } from './ladder.js';
 import type { ActionRecord, Suggestion, SuggestContext } from './ladder.js';
@@ -830,9 +831,11 @@ export interface Chatwarden {
   sanctions: {
     /**
      * Write one sanction group and make it live at once. Resolves with the group id and the player-quotable ref
-     * code. This writes no player notice: `decide` is the path that does.
+     * code. With `tellPlayer: true` the player gets the notice a decision would send (the kind, the rule, the end and the reference; never the
+     * reason, the gap note or the actor), written in the same transaction: the sanction is never in force without it. A note never tells anyone.
+     * Without it no notice is written.
      */
-    apply(input: SanctionInput, opts?: { forReport?: string }): Promise<{ groupId: string; refCode: string }>;
+    apply(input: SanctionInput, opts?: { forReport?: string; tellPlayer?: boolean }): Promise<{ groupId: string; refCode: string }>;
     /**
      * Revoke a whole group and withdraw its player notice in the same transaction: an unseen notice is never shown,
      * a seen one leaves "My record". Resolves true when this call revoked something. With a `scope`, only a sanction made from a report filed in one of its rooms can be revoked (else `false`).
@@ -2531,7 +2534,31 @@ export async function createChatwarden(opts: ChatwardenOptions): Promise<Chatwar
           input = { ...given, reportId: o.forReport, startsAtToken: APPEALS_START_TOKEN };
         }
         const now = clock.now();
-        const done = await applySanction(store, subjects, input, now, sanctions);
+        // The notice lands with the sanction or neither does. A note is on the record for staff and tells the player nothing.
+        const kind = input.kind;
+        let noticeId: string | null = null;
+        const tell =
+          o?.tellPlayer !== true || kind === 'note'
+            ? undefined
+            : (w: { groupId: string; refCode: string; endsAt: number | null }): void => {
+                const cited: RuleRef = input.rule === undefined ? 'uncovered' : input.rule;
+                const evidence = evidenceOfRule(cited);
+                noticeId = notices.createForSanction(
+                  { groupId: w.groupId, refCode: w.refCode, kind, until: kind === 'warning' ? null : w.endsAt, rule: cited, subject: input.subject, ...(evidence === undefined ? {} : { evidence }) },
+                  [],
+                  { notify: false },
+                );
+              };
+        const done = await applySanction(store, subjects, input, now, sanctions, tell);
+        if (noticeId !== null) {
+          // Committed: tell the open client and the game's own delivery (an email). Neither may fail the sanction.
+          try {
+            notices.announce(subjects.canonical(input.subject));
+          } catch (err) {
+            safeWarn(logger, 'sanctions.announce_failed', { error: errorClass(err) });
+          }
+          delivery?.sanctionNoticed(noticeId);
+        }
         try {
           const rule: RuleRef = input.rule === undefined ? 'uncovered' : input.rule;
           const noEnd = input.kind === 'warning' || input.kind === 'note' || input.durationMs === null;

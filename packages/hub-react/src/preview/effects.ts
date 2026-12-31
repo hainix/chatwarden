@@ -24,8 +24,6 @@ export function effectText(t: HubT, locale: string, e: EffectCode): string {
       return e.until === null ? t('hub.preview.effect.ban.open') : t('hub.preview.effect.ban', { when: when(e.until, locale) });
     case 'warning_on_record':
       return t('hub.preview.effect.warning', { days: WARNING_DAYS });
-    case 'warning_staff_only':
-      return t('hub.preview.effect.warningStaff');
     case 'rename_asked':
       return e.later ? `${t('hub.preview.effect.rename')} ${t('hub.preview.effect.rename.later')}` : t('hub.preview.effect.rename');
     case 'reporter_not_told':

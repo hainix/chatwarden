@@ -54,7 +54,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('nothing sent', () => {
+describe('nothing sent, and a direct sanction', () => {
   it('a note: "Nothing is sent to the player. Only your team sees this note."', async () => {
     const w = await hubWorld();
     const { panel } = await mount(w, { op: 'note' });
@@ -62,56 +62,28 @@ describe('nothing sent', () => {
     expect(within(panel).queryByRole('heading', { level: 4 })).toBeNull();
   });
 
-  it('a direct chat restriction: no notice, and the chat-box line the player will see, with its end', async () => {
-    const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind: 'chat', durationMs: DAY });
-    expect(panel).toHaveTextContent('No notice is sent. Only a decision on a report sends one.');
-    expect(panel).toHaveTextContent('This is what the chat box shows them when they next try to type:');
-    expect(panel).toHaveTextContent(/A moderator turned off your chat until .+ \(in 24 hours\)\./);
-    expect(panel.querySelector('.cw-pv-chatline .cw-card--restriction')).not.toBeNull();
-    expect(within(panel).queryByRole('heading', { level: 4 })).toBeNull();
-  });
-
-  it('a direct restriction with no end reads the no-end line', async () => {
-    const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind: 'chat', durationMs: null });
-    expect(panel).toHaveTextContent('A moderator turned off your chat. It does not end on its own.');
-  });
-
   it.each([
-    ['area', DAY],
-    ['ban', null],
-  ] as const)('a direct %s: the game shows its own message and the kit sends none', async (kind, durationMs) => {
-    const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind, durationMs });
-    expect(panel).toHaveTextContent('Your game shows its own message when they try to join; the kit sends none.');
-    expect(panel.querySelector('.cw-pv-chatline')).toBeNull();
-  });
-
-  it.each([
+    ['chat', DAY, /They cannot chat until .+\./],
     ['area', DAY, /They cannot join public rooms until .+\./],
     ['area', null, /They cannot join public rooms until a moderator lifts it\./],
     ['ban', 7 * DAY, /They are banned until .+\./],
     ['ban', null, /They are banned until a moderator lifts it\./],
-  ] as const)('a direct %s (%s): its end-time line is shown, as the notice of a decision would say it', async (kind, durationMs, line) => {
+    ['warning', null, /The warning stays on their record for \d+ days\./],
+  ] as const)('a direct %s (%s): the notice the player gets, its rule, and what changes', async (kind, durationMs, line) => {
     const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind, durationMs });
+    const { panel } = await mount(w, { op: 'sanction', kind, durationMs, rule: 6 });
+    expect(within(panel).getAllByRole('heading', { level: 4 })).toHaveLength(1);
+    expect(panel).toHaveTextContent('Community Rule 6');
     const effects = [...panel.querySelectorAll('.cw-pv-effects li')].map((n) => n.textContent ?? '');
     expect(effects).toHaveLength(1);
     expect(effects[0]).toMatch(line);
   });
 
-  it('a direct chat restriction shows its end once, in the drawn chat line, not again as an effect', async () => {
+  it('a direct restriction before a rule is chosen: the notice, with no rule line', async () => {
     const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind: 'chat', durationMs: DAY });
-    expect(panel.querySelector('.cw-pv-effects')).toBeNull();
-    expect(panel.textContent?.match(/cannot chat until/g) ?? []).toHaveLength(0);
-  });
-
-  it('a direct warning: staff only', async () => {
-    const w = await hubWorld();
-    const { panel } = await mount(w, { op: 'sanction', kind: 'warning', durationMs: null });
-    expect(panel).toHaveTextContent("A warning from a person's page is on their record for staff only.");
+    const { panel } = await mount(w, { op: 'sanction', kind: 'area', durationMs: DAY, rule: null });
+    expect(within(panel).getAllByRole('heading', { level: 4 })).toHaveLength(1);
+    expect(panel).not.toHaveTextContent('Community Rule');
   });
 
   it('a dismissal says nothing is sent to anyone', async () => {
@@ -189,12 +161,14 @@ describe('live', () => {
     const panel = (): HTMLElement => screen.getByRole('region', { name: 'What the player sees' });
     expect(panel()).toHaveTextContent('Choose what happens to see what the player is sent.');
     r.set({ op: 'sanction', kind: 'chat', durationMs: HOUR });
-    await waitFor(() => expect(panel()).toHaveTextContent('(in 1 hour)'));
+    await waitFor(() => expect(panel()).toHaveTextContent(/They cannot chat until/));
+    const hour = panel().textContent;
     r.set({ op: 'sanction', kind: 'chat', durationMs: 7 * DAY });
-    await waitFor(() => expect(panel()).toHaveTextContent('(in 7 days)'));
+    await waitFor(() => expect(panel().textContent).not.toBe(hour));
+    expect(panel()).toHaveTextContent(/They cannot chat until/);
     r.set({ op: 'sanction', kind: 'ban', durationMs: null });
-    await waitFor(() => expect(panel()).toHaveTextContent('Your game shows its own message'));
-    expect(panel()).not.toHaveTextContent('chat box');
+    await waitFor(() => expect(panel()).toHaveTextContent('They are banned until a moderator lifts it.'));
+    expect(panel()).not.toHaveTextContent('cannot chat');
     r.set(null);
     await waitFor(() => expect(panel()).toHaveTextContent('Choose what happens'));
   });
@@ -212,15 +186,15 @@ describe('live', () => {
     vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const r = await live(w, { op: 'sanction', kind: 'chat', durationMs: 90 * 60_000 });
     const panel = (): HTMLElement => screen.getByRole('region', { name: 'What the player sees' });
-    const first = /until (.+?) \(in 2 hours\)/.exec(panel().textContent ?? '');
-    expect(first).not.toBeNull();
+    const end = (): string | undefined => /cannot chat until (.+)\./.exec(panel().querySelector('.cw-pv-effects')?.textContent ?? '')?.[1];
+    const first = end();
+    expect(first).toBeDefined();
     w.clock.t += 30 * 60_000;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    const later = /until (.+?) \((.+?)\)/.exec(panel().textContent ?? '');
-    expect(later?.[1]).not.toBe(first?.[1]);
-    expect(later?.[2]).toBe('in 2 hours');
+    expect(end()).toBeDefined();
+    expect(end()).not.toBe(first);
     r.unmount();
   });
 });
@@ -429,14 +403,13 @@ describe('the time is read when the form changes', () => {
     const w = await hubWorld();
     const r = await live(w, { op: 'sanction', kind: 'chat', durationMs: 2 * 3_600_000 });
     const panel = (): HTMLElement => screen.getByRole('region', { name: 'What the player sees' });
-    const endOf = (): string => /until (.+?) \(in/.exec(panel().textContent ?? '')?.[1] ?? '';
+    const endOf = (): string => /cannot chat until (.+)\./.exec(panel().querySelector('.cw-pv-effects')?.textContent ?? '')?.[1] ?? '';
     const first = endOf();
     expect(first).not.toBe('');
     // Half an hour passes on the world's clock and no minute tick has fired; the moderator changes the form.
     w.clock.t += 30 * 60_000;
     r.set({ op: 'sanction', kind: 'chat', durationMs: 2 * 3_600_000 + 1 });
     await waitFor(() => expect(endOf()).not.toBe(first));
-    expect(panel()).toHaveTextContent(/\(in 2 hours\)/);
     r.unmount();
   });
 });

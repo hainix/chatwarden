@@ -11,10 +11,13 @@ const SHOWN_LINES_MAX = 5;
 // The ops the panel is asked about, built from the forms' own state. Small and eager (the panel's code is a lazy chunk, these are not): they carry only
 // what `planNotices` accepts, so a reason, a gap note or a reference typed into a form cannot reach the panel (design 7). Core's types are imported as types only.
 
-/** A direct sanction from the Person page: nothing until a kind is chosen. `choice` is the kind and the length the form resolved, or null. */
-export function sanctionOp(choice: { kind: SanctionKind; durationMs: number | null } | null): NoticeOp | null {
+/** The rule a form's field holds, or null while none is chosen. */
+const ruleOf = (rule: string): number | 'uncovered' | null => (rule === 'uncovered' ? 'uncovered' : /^[1-9]\d*$/.test(rule) ? Number(rule) : null);
+
+/** A direct sanction from the Person page: nothing until a kind is chosen. `choice` is the kind and the length the form resolved, or null; `rule` is the form's own field ('' until one is chosen). */
+export function sanctionOp(choice: { kind: SanctionKind; durationMs: number | null } | null, rule = ''): NoticeOp | null {
   if (choice === null) return null;
-  return choice.kind === 'note' ? { op: 'note' } : { op: 'sanction', kind: choice.kind, durationMs: hasLength(choice.kind) ? choice.durationMs : null };
+  return choice.kind === 'note' ? { op: 'note' } : { op: 'sanction', kind: choice.kind, durationMs: hasLength(choice.kind) ? choice.durationMs : null, rule: ruleOf(rule) };
 }
 
 /**
@@ -44,7 +47,7 @@ export function decideOp(
   const actions: PlanAction[] = [];
   for (const d of form.actions) {
     const choice = resolveDraft(d);
-    const rule = d.rule === 'uncovered' ? 'uncovered' : /^[1-9]\d*$/.test(d.rule) ? Number(d.rule) : null;
+    const rule = ruleOf(d.rule);
     if (choice === null || rule === null) continue;
     const lines = choice.kind === 'note' ? [] : linesInOrder(d.lineIds, o);
     // What the player is told happened (0.4.0): the same `explainOf` the request uses, so the panel shows exactly what is sent.

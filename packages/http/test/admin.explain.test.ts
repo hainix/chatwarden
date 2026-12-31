@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { world } from './world.js';
 
 // The explanation on the staff decision route (0.4.0): an action may carry `explain` (an id of NOTICE_EXPLANATIONS, or null for none); without it the server picks the
-// default from the report's reason. The player route gives it back on the notice. A value that is not an id is 400. A direct sanction sends no notice, so it ignores one.
+// default from the report's reason. The player route gives it back on the notice. A value that is not an id is 400. A direct sanction's notice carries no explanation, so it ignores one.
 
 let seq = 0;
 async function decide(action: Record<string, unknown>) {

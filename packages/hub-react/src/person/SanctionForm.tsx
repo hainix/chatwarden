@@ -62,7 +62,7 @@ export function SanctionForm({ person, name, mode, entities = [], onDone, onCanc
   const problems = renaming ? renameProblems(draft) : sanctionProblems(draft, mode, { rules: rules.map((r) => r.number), canApply: can('sanctions.apply'), canPermanent });
   const shown = attempted ? problems : NO_PROBLEMS;
   // "What the player sees": a pure picture of the choice so far. Nothing until a kind is chosen (a rename: until a rule is); a problem elsewhere never blanks it.
-  const previewOp = mode === 'note' ? sanctionOp({ kind: 'note', durationMs: null }) : renaming ? renameOp(draft.rule) : sanctionOp(sanctionChoice(draft, mode));
+  const previewOp = mode === 'note' ? sanctionOp({ kind: 'note', durationMs: null }) : renaming ? renameOp(draft.rule) : sanctionOp(sanctionChoice(draft, mode), draft.rule);
   const previewIp = !renaming && timedKind && draft.includeIp && previewOp !== null ? [t('hub.preview.effect.ip')] : [];
 
   // The first field takes focus when the form opens: the kind of a sanction, the note itself for a note.
