@@ -222,7 +222,7 @@ export function checkSanction(cw: Chatwarden, sanction: ParsedSanction, actor: s
   validateSanctionInput(sanctionInput(sanction, actor));
 }
 
-/** Apply one sanction as `actor` (never from a body); the source is always `moderator`. 400 when the rule cannot be cited. */
+/** Apply one sanction as `actor` (never from a body) and tell the player, as a decision does (a note tells nobody); the source is always `moderator`. 400 when the rule cannot be cited. */
 export async function applySanction(
   cw: Chatwarden,
   sanction: ParsedSanction,
@@ -230,6 +230,6 @@ export async function applySanction(
   forReport?: string,
 ): Promise<{ groupId: string; refCode: string }> {
   checkSanction(cw, sanction, actor);
-  const done = await cw.sanctions.apply(sanctionInput(sanction, actor), forReport === undefined ? undefined : { forReport });
+  const done = await cw.sanctions.apply(sanctionInput(sanction, actor), { tellPlayer: true, ...(forReport === undefined ? {} : { forReport }) });
   return { groupId: done.groupId, refCode: done.refCode };
 }

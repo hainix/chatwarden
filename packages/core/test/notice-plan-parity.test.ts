@@ -237,15 +237,13 @@ describe('an uncovered, a retired and an unknown rule label the same in both', (
 });
 
 describe('a direct sanction, a rename and a revoke', () => {
-  it('a direct sanction writes no notice (the plan says none and what the player does see: chat is off)', async () => {
+  it('a direct sanction that tells the player writes the one notice the plan says, and chat is off', async () => {
     const w = await world({ matcher });
     const t = w.table();
-    const subject = t.target;
-    const plan = planNotices({ op: 'sanction', kind: 'chat', durationMs: DAY }, { now: w.clock.now, ruleLabel: (r) => w.cw.rules.label(r), reporterFeedback: true, appeals: true, refCode: 'x' });
-    await w.cw.sanctions.apply({ kind: 'chat', subject, includeIp: false, durationMs: DAY, reason: 'private', actor: 'mod_ann', source: 'moderator', automated: false, rule: 2 });
-    expect(plan.notices).toEqual([]);
-    expect(plan.nothing).toBe('direct');
-    expect(w.cw.notices.pending({ clientKey: 'key-target-1' })).toEqual([]);
+    const plan = planNotices({ op: 'sanction', kind: 'chat', durationMs: DAY, rule: 2 }, { now: w.clock.now, ruleLabel: (r) => w.cw.rules.label(r), reporterFeedback: true, appeals: true, refCode: 'x' });
+    await w.cw.sanctions.apply({ kind: 'chat', subject: t.target, includeIp: false, durationMs: DAY, reason: 'private', actor: 'mod_ann', source: 'moderator', automated: false, rule: 2 }, { tellPlayer: true });
+    expect(w.cw.notices.pending({ clientKey: 'key-target-1' }).map(shape)).toEqual(plan.notices.map((n) => shape(n.notice)));
+    expect(plan.notices).toHaveLength(1);
     expect(w.cw.chat.accept(t.room, 'p2', 'hello')).toHaveProperty('refuse');
     expect(plan.effects).toEqual([{ code: 'chat_off', to: 'player', until: w.clock.now() + DAY }]);
   });

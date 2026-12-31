@@ -44,22 +44,26 @@ describe('the Sanction form', () => {
     const { user } = await openForm(w, f.person);
     const panel = await panelIn(formPanel('Sanction Mallory'));
     await user.selectOptions(what(), 'chat');
-    await waitFor(() => expect(panel).toHaveTextContent('No notice is sent. Only a decision on a report sends one.'));
-    expect(panel).toHaveTextContent('A moderator turned off your chat until');
-    expect(panel).toHaveTextContent('(in 24 hours)');
+    await waitFor(() => expect(panel).toHaveTextContent(/They cannot chat until/));
+    expect(within(panel).getAllByRole('heading', { level: 4 })).toHaveLength(1);
+    expect(panel).not.toHaveTextContent('Community Rule');
+    await user.selectOptions(screen.getByLabelText('Community Rule'), '6');
+    await waitFor(() => expect(panel).toHaveTextContent('Community Rule 6'));
+    const dayEnd = panel.textContent;
     await user.selectOptions(screen.getByLabelText('How long'), '7d');
-    await waitFor(() => expect(panel).toHaveTextContent('(in 7 days)'));
+    await waitFor(() => expect(panel).toHaveTextContent(/They cannot chat until/));
+    expect(panel.textContent).not.toBe(dayEnd);
     expect(panel).not.toHaveTextContent('network address');
     await user.click(screen.getByRole('checkbox', { name: /IP address/ }));
     await waitFor(() => expect(panel).toHaveTextContent('Their network address is also restricted for 24 hours.'));
     await user.click(screen.getByRole('checkbox', { name: /IP address/ }));
     await waitFor(() => expect(panel).not.toHaveTextContent('network address'));
     await user.selectOptions(what(), 'ban');
-    await waitFor(() => expect(panel).toHaveTextContent('Your game shows its own message when they try to join; the kit sends none.'));
+    await waitFor(() => expect(panel).toHaveTextContent(/They are banned until/));
     await user.selectOptions(what(), 'area');
-    await waitFor(() => expect(panel).toHaveTextContent('Your game shows its own message when they try to join; the kit sends none.'));
+    await waitFor(() => expect(panel).toHaveTextContent(/They cannot join public rooms until/));
     await user.selectOptions(what(), 'warning');
-    await waitFor(() => expect(panel).toHaveTextContent("A warning from a person's page is on their record for staff only."));
+    await waitFor(() => expect(panel).toHaveTextContent(/The warning stays on their record/));
     await user.selectOptions(what(), '');
     await waitFor(() => expect(panel).toHaveTextContent('Choose what happens to see what the player is sent.'));
   });
@@ -72,7 +76,7 @@ describe('the Sanction form', () => {
     await user.selectOptions(what(), 'ban');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('Write a reason. Only staff see it.')).toBeInTheDocument();
-    expect(panel).toHaveTextContent('Your game shows its own message');
+    expect(panel).toHaveTextContent(/They are banned until/);
   });
 
   it('the panel on the form sends nothing and asks the server nothing', async () => {

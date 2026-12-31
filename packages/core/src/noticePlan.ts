@@ -5,7 +5,7 @@
 // Pure: no store, no clock of its own (the time is passed in), no Node built-in module. The input types carry NO moderator-only field: no reason,
 // evidence, gap note, actor, staff ref, group id, IP flag, AI read or appeal statement. A leak needs a type change.
 
-import { isEvidenceKind } from './evidenceKind.js';
+import { evidenceOfRule, isEvidenceKind } from './evidenceKind.js';
 import { isExplanationId } from './explanations.js';
 import type { EvidenceKind } from './evidenceKind.js';
 import type { PlayerNotice } from './notices.js';
@@ -47,7 +47,8 @@ export type NoticeOp =
       /** What the decision is about (0.2.2): the kind of the report's reason or the moderator's own choice. Optional: absent is neutral. */
       evidenceKind?: EvidenceKind | null;
     }
-  | { op: 'sanction'; kind: SanctionKind; durationMs: number | null; person?: string }
+  /** A sanction given straight to a person. `rule` is absent or null until one is chosen: the notice then has no rule line yet. */
+  | { op: 'sanction'; kind: SanctionKind; durationMs: number | null; rule?: RuleRef | null; person?: string }
   | { op: 'note'; person?: string }
   | { op: 'rename'; rule: number; person?: string }
   | { op: 'revoke'; kind: SanctionKind; person?: string }
@@ -89,7 +90,6 @@ export type EffectCode =
   | { code: 'area_off'; to: string; until: number | null }
   | { code: 'banned'; to: string; until: number | null }
   | { code: 'warning_on_record'; to: string }
-  | { code: 'warning_staff_only'; to: string }
   | { code: 'rename_asked'; to: string; later: boolean }
   | { code: 'reporter_not_told' }
   | { code: 'lifts'; kind: SanctionKind; to: string }
@@ -104,8 +104,8 @@ export type EffectCode =
 export interface NoticePlan {
   notices: PlannedNotice[];
   effects: EffectCode[];
-  /** Why no notice is sent: a note, a one-click dismissal, or a direct sanction. `null` when notices are sent, or when nothing was chosen. */
-  nothing: 'note' | 'dismissal' | 'direct' | null;
+  /** Why no notice is sent: a note or a one-click dismissal. `null` when notices are sent, or when nothing was chosen. */
+  nothing: 'note' | 'dismissal' | null;
 }
 
 const KINDS: readonly string[] = ['warning', 'chat', 'area', 'ban', 'note'];
@@ -228,11 +228,13 @@ function decide(op: Extract<NoticeOp, { op: 'decide' }>, c: Context): NoticePlan
 }
 
 function sanction(op: Extract<NoticeOp, { op: 'sanction' }>, c: Context): NoticePlan {
-  if (!isKind(op.kind) || !isLength(op.durationMs)) return EMPTY;
+  const rule = op.rule ?? null;
+  if (!isKind(op.kind) || !isLength(op.durationMs) || !(rule === null || isRule(rule))) return EMPTY;
   if (op.kind === 'note') return { notices: [], effects: [], nothing: 'note' };
   const to = op.person ?? PLAYER;
-  const effect = restriction(op.kind, to, endOf(op.kind, op.durationMs, c.now()));
-  return { notices: [], effects: [effect ?? { code: 'warning_staff_only', to }], nothing: 'direct' };
+  const until = endOf(op.kind, op.durationMs, c.now());
+  const notice = c.notice(op.kind, { rule, until, refCode: c.ctx.refCode, evidence: evidenceOfRule(rule) });
+  return { notices: [{ to, notice }], effects: [restriction(op.kind, to, until) ?? { code: 'warning_on_record', to }], nothing: null };
 }
 
 function appeal(op: Extract<NoticeOp, { op: 'appeal' }>, c: Context): NoticePlan {

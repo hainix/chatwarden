@@ -21,7 +21,7 @@ import { bodyId, bodyObject, bodyTakeOver, bodyText, has, queryLimit } from './v
  *   read fails (500) and returns nothing. A refused read (400, 403) writes no row.
  * - `POST /sanctions { subject, kind, durationMs, rule, gapNote?, includeIp?, reason?, takeOver? }`: apply one (`sanctions.apply`,
  *   and `sanctions.apply.ban_permanent` for a ban with `durationMs: null`). The actor is the authz actor and the source is
- *   always `moderator`. Audits `sanction.apply` with the group id. Another moderator's live claim on the person is 409
+ *   always `moderator`. The player gets the notice a decision would send, in the same transaction (a note sends none). Audits `sanction.apply` with the group id. Another moderator's live claim on the person is 409
  *   `claimed` unless `takeOver: true` and the caller holds `claims.override` (audited as `case.takeover`, first); the claim then
  *   stays with the caller. Revoking is never held up by a claim.
  * - `POST /sanctions/:groupId/revoke { reason }`: revoke the whole group (`sanctions.revoke`). Audits `sanction.revoke`. A scoped caller revokes only a sanction from a report in their scope that is within their own

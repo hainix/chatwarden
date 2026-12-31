@@ -36,7 +36,8 @@ describe('a sentinel typed into the form never reaches the panel', () => {
       await user.selectOptions(screen.getByLabelText('What happens'), kind);
       if (kind === 'rename') await user.selectOptions(screen.getByLabelText('Community Rule'), '7');
       await waitFor(() => expect(panel.textContent).not.toBe(''));
-      const seen = everything(panel);
+      // The notice's own sentence about a public-rooms restriction says the word: that exact sentence is taken out, any other "private" is a leak.
+      const seen = everything(panel).replaceAll('You can still play in private rooms.', '');
       for (const secret of [SENTINEL_REASON, SENTINEL_GAP, f.person, 'private', 'mod_ann']) expect(seen, `${kind}: ${secret}`).not.toContain(secret);
     }
   });

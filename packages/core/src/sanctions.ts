@@ -349,7 +349,8 @@ function applyNow(
  * it on the very next message. A failure rejects and leaves the index
  * untouched (the group is all-or-nothing in the store). Throws on a
  * non-finite or non-positive duration. `pending` is recorded when the index's
- * `enabled()` is false.
+ * `enabled()` is false. `alongside` writes something else in the same transaction (the player's notice): when it throws, the sanction
+ * is not written either, and the index never sees it.
  */
 export function applySanction(
   store: Store,
@@ -357,10 +358,20 @@ export function applySanction(
   input: SanctionInput,
   now: number,
   index?: SanctionIndex,
+  alongside?: (written: WrittenSanction) => void,
 ): Promise<{ groupId: string; refCode: string }> {
   try {
     // Informational: `active()` already returns null while disabled and the row applies once it is re-enabled.
-    const written = applyNow(store, subjects, input, now, index !== undefined && !index.isEnabled());
+    const pending = index !== undefined && !index.isEnabled();
+    const write = (): WrittenSanction => applyNow(store, subjects, input, now, pending);
+    const written =
+      alongside === undefined
+        ? write()
+        : store.transaction(() => {
+            const w = write();
+            alongside(w);
+            return w;
+          });
     index?.add(written.rows, now);
     return Promise.resolve({ groupId: written.groupId, refCode: written.refCode });
   } catch (err) {

@@ -558,7 +558,7 @@ not shown. Recent actions is read again whenever the queue is read because the c
 player will read it (built from the same words as `@chatwarden/player-react`, through `@chatwarden/core/notice-copy`), or one plain line saying none is sent, who else is told, and
 what else changes for them. It follows the form as it changes, reads the clock each minute, makes no request, and is English whatever the hub's language (its caption says so). Nothing
 in it takes focus (the buttons are drawn as words), and no reason, gap note, reference or other moderator-only field is ever an input. On the Person page it sits above Apply for a sanction, a
-note and a rename (a direct sanction sends no notice, so it says so and shows the line the chat box will show) and above Confirm revoke (what lifts for the player). It is a lazy chunk, so the
+note and a rename (a direct sanction sends the notice a decision would) and above Confirm revoke (what lifts for the player). It is a lazy chunk, so the
 first load does not carry it. If a game words its notices differently, the player sees the game's words, not these.
 
 **Asking for a new name in a decision (0.2.0).** With renames on, the decision bar has one quiet row after the actions, "Ask for a new name": shown at once on a report whose reason is

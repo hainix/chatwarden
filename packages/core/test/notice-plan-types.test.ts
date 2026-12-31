@@ -42,6 +42,6 @@ describe('types: the plan input and context carry no moderator-only field', () =
     expectTypeOf<keyof NoticePlan>().toEqualTypeOf<'notices' | 'effects' | 'nothing'>();
     expectTypeOf<keyof PlannedNotice>().toEqualTypeOf<'to' | 'notice'>();
     expectTypeOf<Extract<KeysDeep<EffectCode>, Forbidden>>().toEqualTypeOf<never>();
-    expectTypeOf<NoticePlan['nothing']>().toEqualTypeOf<'note' | 'dismissal' | 'direct' | null>();
+    expectTypeOf<NoticePlan['nothing']>().toEqualTypeOf<'note' | 'dismissal' | null>();
   });
 });

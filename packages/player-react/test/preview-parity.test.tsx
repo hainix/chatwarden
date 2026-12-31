@@ -10,7 +10,6 @@ import type { NoticeOp } from '@chatwarden/core/notice-copy';
 import { previewLines } from '../../hub-react/src/case/usePreviewParts.js';
 import { emptyForm, newDraft } from '../../hub-react/src/decision.js';
 import { decideOp } from '../../hub-react/src/preview/ops.js';
-import { RestrictedChatLine } from '../src/RestrictedChatLine.js';
 import { NoticeQueue } from '../src/NoticeQueue.js';
 import { renderUi } from './render.js';
 import { ALICE, DAY, playerWorld } from './world.js';
@@ -109,22 +108,4 @@ describe('the panel reads like the notice the player gets', () => {
     expect(queueText.facts.find((f) => f[0] === 'Reference')?.[1]).toMatch(/\S/);
     queue.unmount();
   }
-
-  // The line a direct chat restriction shows is the line player-react's RestrictedChatLine draws for a moderator's restriction (one shared text, tested to stay one).
-  it.each([
-    ['with an end', DAY],
-    ['with an end that is hours away', 3 * 3_600_000],
-    ['with no end', null],
-  ] as const)('a direct chat restriction %s: the panel line is the chat box line', async (_name, length) => {
-    const w = await playerWorld();
-    const { region } = await panelFor(w, { op: 'sanction', kind: 'chat', durationMs: length });
-    const drawn = await waitFor(() => {
-      const spans = region.querySelectorAll('.cw-pv-chatline > span');
-      expect(spans.length).toBeGreaterThan(0);
-      return (spans[spans.length - 1] as Element).textContent;
-    });
-    const real = renderUi(<RestrictedChatLine locale="en" now={w.now} until={length === null ? null : w.now() + length} byModerator />);
-    expect(drawn).toBe(real.container.querySelector('.cw-text')?.textContent);
-    expect(drawn).toMatch(/^A moderator turned off your chat/);
-  });
 });
